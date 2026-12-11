@@ -5048,6 +5048,10 @@ mod tests {
 
     impl QueueFixture {
         fn new(tag: &str, kind: AgentKind) -> Self {
+            Self::with_runner(tag, kind, Arc::new(pullrequest::System))
+        }
+
+        fn with_runner(tag: &str, kind: AgentKind, runner: Arc<dyn Runner>) -> Self {
             let dir = std::env::temp_dir().join(format!("orkai-hub-queue-{tag}-{}-{}", std::process::id(), now_ms()));
             let (store, mut record) = record_of(&dir, 1, 1);
             record.kind = kind;
@@ -5061,7 +5065,7 @@ mod tests {
                 })
                 .unwrap();
             let launcher = Launcher::new(store.clone(), Config::default(), &std::env::current_exe().unwrap()).unwrap();
-            let hub = Hub::new(launcher, "host".into());
+            let hub = Hub::with_runner(launcher, "host".into(), runner);
             let (link, heard) = listening_link();
             let mut tracked = tracked_agent(record, link, Some(report_of_a_run(1, AgentState::Done)));
             tracked.queue = store.read_queue(id).unwrap();
@@ -5263,6 +5267,138 @@ mod tests {
         assert_eq!(rx.try_iter().count(), 1, "but nothing new is queued for it");
         fx.hub.resume_queues();
         assert!(wait_until(30, || !fx.hub.inner().watching), "a queue that can never drain does not keep the loop");
+    }
+
+    #[test]
+    fn review_comments_are_fetched_on_demand_queued_once_and_sent_to_a_free_agent() {
+        let gh = Gh::saying(
+            r#"{"data":{"repository":{"pullRequest":{"state":"OPEN",
+            "reviewThreads":{"pageInfo":{"hasNextPage":false},"nodes":[{"isResolved":false,"isOutdated":false,"path":"a.rs","line":7,
+                "comments":{"nodes":[{"author":{"login":"reviewer"},"body":"Fix the missing case"}]}}]},
+            "reviews":{"nodes":[],"pageInfo":{"hasNextPage":false}}
+        }}}}"#,
+        );
+        let fx = QueueFixture::with_runner("pr-comments", AgentKind::Claude, gh.clone());
+        let mut record = fx.hub.store().load_agent(fx.id).unwrap();
+        record.worktree = Some(Worktree {
+            repo: fx.dir.clone(),
+            path: fx.dir.clone(),
+            branch: "test".into(),
+            base: "HEAD".into(),
+            source: fx.dir.clone(),
+            base_branch: Some("main".into()),
+        });
+        record.pr = Some(crate::model::PullRequest {
+            number: 42,
+            url: "https://github.com/acme/app/pull/42".into(),
+            alerted: None,
+        });
+        fx.hub.store().save_agent(&record).unwrap();
+        fx.hub.inner().agents.get_mut(&fx.id).unwrap().record = record;
+        fx.status(AgentState::Working, now_ms(), false);
+        let request = || {
+            let (tx, rx) = std::sync::mpsc::channel();
+            crate::pwa::actions::handle(&fx.hub, PhoneMsg::PrComments { agent: fx.id }, &tx);
+            drop(tx);
+            replies(&rx)
+        };
+        assert_eq!(gh.calls(), 0, "there is no background fetch");
+        let first = request();
+        assert!(
+            matches!(&first[..], [BridgeMsg::Notice { tone: Tone::Success, text }] if text.contains("1 review comments on PR #42"))
+        );
+        assert_eq!(fx.waiting().len(), 3);
+        let task = fx.waiting().pop().unwrap();
+        assert!(task.contains("a.rs:7 (reviewer): Fix the missing case"));
+        assert!(task.contains("push to the same branch"));
+        let again = request();
+        assert!(matches!(&again[..], [BridgeMsg::Notice { tone: Tone::Info, .. }]));
+        assert_eq!(fx.waiting().len(), 3, "an identical task is not added twice");
+        let (_, queue) = fx
+            .hub
+            .store()
+            .edit_queue(fx.id, |queue| queue.take(None).and_then(|_| queue.take(None)).and_then(|_| queue.take(None)))
+            .unwrap();
+        fx.hub.set_queue(fx.id, queue);
+        fx.status(AgentState::Done, now_ms() - 60_000, true);
+        request();
+        let delivered = task.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert_eq!(fx.typed(), std::slice::from_ref(&delivered));
+        assert!(fx.waiting().is_empty());
+        assert!(matches!(&request()[..], [BridgeMsg::Notice { tone: Tone::Info, .. }]));
+        assert!(fx.quiet(), "an immediate repeat is not typed twice");
+        let (_, queue) = fx
+            .hub
+            .store()
+            .edit_queue(fx.id, |queue| {
+                for _ in 0..queue::MAX_QUEUED {
+                    queue.add("later", now_ms())?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        fx.hub.set_queue(fx.id, queue);
+        assert!(queue::enqueue_unique(&fx.hub, fx.id, "changed review").unwrap());
+        assert_eq!(fx.typed(), ["changed review"], "a full queue does not block immediate delivery");
+        assert_eq!(fx.waiting().len(), queue::MAX_QUEUED);
+        gh.says(r#"{"data":{"repository":{"pullRequest":{"state":"OPEN","reviewThreads":{"pageInfo":{"hasNextPage":false},"nodes":[]},"reviews":{"nodes":[],"pageInfo":{"hasNextPage":false}}}}}}"#);
+        assert!(
+            matches!(&request()[..], [BridgeMsg::Notice { tone: Tone::Info, text }] if text == "no open review comments on PR #42")
+        );
+        gh.says(r#"{"data":{"repository":{"pullRequest":{"state":"CLOSED"}}}}"#);
+        assert!(
+            matches!(&request()[..], [BridgeMsg::Notice { tone: Tone::Error, text }] if text.contains("PR #42 is not open"))
+        );
+        assert_eq!(fx.waiting().len(), queue::MAX_QUEUED, "a closed PR never adds a task");
+        assert!(fx.quiet());
+        assert!(gh.seen().iter().all(|line| line.starts_with("Gh api graphql ") && !line.contains("mutation")));
+    }
+
+    #[test]
+    fn concurrent_unique_review_deliveries_type_only_one_message() {
+        let fx = QueueFixture::new("unique-live", AgentKind::Claude);
+        fx.status(AgentState::Done, now_ms() - 60_000, true);
+        let barrier = Arc::new(std::sync::Barrier::new(2));
+        let workers: Vec<_> = (0..2)
+            .map(|_| {
+                let hub = Arc::clone(&fx.hub);
+                let barrier = Arc::clone(&barrier);
+                let id = fx.id;
+                thread::spawn(move || {
+                    barrier.wait();
+                    queue::enqueue_unique(&hub, id, "fix review").unwrap()
+                })
+            })
+            .collect();
+        assert_eq!(workers.into_iter().map(|worker| usize::from(worker.join().unwrap())).sum::<usize>(), 1);
+        assert_eq!(fx.typed(), ["fix review"]);
+        assert!(fx.quiet());
+        assert_eq!(fx.waiting(), ["first", "second"]);
+    }
+
+    #[test]
+    fn a_unique_review_that_did_not_reach_the_terminal_can_be_retried() {
+        let mut fx = QueueFixture::new("unique-failure", AgentKind::Claude);
+        fx.status(AgentState::Done, now_ms() - 60_000, true);
+        {
+            let inner = fx.hub.inner();
+            let Link::Live(conn) = &inner.agents[&fx.id].link else { panic!("live fixture") };
+            conn.close();
+        }
+        assert!(
+            queue::enqueue_unique(&fx.hub, fx.id, "fix review").is_err(),
+            "a failed immediate delivery does not report success"
+        );
+        assert!(
+            !fx.hub.store().read_queue(fx.id).unwrap().has_delivery_receipt(),
+            "a failed send releases its reservation"
+        );
+        let (link, heard) = listening_link();
+        fx.hub.inner().agents.get_mut(&fx.id).unwrap().link = link;
+        fx.heard = heard;
+        assert!(queue::enqueue_unique(&fx.hub, fx.id, "fix review").unwrap());
+        assert_eq!(fx.typed(), ["fix review"]);
+        assert!(!queue::enqueue_unique(&fx.hub, fx.id, "fix review").unwrap());
     }
 
     #[test]

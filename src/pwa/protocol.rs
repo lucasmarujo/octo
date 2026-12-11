@@ -389,6 +389,9 @@ pub enum PhoneMsg {
         agent: AgentId,
         signature: String,
     },
+    PrComments {
+        agent: AgentId,
+    },
     CrossReview {
         agent: AgentId,
         #[serde(default)]
@@ -1555,6 +1558,7 @@ mod tests {
                 r#"{"type":"moveAgent","agent":4,"session":"work"}"#,
                 PhoneMsg::MoveAgent { agent: 4, session: "work".into() },
             ),
+            (r#"{"type":"prComments","agent":4}"#, PhoneMsg::PrComments { agent: 4 }),
             (r#"{"type":"crossReview","agent":4}"#, PhoneMsg::CrossReview { agent: 4, reviewer: String::new() }),
             (
                 r#"{"type":"crossReview","agent":4,"reviewer":"cc"}"#,
@@ -2527,7 +2531,7 @@ mod tests {
         let old = r#"{"id":1,"session":"s","name":"n","kind":"claude","state":"idle","starting":false,"activity":"","task":"","cwd":"/","project":"p","color":"red","startedAt":null,"stateSince":null,"turnStarted":null,"lastTurn":null,"branch":null,"exit":null}"#;
         let agent: AgentView = serde_json::from_str(old).unwrap();
         assert!(agent.queue.is_empty());
-        let queued = Queued { id: 4, text: "then add tests".into(), at_ms: 9 };
+        let queued = Queued { id: 4, text: "then add tests".into(), at_ms: 9, unique: false };
         let sent = serde_json::to_value(AgentView { queue: vec![queued.clone()], ..agent }).unwrap();
         assert_eq!(sent["queue"], serde_json::json!([{"id": 4, "text": "then add tests", "atMs": 9}]));
         let read: AgentView = serde_json::from_value(sent).unwrap();

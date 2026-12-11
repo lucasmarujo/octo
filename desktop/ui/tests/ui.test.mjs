@@ -5801,6 +5801,20 @@ test('the Spend screen is a page of the app: a tab, a sidebar line above the pla
   assert.doesNotMatch(css.split('\n.spend {')[1].split('@media (prefers-reduced-motion: reduce) {\n  *')[0], /#de805c|#ff|pink/i, 'pink stays with Kai');
 });
 
+
+test('open review comments can be sent only to a running AI agent with an open PR', async () => {
+  const { commentsMessage } = await import('../js/pr.js');
+  const open = withPr({ ...PR, state: 'open' }, { state: 'idle' });
+  assert.deepEqual(commentsMessage(open), { type: 'prComments', agent: open.id });
+  for (const state of ['working', 'paused', 'done']) {
+    assert.deepEqual(commentsMessage({ ...open, state }), { type: 'prComments', agent: open.id });
+  }
+  for (const state of ['exited', 'lost']) assert.equal(commentsMessage({ ...open, state }), null);
+  for (const state of ['merged', 'closed']) assert.equal(commentsMessage({ ...open, pr: { ...PR, state } }), null);
+  assert.equal(commentsMessage({ ...open, kind: 'terminal' }), null);
+  assert.equal(commentsMessage({ ...open, pr: null }), null);
+});
+
 test('a bot mascot is drawn from its seed alone, so the same seed is always the same mascot', async () => {
   const { mascotSvg, silhouetteOf, colorOf, SILHOUETTES, COLORS } = await import('../js/mascot.js');
   const bot = { id: 4, avatarSeed: 'abc123def456' };
@@ -7269,7 +7283,7 @@ test('the triggers and the Telegram panel are in Portuguese, including the messa
 
 test('the desktop and the site copy of the app stay identical for the triggers and channels', () => {
   const same = (path) => assert.equal(readFileSync(join(REPO, 'desktop/ui', path), 'utf8'), readFileSync(join(REPO, 'site-next/app/ui', path), 'utf8'), path);
-  for (const path of ['js/bots.js', 'js/botsview.js', 'js/channels.js', 'js/channelsview.js', 'js/webhookview.js', 'js/main.js', 'js/i18n.js', 'styles.css']) same(path);
+  for (const path of ['js/bots.js', 'js/botsview.js', 'js/channels.js', 'js/channelsview.js', 'js/webhookview.js', 'js/main.js', 'js/i18n.js', 'js/pr.js', 'js/prmenu.js', 'styles.css']) same(path);
 });
 
 const TEMPLATES = [
