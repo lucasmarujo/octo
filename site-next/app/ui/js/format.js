@@ -308,6 +308,24 @@ export function glyph(agent, frame) {
   return { text: '●', tone: 't-faint' };
 }
 
+const WORKTREE_BRANCH = /^(octo|orkai)\//;
+
+export function isWorktreeBranch(branch) {
+  return WORKTREE_BRANCH.test(branch || '');
+}
+
+export function cardState(agent) {
+  const tone = agent.state === 'lost' ? 'lost' : column(agent);
+  const subagents = (agent.subagents || []).length;
+  if (agent.starting) return { tone, text: t('starting…') };
+  if (agent.state === 'lost') return { tone, text: t('Interrupted') };
+  if (agent.state === 'exited') return { tone, text: t('Stopped') };
+  if (tone === 'needs') return { tone, text: t('Needs you') };
+  if (tone === 'working') return { tone, text: subagents ? `${t('Working')} · ${plural(subagents, t('subagent'), t('subagents'))}` : t('Working') };
+  if (tone === 'done') return { tone, text: agent.test === 'passed' ? `${t('Done')} · ${t('tests ok')}` : t('Done') };
+  return { tone, text: t('Idle') };
+}
+
 export function nameTone(agent) {
   if (!alive(agent)) return 't-faint';
   if (agent.kind === 'terminal') return 't-text';

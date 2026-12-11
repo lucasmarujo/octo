@@ -13,12 +13,13 @@ import {
   activity,
   agentTip,
   alive,
+  cardState,
   changeParts,
   column,
   elapsed,
-  glyph,
   idleRunning,
   idleStopped,
+  isWorktreeBranch,
   kindColor,
   label,
   nameTone,
@@ -27,7 +28,7 @@ import {
   testMark,
 } from './format.js';
 import { t } from './i18n.js';
-import { ICON_BRANCH, ICON_STOP, ICON_TRASH } from './icons.js';
+import { ICON_BRANCH, ICON_STOP, ICON_TERMINAL, ICON_TRASH, providerIcon } from './icons.js';
 import { mark, usesKai } from './brand.js';
 import { sleeping } from './kai.js';
 import { KEEP_DAYS } from './trash.js';
@@ -66,80 +67,104 @@ export function tools(agent) {
   return h('div', { class: 'card-tools', onclick: (event) => event.stopPropagation() }, button);
 }
 
+const OWN_TILE_KINDS = new Set(['codex', 'kilo']);
+
+function agentTile(agent) {
+  const provider = providerIcon(agent.kind);
+  const initial = h('span', { class: 'card-initial' }, label(agent.kind).slice(0, 1).toUpperCase());
+  const inner = provider ? svg(provider) : agent.kind === 'terminal' ? svg(ICON_TERMINAL) : initial;
+  return h('span', { class: `card-icon${OWN_TILE_KINDS.has(agent.kind) ? ' own' : ''}`, style: `--kind:${kindColor(agent.kind)}` }, inner);
+}
+
+function branchChip(agent) {
+  if (!agent.branch) return null;
+  const name = h('span', { class: 'card-branch-name' }, agent.branch);
+  const worktree = isWorktreeBranch(agent.branch);
+  return h(
+    'span',
+    { class: `card-chip card-branch${worktree ? ' worktree' : ''}`, title: agent.branch },
+    svg(ICON_BRANCH),
+    worktree ? h('span', { class: 'card-branch-text' }, h('span', { class: 'card-branch-label' }, t('Worktree')), name) : name,
+  );
+}
+
+function diffFoot(agent) {
+  const changes = agent.changes;
+  if (!changes || !changes.files) return null;
+  const test = testMark(agent.test);
+  return h(
+    'div',
+    { class: 'card-foot' },
+    h('span', { class: 'card-diff', title: plural(changes.files, t('file'), t('files')) }, h('span', { class: 'card-diff-add', style: `flex:${changes.insertions}` }), h('span', { class: 'card-diff-del', style: `flex:${changes.deletions}` })),
+    h('span', { class: 't-green' }, `+${changes.insertions}`),
+    h('span', { class: 't-red' }, `−${changes.deletions}`),
+    test && agent.test !== 'passed' ? h('span', { class: test.tone }, test.text) : null,
+  );
+}
+
+function cardNode(agent, handlers, classes, tone, ...children) {
+  return h(
+    'article',
+    { class: classes, tabindex: '0', title: agent.profile ? agentTip(agent) : null, dataset: { agent: String(agent.id), tone }, onclick: handlers.open ? () => handlers.open(agent) : null, oncontextmenu: (event) => openAgentMuteMenu(event, agent) },
+    tools(agent),
+    ...children,
+  );
+}
+
+function cardTitle(agent, subtitle) {
+  return h('div', { class: 'card-title' }, h('span', { class: `card-name ${nameTone(agent)}` }, agent.name, muteFlag(rulesOf(state.overview), agent, now())), h('span', { class: 'card-project' }, subtitle));
+}
+
 function card(agent, handlers) {
-  const mark = glyph(agent, state.frame);
   const time = elapsed(agent, now());
   const doing = activity(agent);
   const waiting = agent.state === 'paused' && !agent.starting;
-  const classes = ['card', waiting ? 'waiting' : '', agent.state === 'lost' ? 'lost' : ''].filter(Boolean).join(' ');
-  const text = waiting
-    ? h('div', { class: 'card-text' }, h('span', { class: 'card-strong' }, t('Waiting for your answer')), h('span', { class: 't-muted' }, agent.activity))
-    : h('div', { class: `card-text ${doing.tone}${agent.kind === 'terminal' ? ' mono' : ''}` }, doing.text);
-  const open = handlers.open
-    ? h(
-        'div',
-        { class: 'card-actions' },
-        h('button', { class: 'button waiting', type: 'button', onclick: () => handlers.open(agent) }, t('Open agent')),
-        h('span', { class: 'kbd' }, 'alt N'),
-      )
-    : null;
-  const subagents = (agent.subagents || []).map((sub) => {
-    const line = subagentLine(sub, now());
-    return h('div', { class: 'card-sub' }, h('span', { class: 'card-sub-role' }, `↳ ${line.role}`), h('span', { class: 'card-sub-time' }, line.time), sub.activity ? h('span', { class: 't-faint' }, `· ${sub.activity}`) : null);
-  });
-  const queue = queueable(agent) ? queued(agent) : [];
+  const { tone, text: stateLabel } = cardState(agent);
   const parts = changeParts(agent.changes);
-  const test = testMark(agent.test);
-  const settled = agent.state === 'done' || agent.state === 'idle' || !alive(agent);
+  const compact = tone === 'idle' && !agent.branch && !parts;
+  const classes = ['card', waiting ? 'waiting' : '', agent.state === 'lost' ? 'lost' : '', compact ? 'compact' : ''].filter(Boolean).join(' ');
+  const timeNode = h('span', { class: `card-time ${time ? time.tone : ''}` }, time ? time.text : '');
+  if (compact) {
+    return cardNode(agent, handlers, classes, tone, agentTile(agent), cardTitle(agent, [agent.project, doing.text].filter(Boolean).join(' · ')), h('span', { class: 'card-state' }, stateLabel, time ? [' · ', timeNode] : null));
+  }
   const act = (work) => (event) => {
     event.stopPropagation();
     work();
   };
-  const branch = agent.branch
+  const text = h('div', { class: `card-text ${waiting ? 't-text' : doing.tone}${agent.kind === 'terminal' ? ' mono' : ''}` }, waiting ? agent.activity : doing.text);
+  const reply = waiting && handlers.open
+    ? h('button', { class: 'button waiting card-cta', type: 'button', onclick: act(() => handlers.open(agent)) }, t('Reply'), h('span', { class: 'kbd' }, 'alt N'))
+    : null;
+  const subagents = (agent.subagents || []).map((sub) => {
+    const line = subagentLine(sub, now());
+    return h('div', { class: 'card-sub' }, h('span', { class: 'glyph t-working', dataset: { spin: '1' } }, SPINNER[state.frame % SPINNER.length]), h('span', { class: 'card-sub-role' }, line.role), h('span', { class: 'card-sub-text' }, line.text), h('span', { class: 'card-sub-time' }, line.time));
+  });
+  const queue = queueable(agent) ? queued(agent) : [];
+  const settled = agent.state === 'done' || agent.state === 'idle' || !alive(agent);
+  const review = parts && settled && handlers.open
     ? h(
         'div',
-        { class: 'card-foot' },
-        h('span', { class: `branch${parts ? ' counts' : ''}`, title: agent.branch }, svg(ICON_BRANCH), parts ? parts.map((part) => h('span', { class: part.tone }, part.text)) : agent.branch),
-        h('span', { class: 'grow' }),
-        test ? h('span', { class: test.tone }, test.text) : null,
-        parts && settled && handlers.open
-          ? h(
-              'span',
-              { class: 'card-foot-actions' },
-              h('button', { class: 'button tiny', type: 'button', onclick: act(() => send({ type: 'diff', agent: agent.id })) }, t('Diff')),
-              h('button', { class: 'button tiny primary', type: 'button', onclick: act(() => merge(agent)) }, t('Merge')),
-            )
-          : null,
+        { class: 'card-actions' },
+        h('button', { class: 'button ghost card-cta', type: 'button', onclick: act(() => send({ type: 'diff', agent: agent.id })) }, t('Diff')),
+        h('button', { class: 'button primary card-cta', type: 'button', onclick: act(() => merge(agent)) }, t('Review and merge')),
       )
     : null;
-  return h(
-    'article',
-    { class: classes, tabindex: '0', title: agent.profile ? agentTip(agent) : null, dataset: { agent: String(agent.id) }, onclick: handlers.open ? () => handlers.open(agent) : null, oncontextmenu: (event) => openAgentMuteMenu(event, agent) },
-    tools(agent),
-    h(
-      'div',
-      { class: 'card-top' },
-      h('span', { class: `glyph ${mark.tone}`, dataset: mark.spin ? { spin: '1' } : {} }, mark.text),
-      h('span', { class: `card-name ${nameTone(agent)}` }, agent.name),
-      muteFlag(rulesOf(state.overview), agent, now()),
-      h('span', { class: `card-time ${time ? time.tone : ''}` }, time ? time.text : ''),
-    ),
-    h(
-      'div',
-      { class: 'card-meta' },
-      h('span', { class: 'swatch', style: `background:${agent.color}` }),
-      h('span', { class: 'project' }, agent.project),
-      h('span', { class: 't-faint' }, '·'),
-      h('span', { style: `color:${kindColor(agent.kind)}` }, label(agent.kind)),
-    ),
-    tokenFlag(agent),
-    continuedNotes(agent).length ? h('div', { class: 'card-continued' }, continuedNotes(agent).join(' · ')) : null,
+  const chips = [branchChip(agent), tokenFlag(agent)].filter(Boolean);
+  return cardNode(
+    agent,
+    handlers,
+    classes,
+    tone,
+    h('div', { class: 'card-head' }, agentTile(agent), cardTitle(agent, agent.project), timeNode),
+    chips.length ? h('div', { class: 'card-chips' }, chips) : null,
+    h('div', { class: 'card-status' }, h('span', { class: 'card-state' }, stateLabel), text),
     prFlag(agent),
-    text,
+    continuedNotes(agent).length ? h('div', { class: 'card-continued' }, continuedNotes(agent).join(' · ')) : null,
     subagents.length ? h('div', { class: 'card-subs' }, subagents) : null,
-    waiting ? open : null,
     queue.length ? h('div', { class: 'card-queue', title: queue.map((item) => item.text).join(' · ') }, t('{count} queued', { count: queue.length })) : null,
-    branch,
+    diffFoot(agent),
+    reply,
+    review,
   );
 }
 

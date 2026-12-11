@@ -1000,6 +1000,54 @@ test('a card on the board lists every subagent of its agent', () => {
   assert.match(board, /const subagents = \(agent\.subagents \|\| \[\]\)\.map\(/);
 });
 
+test('a board card says its state in words, with the running subagents counted', async () => {
+  const { cardState, isWorktreeBranch } = await import('../js/format.js');
+  assert.deepEqual(cardState(agent({ state: 'paused' })), { tone: 'needs', text: 'Needs you' });
+  assert.deepEqual(cardState(agent({ state: 'working' })), { tone: 'working', text: 'Working' });
+  assert.equal(cardState(agent({ state: 'working', subagents: [{}] })).text, 'Working · 1 subagent');
+  assert.equal(cardState(agent({ state: 'working', subagents: [{}, {}] })).text, 'Working · 2 subagents');
+  assert.equal(cardState(agent({ state: 'done', test: 'passed' })).text, 'Done · tests ok');
+  assert.equal(cardState(agent({ state: 'done', test: 'failed' })).text, 'Done', 'a failing test is not sold as done and fine');
+  assert.deepEqual(cardState(agent({ state: 'lost' })), { tone: 'lost', text: 'Interrupted' });
+  assert.deepEqual(cardState(agent({ state: 'exited' })), { tone: 'idle', text: 'Stopped' });
+  assert.deepEqual(cardState(agent({ state: 'idle' })), { tone: 'idle', text: 'Idle' });
+  assert.deepEqual(cardState(agent({ state: 'idle', starting: true })), { tone: 'working', text: 'starting…' });
+  for (const branch of ['octo/fix-login', 'orkai/n']) assert.equal(isWorktreeBranch(branch), true, branch);
+  for (const branch of ['feat/login', 'main', '', null]) assert.equal(isWorktreeBranch(branch), false, String(branch));
+});
+
+test('a board card shows the branch and the tokens as chips, the running subagents in a panel and one action for what the agent needs', async () => {
+  const board = readFileSync(join(REPO, 'desktop/ui/js/board.js'), 'utf8');
+  assert.match(board, /const chips = \[branchChip\(agent\), tokenFlag\(agent\)\]\.filter\(Boolean\);/, 'the branch and the tokens sit side by side');
+  assert.match(board, /worktree \? h\('span', \{ class: 'card-branch-text' \}, h\('span', \{ class: 'card-branch-label' \}, t\('Worktree'\)\), name\) : name/, 'a worktree branch says so');
+  assert.match(board, /h\('span', \{ class: 'card-sub-role' \}, line\.role\), h\('span', \{ class: 'card-sub-text' \}, line\.text\), h\('span', \{ class: 'card-sub-time' \}, line\.time\)/, 'every subagent has a role, a text and a time in its own lane');
+  assert.match(board, /t\('Reply'\), h\('span', \{ class: 'kbd' \}, 'alt N'\)/, 'an agent that waits has one yellow action');
+  assert.match(board, /parts && settled && handlers\.open/, 'review and merge only for a settled agent with changes');
+  assert.match(board, /t\('Review and merge'\)/);
+  assert.match(board, /const compact = tone === 'idle' && !agent\.branch && !parts;/, 'an idle agent with nothing to review takes one line');
+  assert.doesNotMatch(board, /of 5h|planShare/, 'the share of the 5h window lives in the sidebar, not on the card');
+  const usage = readFileSync(join(REPO, 'desktop/ui/js/usageview.js'), 'utf8');
+  assert.match(usage, /h\('span', \{ class: 'card-chip card-tokens', title: reading\.tip \}, t\('\{count\} tok', \{ count: compactCount\(reading\.fresh\) \}\)\)/, 'the chip counts tokens and never shows the plan share');
+  const { PT } = await import('../js/i18n.js');
+  for (const [en, pt] of Object.entries({ Reply: 'Responder', 'Review and merge': 'Revisar e mesclar', Stopped: 'Parado', Interrupted: 'Interrompido', 'tests ok': 'testes ok', subagent: 'subagente', subagents: 'subagentes' })) assert.equal(PT[en], pt, en);
+});
+
+test('a board card has one outline color all around, a soft gradient and the colors of its agent and its state', () => {
+  const css = readFileSync(join(REPO, 'desktop/ui/styles.css'), 'utf8');
+  const card = css.split('\n.card {')[1].split('}')[0];
+  assert.match(card, /border: 1px solid color-mix\(in srgb, var\(--color-border\) 50%, var\(--color-border-strong\)\);/, 'one color on every side');
+  assert.doesNotMatch(card, /border-(top|left|right|bottom)/, 'no side is lighter than the others');
+  assert.match(card, /border-radius: var\(--radius-lg\);/);
+  assert.match(card, /background: linear-gradient\(180deg, color-mix\(in srgb, var\(--color-surface-raised\) 60%, var\(--color-surface\)\) 0%, var\(--color-surface\) 100%\);/);
+  assert.match(css, /\.card\.waiting \{[^}]*box-shadow: 0 0 32px -12px color-mix\(in srgb, var\(--color-waiting\) 35%, transparent\);/, 'only the card that waits for you glows');
+  assert.match(css, /\.card\[data-tone="working"\] \{ --tone: var\(--color-accent\); \}/);
+  assert.match(css, /\.card-icon\.own svg \{ width: 36px; height: 36px; \}/, 'the logos that bring their own tile are not framed twice');
+  assert.match(css, /\.card-branch\.worktree \{[^}]*var\(--color-link\) 10%[^}]*var\(--color-link\) 23%/, 'a worktree has the link color of the worktree switch');
+  assert.match(css, /\.card-diff \{ display: flex; flex-shrink: 0; width: 120px; height: 4px;/);
+  assert.match(css, /\.card \.card-time \{ color: var\(--color-text-muted\); \}/, 'the time of a card stays quiet, the state label carries the color');
+  assert.match(css, /\.card-state \.card-time \{[^}]*text-transform: none;/, 'a time inside the uppercase label keeps its units in lower case');
+});
+
 test('the agent terminal reads the raw frames the holder bridge sends, in the same tags as the Rust side', async () => {
   const { ENDED, OUTPUT, SNAPSHOT, decodeFrame } = await import('../js/termwire.js');
   const source = rust('desktop/src/term.rs');
@@ -4256,7 +4304,7 @@ test('the menu names the agent and its usage and sends the continue message of t
 test('the plan warning stays off the card, the row and the tab, and the way to continue is in the menus', () => {
   const source = (file) => readFileSync(join(REPO, 'desktop/ui/js', file), 'utf8');
   for (const file of ['board.js', 'list.js', 'tabs.js']) assert.doesNotMatch(source(file), /planFlag|planSignature/, `${file} shows no plan badge`);
-  assert.match(source('board.js'), /tokenFlag\(agent\),\n\s+continuedNotes\(agent\)\.length/, 'the card shows both ends of a handoff');
+  assert.match(source('board.js'), /continuedNotes\(agent\)\.length \? h\('div', \{ class: 'card-continued' \}/, 'the card shows both ends of a handoff');
   assert.match(source('board.js'), /agent\.continuedIn, agent\.continuedFrom, prSignature\(agent\)/, 'and is redrawn when they change');
   assert.match(source('tabs.js'), /\.\.\.\(findAgent\(id\) \? handoffItems\(findAgent\(id\)\) : \[\]\)/, 'the tab menu offers it');
   assert.match(source('sidebar.js'), /\.\.\.handoffItems\(agent\)/);
@@ -4383,7 +4431,7 @@ test('an alert already given for a failing state is remembered, so a restart doe
 
 test('the pull request is on the card, the tab, the menus, the /pr command and the alerts, and the core speaks the same protocol', async () => {
   const source = (file) => readFileSync(join(REPO, 'desktop/ui/js', file), 'utf8');
-  assert.match(source('board.js'), /prFlag\(agent\),\n\s+text,\n/, 'the card shows it');
+  assert.match(source('board.js'), /prFlag\(agent\),\n\s+continuedNotes\(agent\)\.length/, 'the card shows it');
   assert.match(source('board.js'), /agent\.continuedFrom, prSignature\(agent\)/, 'and is redrawn when it changes');
   assert.match(source('tabs.js'), /findAgent\(id\) \? prFlag\(findAgent\(id\), true\) : null,/, 'the tab shows it');
   assert.match(source('tabs.js'), /\.\.\.\(findAgent\(id\) \? prItems\(findAgent\(id\)\) : \[\]\)/, 'the tab menu offers it');
@@ -5062,7 +5110,7 @@ test('an agent card says its share of the 5h window or its tokens, with the tota
   assert.equal(tokenReading(agent({})), null, 'qwen, pi, cursor and old cores send nothing');
   assert.equal(tokenReading(agent({ tokens: { total: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } } })), null);
   const board = readFileSync(join(REPO, 'desktop/ui/js/board.js'), 'utf8');
-  assert.match(board, /tokenFlag\(agent\),\n/, 'the card shows it');
+  assert.match(board, /const chips = \[branchChip\(agent\), tokenFlag\(agent\)\]\.filter\(Boolean\);/, 'the card shows it next to the branch');
   assert.match(board, /prSignature\(agent\), agent\.tokens,/, 'and redraws when it changes');
   assert.match(readFileSync(join(REPO, 'desktop/ui/js/list.js'), 'utf8'), /tokenReading\(agent\)/, 'the list row carries it in its name tip');
 });
