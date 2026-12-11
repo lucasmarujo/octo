@@ -7,6 +7,26 @@ const SEEN_KEY = 'octo.notesSeen';
 
 export const NOTES = [
   {
+    version: '0.2.65',
+    date: '2026-12-11',
+    en: [
+      'New agent cards on the board: the real icon of the agent, its name over its project, and the time on the corner.',
+      'The branch and the tokens the agent spent sit side by side, and a worktree branch says so.',
+      'The state is written out: Needs you, Working with the number of subagents, Done with tests ok, or Idle.',
+      'Running subagents have a panel with one line each, and the changes are a green and red bar.',
+      'A card that waits for you has one button to reply, and a finished one has Diff and Review and merge.',
+      'The share of the 5h window left the cards, since the sidebar already shows it.',
+    ],
+    'pt-BR': [
+      'Cards novos no quadro: o ícone real do agente, o nome sobre o projeto e o tempo no canto.',
+      'A branch e os tokens que o agente gastou ficam lado a lado, e a branch de um worktree diz que é um worktree.',
+      'O estado vem escrito: Precisa de você, Trabalhando com o número de subagentes, Terminou com testes ok ou Ocioso.',
+      'Os subagentes em execução têm um painel com uma linha cada, e as mudanças viram uma barra verde e vermelha.',
+      'O card que espera você tem um botão para responder, e o que terminou tem Diff e Revisar e mesclar.',
+      'A parte da janela de 5h saiu dos cards, já que a barra lateral mostra isso.',
+    ],
+  },
+  {
     version: '0.2.64',
     date: '2026-12-09',
     en: [
