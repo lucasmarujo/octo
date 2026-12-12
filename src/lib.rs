@@ -44,6 +44,7 @@ pub mod pullrequest;
 pub mod pwa;
 pub mod queue;
 pub mod remote;
+pub mod review;
 pub mod routines;
 pub mod search;
 pub mod settings;

@@ -9,6 +9,19 @@ export const LANGUAGES = [
 ];
 
 export const PT = {
+  'Send observation': 'Enviar observação',
+  'The connection changed. Review notes were kept; check the agent before retrying.': 'A conexão mudou. As notas foram mantidas; confira o agente antes de tentar novamente.',
+  'The review response timed out. Notes were kept; check the agent before retrying.': 'O tempo de resposta da revisão esgotou. As notas foram mantidas; confira o agente antes de tentar novamente.',
+
+  'Add a note on {path}:{line}': 'Adicionar nota em {path}:{line}',
+  Discard: 'Descartar',
+  'General observation': 'Observação geral',
+  'Line note': 'Nota sobre a linha',
+  'Ctrl/Cmd+Enter to save · Esc to cancel': 'Ctrl/Cmd+Enter para salvar · Esc para cancelar',
+  'Send {count} notes to the agent': 'Mandar {count} notas para o agente',
+  'Discard unsent review notes?': 'Descartar as notas de revisão não enviadas?',
+  'The agent did not accept the review notes.': 'O agente não aceitou as notas de revisão.',
+
   'How to use': 'Como usar',
   Settings: 'Configurações',
   'Close {name}': 'Fechar {name}',
@@ -1398,6 +1411,18 @@ export const PT = {
 const CONTINUED_ACTIONS = { merge: 'faça o merge', commit: 'faça o commit', 'open the pull request': 'abra o pull request' };
 
 export const HUB = [
+  [/^This demo does not send review notes\. Use the desktop app to send them to an agent\.$/, () => 'Esta demonstração não envia notas de revisão. Use o app desktop para enviá-las a um agente.'],
+
+  [/^there are no review notes or general observation to send$/, () => 'não há notas de revisão nem observação geral para enviar'],
+  [/^send at most (\d+) review notes$/, ([, n]) => `envie no máximo ${n} notas de revisão`],
+  [/^the general observation exceeds (\d+) characters$/, ([, n]) => `a observação geral excede ${n} caracteres`],
+  [/^each review note needs a path, a positive line number and text$/, () => 'cada nota precisa de um caminho, um número de linha positivo e texto'],
+  [/^a review note exceeds (\d+) characters$/, ([, n]) => `uma nota de revisão excede ${n} caracteres`],
+  [/^a quoted line exceeds (\d+) characters$/, ([, n]) => `uma linha citada excede ${n} caracteres`],
+  [/^the review task exceeds (\d+) characters; shorten it or send fewer notes$/, ([, n]) => `a tarefa de revisão excede ${n} caracteres; reduza o texto ou envie menos notas`],
+
+  [/^sent (.+) notes to (.+)$/, ([, count, name]) => `enviadas ${count} notas para ${name}`],
+
   [/^choose an engine for Octo in its settings$/, () => 'escolha um motor para o Octo nas configurações dele'],
   [/^Octo's answer did not take; answer it yourself$/, () => 'a resposta do Octo não surtiu efeito; responda você'],
   [/^Octo is busy; try again$/, () => 'o Octo está ocupado; tente de novo'],
