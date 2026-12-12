@@ -112,8 +112,10 @@ function cardNode(agent, handlers, classes, tone, ...children) {
   );
 }
 
-function cardTitle(agent, subtitle) {
-  return h('div', { class: 'card-title' }, h('span', { class: `card-name ${nameTone(agent)}` }, agent.name, muteFlag(rulesOf(state.overview), agent, now())), h('span', { class: 'card-project' }, subtitle));
+function cardTitle(agent, detail = '') {
+  const project = agent.project ? h('span', { class: 'card-project-name', style: `--project:${agent.color}` }, agent.project) : null;
+  const subtitle = h('span', { class: 'card-project' }, project, project && detail ? ' · ' : null, detail || null);
+  return h('div', { class: 'card-title' }, h('span', { class: `card-name ${nameTone(agent)}` }, agent.name, muteFlag(rulesOf(state.overview), agent, now())), subtitle);
 }
 
 function card(agent, handlers) {
@@ -126,7 +128,7 @@ function card(agent, handlers) {
   const classes = ['card', waiting ? 'waiting' : '', agent.state === 'lost' ? 'lost' : '', compact ? 'compact' : ''].filter(Boolean).join(' ');
   const timeNode = h('span', { class: `card-time ${time ? time.tone : ''}` }, time ? time.text : '');
   if (compact) {
-    return cardNode(agent, handlers, classes, tone, agentTile(agent), cardTitle(agent, [agent.project, doing.text].filter(Boolean).join(' · ')), timeNode);
+    return cardNode(agent, handlers, classes, tone, agentTile(agent), cardTitle(agent, doing.text), timeNode);
   }
   const act = (work) => (event) => {
     event.stopPropagation();
@@ -156,7 +158,7 @@ function card(agent, handlers) {
     handlers,
     classes,
     tone,
-    h('div', { class: 'card-head' }, agentTile(agent), cardTitle(agent, agent.project), timeNode),
+    h('div', { class: 'card-head' }, agentTile(agent), cardTitle(agent), timeNode),
     chips.length ? h('div', { class: 'card-chips' }, chips) : null,
     text,
     prFlag(agent),

@@ -1051,6 +1051,26 @@ test('a board card has one outline color all around, a soft gradient and the col
   assert.doesNotMatch(css, /\.card-state|\.card-status/, 'a card does not write its state, the column already says it');
 });
 
+test('closing all tabs from the menu of a tab keeps only the pinned ones', async () => {
+  const { keptTabs } = await import('../js/format.js');
+  assert.deepEqual(keptTabs(['overview', 3, 1, 'settings', 2], new Set([3, 'settings'])), [3, 'settings'], 'the pinned stay, in their order');
+  assert.deepEqual(keptTabs(['overview', 1], new Set()), []);
+  const tabs = readFileSync(join(REPO, 'desktop/ui/js/tabs.js'), 'utf8');
+  assert.match(tabs, /item\(t\('Close'\), \(\) => actions\.close\(id\)\) : null,\n\s+state\.tabs\.some\(\(tab\) => !state\.pinned\.has\(tab\) && closable\(tab\)\) \? item\(t\('Close all tabs'\), \(\) => actions\.closeUnpinned\(\)\) : null,/, 'right below Close, and only when there is something to close');
+  const main = readFileSync(join(REPO, 'desktop/ui/js/main.js'), 'utf8');
+  assert.match(main, /state\.tabs = keptTabs\(state\.tabs, state\.pinned\);\n\s+saveTabs\(\);\n\s+if \(shownCloses\) openTab\(tabAfterClosing\(state\.tabs, 0\)\);/, 'the closed list is saved and a tab that is left is shown');
+  const { PT } = await import('../js/i18n.js');
+  assert.equal(PT['Close all tabs'], 'Fechar todas as abas');
+});
+
+test('the project of a board card is written in the color of the project', () => {
+  const board = readFileSync(join(REPO, 'desktop/ui/js/board.js'), 'utf8');
+  assert.match(board, /h\('span', \{ class: 'card-project-name', style: `--project:\$\{agent\.color\}` \}, agent\.project\)/);
+  const css = readFileSync(join(REPO, 'desktop/ui/styles.css'), 'utf8');
+  assert.match(css, /\n\.card-project-name \{ color: var\(--project\); \}/);
+  assert.match(css, /:root\[data-theme="light"\] \.card-project-name \{ color: color-mix\(in srgb, var\(--project\) 62%, #000000\); \}/, 'darker on the light theme, as in the list');
+});
+
 test('the agent terminal reads the raw frames the holder bridge sends, in the same tags as the Rust side', async () => {
   const { ENDED, OUTPUT, SNAPSHOT, decodeFrame } = await import('../js/termwire.js');
   const source = rust('desktop/src/term.rs');

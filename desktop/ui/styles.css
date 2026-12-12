@@ -608,6 +608,8 @@ html[data-dictate][data-side="right"] body { justify-content: flex-end; }
 .card-title { display: flex; flex-direction: column; gap: 0; flex: 1; min-width: 0; }
 .card-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-sans); font-size: 15px; font-weight: 600; line-height: 19px; }
 .card-project { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-xs); line-height: 14px; color: var(--color-text-muted); }
+.card-project-name { color: var(--project); }
+:root[data-theme="light"] .card-project-name { color: color-mix(in srgb, var(--project) 62%, #000000); }
 .card-time { flex-shrink: 0; font-family: var(--font-mono); font-size: var(--text-xs); }
 .card-chips { display: flex; align-items: stretch; gap: 6px; }
 .card-chip { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 3px 8px; border-radius: 6px; background: var(--color-surface-raised); font-family: var(--font-mono); font-size: var(--text-xs); color: var(--color-text); white-space: nowrap; }

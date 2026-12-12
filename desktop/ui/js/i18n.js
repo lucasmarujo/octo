@@ -40,6 +40,7 @@ export const PT = {
   Minimize: 'Minimizar',
   Maximize: 'Maximizar',
   Close: 'Fechar',
+  'Close all tabs': 'Fechar todas as abas',
   Sessions: 'Sessões',
   'Resize the sidebar': 'Redimensionar a barra lateral',
   'Resize the agent panel': 'Redimensionar o painel do agente',

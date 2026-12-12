@@ -191,6 +191,10 @@ export function arrangeTabs(tabs, pinned) {
   return [...tabs.filter((id) => pinned.has(id)), ...tabs.filter((id) => !pinned.has(id))];
 }
 
+export function keptTabs(tabs, pinned) {
+  return tabs.filter((tab) => pinned.has(tab));
+}
+
 export function tabRange(tabs, pinned, id) {
   const count = tabs.filter((tab) => pinned.has(tab)).length;
   return pinned.has(id) ? { low: 0, high: count - 1 } : { low: count, high: tabs.length - 1 };

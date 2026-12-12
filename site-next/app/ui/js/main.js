@@ -19,7 +19,7 @@ import { focusFilterBar, initFilterBar, renderFilterBar } from './filterbar.js';
 import { showFolderMade, showFolderSearch, showFolders } from './folders.js';
 import { $, svg } from './dom.js';
 import { initAgentDrag } from './drag.js';
-import { OCTO_TAB, OVERVIEW_TAB, SPINNER, alive, tabAfterClosing } from './format.js';
+import { OCTO_TAB, OVERVIEW_TAB, SPINNER, alive, keptTabs, tabAfterClosing } from './format.js';
 import { deactivateGrid, gridAgents, peekRequest, renderGrid, rowsOnScreen, tickGrid } from './grid.js';
 import { renderHelp } from './help.js';
 import { applyStatic, hubText, language, pageToReopen, t } from './i18n.js';
@@ -299,6 +299,14 @@ function closeTab(id) {
   state.pinned.delete(id);
   saveTabs();
   if (shown) openTab(tabAfterClosing(state.tabs, at));
+  else renderTabs();
+}
+
+function closeUnpinnedTabs() {
+  const shownCloses = !state.pinned.has(state.active ?? OVERVIEW_TAB);
+  state.tabs = keptTabs(state.tabs, state.pinned);
+  saveTabs();
+  if (shownCloses) openTab(tabAfterClosing(state.tabs, 0));
   else renderTabs();
 }
 
@@ -816,7 +824,7 @@ function start() {
   initPanelToggles(() => {
     if (watching()) terminal.focus();
   });
-  initTabs({ pages: PAGES, open: openTab, close: closeTab });
+  initTabs({ pages: PAGES, open: openTab, close: closeTab, closeUnpinned: closeUnpinnedTabs });
   initAgentDrag(render);
   initTerminal();
   initComposer();
