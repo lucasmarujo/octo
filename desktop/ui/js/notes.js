@@ -7,6 +7,18 @@ const SEEN_KEY = 'octo.notesSeen';
 
 export const NOTES = [
   {
+    version: '0.2.67',
+    date: '2026-12-12',
+    en: [
+      'The menu of a tab has Close all tabs, which closes every tab but the pinned ones.',
+      'On the board, the project of each card is written in the color of the project.',
+    ],
+    'pt-BR': [
+      'O menu de uma aba ganhou Fechar todas as abas, que fecha todas menos as fixadas.',
+      'No quadro, o projeto de cada card vem na cor do projeto.',
+    ],
+  },
+  {
     version: '0.2.66',
     date: '2026-12-11',
     en: [
