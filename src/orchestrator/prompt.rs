@@ -352,6 +352,7 @@ mod tests {
             turn_started: None,
             last_turn: None,
             branch: None,
+            folder_branch: None,
             exit: None,
             changes: None,
             test: None,

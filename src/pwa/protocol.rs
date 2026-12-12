@@ -919,6 +919,8 @@ pub struct AgentView {
     pub turn_started: Option<u64>,
     pub last_turn: Option<u64>,
     pub branch: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder_branch: Option<String>,
     pub exit: Option<String>,
     #[serde(default)]
     pub changes: Option<ChangeCount>,
@@ -2394,6 +2396,16 @@ mod tests {
             )
             .is_ok()
         );
+    }
+
+    #[test]
+    fn an_agent_sent_without_a_folder_branch_still_reads_and_one_without_it_does_not_send_the_field() {
+        let old = r#"{"id":1,"session":"s","name":"n","kind":"claude","state":"idle","starting":false,"activity":"","task":"","cwd":"/","project":"p","color":"red","startedAt":null,"stateSince":null,"turnStarted":null,"lastTurn":null,"branch":null,"exit":null}"#;
+        let agent: AgentView = serde_json::from_str(old).unwrap();
+        assert_eq!(agent.folder_branch, None);
+        assert!(serde_json::to_value(&agent).unwrap().get("folderBranch").is_none());
+        let sent = serde_json::to_value(AgentView { folder_branch: Some("main".into()), ..agent }).unwrap();
+        assert_eq!(sent["folderBranch"], "main");
     }
 
     #[test]

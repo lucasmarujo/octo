@@ -590,7 +590,7 @@ html[data-dictate][data-side="right"] body { justify-content: flex-end; }
 .column-body { display: flex; flex-direction: column; gap: 10px; overflow-y: auto; padding-bottom: 4px; min-height: 0; }
 .column-empty { padding: 14px 4px; font-size: var(--text-sm); color: var(--color-text-faint); }
 
-.card { --tone: var(--color-text-faint); position: relative; display: flex; flex-direction: column; gap: 14px; padding: 16px; border-radius: var(--radius-lg); background: linear-gradient(180deg, color-mix(in srgb, var(--color-surface-raised) 60%, var(--color-surface)) 0%, var(--color-surface) 100%); border: 1px solid color-mix(in srgb, var(--color-border) 50%, var(--color-border-strong)); text-align: left; cursor: pointer; }
+.card { --tone: var(--color-text-faint); position: relative; display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: var(--radius-lg); background: linear-gradient(180deg, color-mix(in srgb, var(--color-surface-raised) 60%, var(--color-surface)) 0%, var(--color-surface) 100%); border: 1px solid color-mix(in srgb, var(--color-border) 50%, var(--color-border-strong)); text-align: left; cursor: pointer; }
 .card:hover { border-color: var(--color-border-strong); }
 .card[data-tone="needs"] { --tone: var(--color-waiting); }
 .card[data-tone="working"] { --tone: var(--color-accent); }
@@ -598,37 +598,30 @@ html[data-dictate][data-side="right"] body { justify-content: flex-end; }
 .card[data-tone="lost"] { --tone: var(--color-lost); }
 .card.waiting { background: linear-gradient(180deg, color-mix(in srgb, var(--color-waiting) 11%, var(--color-bg)) 0%, color-mix(in srgb, var(--color-waiting) 6.5%, var(--color-bg)) 100%); border-color: color-mix(in srgb, var(--color-waiting) 31%, var(--color-bg)); box-shadow: 0 0 32px -12px color-mix(in srgb, var(--color-waiting) 35%, transparent); }
 .card.lost { border-color: color-mix(in srgb, var(--color-lost) 40%, transparent); }
-.card.compact { flex-direction: row; align-items: center; gap: 12px; padding: 12px 16px; background: var(--color-surface); border-color: var(--color-border); }
-.card-head { display: flex; align-items: center; gap: 12px; }
-.card-icon { --kind: var(--color-text-muted); display: flex; align-items: center; justify-content: center; flex-shrink: 0; width: 36px; height: 36px; border-radius: 10px; background: color-mix(in srgb, var(--kind) 15%, var(--color-bg)); border: 1px solid color-mix(in srgb, var(--kind) 30%, var(--color-bg)); color: var(--kind); }
-.card-icon svg { width: 20px; height: 20px; }
+.card.compact { flex-direction: row; align-items: center; gap: 10px; padding: 8px 12px; background: var(--color-surface); border-color: var(--color-border); }
+.card-head { display: flex; align-items: center; gap: 10px; }
+.card-icon { --kind: var(--color-text-muted); display: flex; align-items: center; justify-content: center; flex-shrink: 0; width: 30px; height: 30px; border-radius: 8px; background: color-mix(in srgb, var(--kind) 15%, var(--color-bg)); border: 1px solid color-mix(in srgb, var(--kind) 30%, var(--color-bg)); color: var(--kind); }
+.card-icon svg { width: 17px; height: 17px; }
 .card-icon.own { background: none; border: 0; border-radius: 0; }
-.card-icon.own svg { width: 36px; height: 36px; }
+.card-icon.own svg { width: 30px; height: 30px; }
 .card-initial { font-family: var(--font-mono); font-size: var(--text-base); font-weight: 700; }
-.card-title { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
-.card-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-sans); font-size: 17px; font-weight: 600; line-height: 22px; }
-.card-project { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); line-height: 16px; color: var(--color-text-muted); }
+.card-title { display: flex; flex-direction: column; gap: 0; flex: 1; min-width: 0; }
+.card-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-sans); font-size: 15px; font-weight: 600; line-height: 19px; }
+.card-project { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-xs); line-height: 14px; color: var(--color-text-muted); }
 .card-time { flex-shrink: 0; font-family: var(--font-mono); font-size: var(--text-xs); }
-.card-chips { display: flex; align-items: stretch; gap: 8px; }
-.card-chip { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 5px 9px; border-radius: 8px; background: var(--color-surface-raised); font-family: var(--font-mono); font-size: var(--text-xs); color: var(--color-text); white-space: nowrap; }
+.card-chips { display: flex; align-items: stretch; gap: 6px; }
+.card-chip { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 3px 8px; border-radius: 6px; background: var(--color-surface-raised); font-family: var(--font-mono); font-size: var(--text-xs); color: var(--color-text); white-space: nowrap; }
 .card.waiting .card-chip { background: color-mix(in srgb, var(--color-waiting) 13%, var(--color-bg)); }
 .card-branch { flex: 1; }
 .card-branch svg { width: 13px; height: 13px; flex-shrink: 0; color: var(--color-text-muted); }
 .card-branch-name { overflow: hidden; text-overflow: ellipsis; }
-.card-branch.worktree { gap: 10px; padding: 7px 10px; background: color-mix(in srgb, var(--color-link) 10%, var(--color-bg)); border: 1px solid color-mix(in srgb, var(--color-link) 23%, var(--color-bg)); }
+.card-branch.worktree { gap: 8px; padding: 4px 8px; background: color-mix(in srgb, var(--color-link) 10%, var(--color-bg)); border: 1px solid color-mix(in srgb, var(--color-link) 23%, var(--color-bg)); }
 .card.waiting .card-branch.worktree { background: color-mix(in srgb, var(--color-link) 10%, var(--color-bg)); }
 .card-branch.worktree svg { width: 14px; height: 14px; color: var(--color-link); }
 .card-branch-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .card-branch-label { font-size: 10px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--color-link); }
 .card-tokens { flex-shrink: 0; margin-left: auto; }
-.card-status { display: flex; flex-direction: column; gap: 6px; }
-.card-state { display: flex; align-items: center; gap: 7px; min-width: 0; font-family: var(--font-mono); font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--tone); }
-.card-state::before { content: ""; flex-shrink: 0; width: 7px; height: 7px; border-radius: 50%; background: var(--tone); }
-.card.compact .card-state { flex-shrink: 0; color: var(--color-text-faint); font-weight: 400; transition: opacity var(--motion-fast) var(--ease-out); }
-.card.compact:hover .card-state { opacity: 0; }
-.card .card-time { color: var(--color-text-muted); }
-.card-state .card-time { font-size: 11px; letter-spacing: 0; text-transform: none; }
-.card-text { font-size: 16px; line-height: 22px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; word-break: break-word; }
+.card-text { font-size: var(--text-md); line-height: 20px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; word-break: break-word; }
 .card-text.mono { font-size: var(--text-sm); }
 .card[data-tone="done"] .card-text { color: var(--color-text-muted); }
 .card-foot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-family: var(--font-mono); font-size: var(--text-xs); color: var(--color-text-muted); }
@@ -636,7 +629,7 @@ html[data-dictate][data-side="right"] body { justify-content: flex-end; }
 .card-diff-add { background: var(--color-done); }
 .card-diff-del { background: var(--color-lost); }
 .button.tiny { height: 22px; padding: 0 8px; border-radius: 5px; font-family: var(--font-sans); font-size: var(--text-xs); }
-.card-subs { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: var(--radius-md); background: color-mix(in srgb, var(--color-surface-raised) 22%, var(--color-surface)); border: 1px solid var(--color-border); }
+.card-subs { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-radius: var(--radius-md); background: color-mix(in srgb, var(--color-surface-raised) 22%, var(--color-surface)); border: 1px solid var(--color-border); }
 .card-sub { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .card-sub .glyph { flex-shrink: 0; width: 14px; text-align: center; font-family: var(--font-mono); font-size: var(--text-sm); font-weight: 700; }
 .card-sub-role { flex: 0 1 84px; min-width: 40px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-base); font-weight: 600; }
@@ -646,8 +639,8 @@ html[data-dictate][data-side="right"] body { justify-content: flex-end; }
 .row.sub:hover { background: transparent; }
 .cell-worktree { gap: 7px; }
 .card-actions { display: flex; align-items: center; gap: 8px; }
-.card-cta { justify-content: center; height: 40px; padding: 0 16px; border-radius: 10px; font-size: var(--text-md); font-weight: 700; }
-.button.card-cta.waiting { gap: 10px; height: 40px; padding: 0 14px; }
+.card-cta { justify-content: center; height: 32px; padding: 0 12px; border-radius: 8px; font-size: var(--text-md); font-weight: 700; }
+.button.card-cta.waiting { gap: 10px; height: 32px; padding: 0 12px; }
 .button.card-cta.ghost { background: transparent; border-color: var(--color-border-strong); font-size: var(--text-base); font-weight: 600; }
 .button.card-cta.ghost:hover { background: var(--color-surface-raised); }
 .button.card-cta.primary { flex: 1; }

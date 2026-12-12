@@ -77,12 +77,13 @@ function agentTile(agent) {
 }
 
 function branchChip(agent) {
-  if (!agent.branch) return null;
-  const name = h('span', { class: 'card-branch-name' }, agent.branch);
-  const worktree = isWorktreeBranch(agent.branch);
+  const branch = agent.branch || agent.folderBranch;
+  if (!branch) return null;
+  const name = h('span', { class: 'card-branch-name' }, branch);
+  const worktree = Boolean(agent.branch) && isWorktreeBranch(branch);
   return h(
     'span',
-    { class: `card-chip card-branch${worktree ? ' worktree' : ''}`, title: agent.branch },
+    { class: `card-chip card-branch${worktree ? ' worktree' : ''}`, title: branch },
     svg(ICON_BRANCH),
     worktree ? h('span', { class: 'card-branch-text' }, h('span', { class: 'card-branch-label' }, t('Worktree')), name) : name,
   );
@@ -119,13 +120,13 @@ function card(agent, handlers) {
   const time = elapsed(agent, now());
   const doing = activity(agent);
   const waiting = agent.state === 'paused' && !agent.starting;
-  const { tone, text: stateLabel } = cardState(agent);
+  const { tone } = cardState(agent);
   const parts = changeParts(agent.changes);
   const compact = tone === 'idle' && !agent.branch && !parts;
   const classes = ['card', waiting ? 'waiting' : '', agent.state === 'lost' ? 'lost' : '', compact ? 'compact' : ''].filter(Boolean).join(' ');
   const timeNode = h('span', { class: `card-time ${time ? time.tone : ''}` }, time ? time.text : '');
   if (compact) {
-    return cardNode(agent, handlers, classes, tone, agentTile(agent), cardTitle(agent, [agent.project, doing.text].filter(Boolean).join(' · ')), h('span', { class: 'card-state' }, stateLabel, time ? [' · ', timeNode] : null));
+    return cardNode(agent, handlers, classes, tone, agentTile(agent), cardTitle(agent, [agent.project, doing.text].filter(Boolean).join(' · ')), timeNode);
   }
   const act = (work) => (event) => {
     event.stopPropagation();
@@ -157,7 +158,7 @@ function card(agent, handlers) {
     tone,
     h('div', { class: 'card-head' }, agentTile(agent), cardTitle(agent, agent.project), timeNode),
     chips.length ? h('div', { class: 'card-chips' }, chips) : null,
-    h('div', { class: 'card-status' }, h('span', { class: 'card-state' }, stateLabel), text),
+    text,
     prFlag(agent),
     continuedNotes(agent).length ? h('div', { class: 'card-continued' }, continuedNotes(agent).join(' · ')) : null,
     subagents.length ? h('div', { class: 'card-subs' }, subagents) : null,
@@ -244,7 +245,7 @@ function settleCards(board, before) {
 }
 
 function cardSignature(agent, handlers) {
-  return JSON.stringify([agent.name, agent.kind, agent.state, agent.starting, agent.activity, agent.project, agent.color, agent.branch, agent.exit, agent.changes, agent.test, agent.subagents, agent.queue, agent.continuedIn, agent.continuedFrom, prSignature(agent), agent.tokens, Boolean(handlers.open), muteSignature(rulesOf(state.overview), agent, now())]);
+  return JSON.stringify([agent.name, agent.kind, agent.state, agent.starting, agent.activity, agent.project, agent.color, agent.branch, agent.folderBranch, agent.exit, agent.changes, agent.test, agent.subagents, agent.queue, agent.continuedIn, agent.continuedFrom, prSignature(agent), agent.tokens, Boolean(handlers.open), muteSignature(rulesOf(state.overview), agent, now())]);
 }
 
 export function renderBoard(handlers) {
