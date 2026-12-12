@@ -7,6 +7,20 @@ const SEEN_KEY = 'octo.notesSeen';
 
 export const NOTES = [
   {
+    version: '0.2.66',
+    date: '2026-12-11',
+    en: [
+      'Every agent card shows the branch its repository is on, for any code agent, not only the ones in a worktree.',
+      'A card no longer writes its state, since the column already says it.',
+      'The cards are tighter, with less padding and smaller parts, so more of them fit in a column.',
+    ],
+    'pt-BR': [
+      'Todo card de agente mostra a branch em que o repositório está, para qualquer agente de código, não só os que estão num worktree.',
+      'O card não escreve mais o estado, já que a coluna já diz isso.',
+      'Os cards ficaram mais compactos, com menos margem e peças menores, e cabem mais em cada coluna.',
+    ],
+  },
+  {
     version: '0.2.65',
     date: '2026-12-11',
     en: [
