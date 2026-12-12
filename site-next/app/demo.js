@@ -24,6 +24,7 @@ export const PREFERENCES = {
 const HOME = '/home/lucas';
 const TERMINAL = 'terminal';
 const BRANCH_PREFIX = 'octo/';
+const FOLDER_BRANCH = 'main';
 const NAME_WORDS = 3;
 const NAME_MAX_LEN = 28;
 const SECOND = 1000;
@@ -247,6 +248,7 @@ function seedAgent(seed, id, now) {
     turnStarted: seed.state === 'working' ? since : null,
     lastTurn: ai && (seed.state === 'done' || seed.state === 'idle') ? since : null,
     branch: seed.worktree ? `${BRANCH_PREFIX}${seed.name}` : null,
+    folderBranch: seed.worktree ? null : seed.folderBranch || FOLDER_BRANCH,
     exit: null,
     changes: seed.changes || null,
     test: seed.test || null,
@@ -390,6 +392,7 @@ function start(state, message) {
     turnStarted: null,
     lastTurn: null,
     branch: message.worktree && kind !== TERMINAL ? `${BRANCH_PREFIX}${name}` : null,
+    folderBranch: message.worktree && kind !== TERMINAL ? null : FOLDER_BRANCH,
     exit: null,
     changes: null,
     test: null,
