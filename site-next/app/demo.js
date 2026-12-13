@@ -674,6 +674,11 @@ function foldersOf(message) {
 }
 
 const REPLIES = {
+  call: (state, message) => [
+    ...repliesTo(state, message.message).map((reply) => ({ type: 'reply', id: message.id, message: reply })),
+    { type: 'done', id: message.id, tagged: true },
+  ],
+  reviewNotes: () => [{ type: 'notice', text: 'This demo does not send review notes. Use the desktop app to send them to an agent.', tone: 'warn' }],
   orchestrator: (state) => [orchestratorMessage(state)],
   peek: (state, message) => [
     {

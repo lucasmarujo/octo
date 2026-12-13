@@ -7456,3 +7456,101 @@ test('the new strings have Portuguese and the engine note is translated', async 
   assert.equal(PT['Each draft uses one call to the chosen agent.'], 'Cada rascunho usa uma chamada ao agente escolhido.');
   for (const text of ['Use template', 'Describe it', 'Draft it', 'Edit and save', 'Turn on after saving', 'No apps needed', 'Could not draft the bot. Nothing was created.']) assert.ok(Object.hasOwn(PT, text), text);
 });
+
+test('diff positions follow colored hunks, no-index new files and patch boundaries', async () => {
+  const { diffPositions } = await import('../js/diffnotes.js');
+  const lines = [
+    ' src/a.rs | 3 ++-', ' new.txt  | 2 ++', ' 2 files changed, 4 insertions(+), 1 deletion(-)',
+    '\x1b[1mdiff --git a/src/a.rs b/src/a.rs\x1b[m', 'index 1111111..2222222 100644',
+    '\x1b[1m--- a/src/a.rs\x1b[m', '\x1b[1m+++ b/src/a.rs\x1b[m',
+    '\x1b[36m@@ -9,2 +9,3 @@\x1b[m', ' context', '\x1b[31m-old\x1b[m',
+    '\x1b[32m+new\x1b[m', '\x1b[32m+extra\x1b[m',
+    '\x1b[1mdiff --git a/new.txt b/new.txt\x1b[m', 'new file mode 100644',
+    'index 0000000..3333333', '--- /dev/null', '\x1b[1m+++ b/new.txt\x1b[m',
+    '\x1b[36m@@ -0,0 +1,2 @@\x1b[m', '\x1b[32m+first\x1b[m', '+second',
+    ' 3 more new files', '(diff truncated)',
+  ];
+  const positions = diffPositions(lines);
+  const position = (path, line, old = false) => ({ path, line, old });
+  assert.deepEqual(positions, [
+    ...Array(8).fill(null), position('src/a.rs', 9), position('src/a.rs', 10, true),
+    position('src/a.rs', 10), position('src/a.rs', 11), ...Array(6).fill(null),
+    position('new.txt', 1), position('new.txt', 2), null, null,
+  ]);
+  assert.deepEqual(diffPositions(['diff --git a/a b/a', '--- a/a', '+++ /dev/null', '@@ -3 +0,0 @@', '-gone']), [null, null, null, null, position('a', 3, true)]);
+  assert.deepEqual(diffPositions(['diff --git a/a b/a', '+++ "b/ol\\303\\241.txt"', '@@ -0,0 +1 @@', '+new']), [null, null, null, position('olá.txt', 1)]);
+});
+
+
+test('diff positions distinguish header-like code and decode deleted paths', async () => {
+  const { diffPositions } = await import('../js/diffnotes.js');
+  assert.deepEqual(diffPositions(['diff --git a/a b/a', '--- a/a', '+++ b/a', '@@ -1,2 +1,2 @@', '--- a/code', '+++ b/code', ' context']), [
+    null, null, null, null, { path: 'a', line: 1, old: true }, { path: 'a', line: 1, old: false }, { path: 'a', line: 2, old: false },
+  ]);
+  assert.deepEqual(diffPositions(['diff --git a/a b/a', '--- "a/ol\\303\\241.txt"', '+++ /dev/null', '@@ -1 +0,0 @@', '-gone']), [
+    null, null, null, null, { path: 'olá.txt', line: 1, old: true },
+  ]);
+});
+
+test('review calls finish, expire, reject on link loss and ignore late replies', async () => {
+  const source = rust('desktop/ui/js/transport.js').replace(/^import .*;\n/gm, '').replace(/export /g, '');
+  const timers = new Map();
+  const sent = [];
+  let nextTimer = 0;
+  let sendError = null;
+  const api = runInNewContext(`${source}\n({ call, receiveCall, connect });`, {
+    t: (text) => text,
+    window: { __TAURI__: { core: {
+      invoke: (command, args) => {
+        if (sendError) throw new Error(sendError);
+        sent.push({ command, args });
+        return Promise.resolve();
+      },
+      Channel: class {},
+    } } },
+    setTimeout: (fn, ms) => { assert.equal(ms, 120_000); timers.set(++nextTimer, fn); return nextTimer; },
+    clearTimeout: (id) => timers.delete(id),
+  });
+  let pending = api.call({ type: 'reviewNotes' });
+  let id = sent.at(-1).args.message.id;
+  assert.equal(api.receiveCall({ type: 'link', url: 'https://example.test/code' }), false);
+  assert.equal(timers.size, 1, 'a LinkAt URL is not a connection-state change');
+  assert.equal(api.receiveCall({ type: 'link', phase: 'live' }), false);
+  assert.equal(timers.size, 1);
+  api.receiveCall({ type: 'reply', id, message: { type: 'notice', tone: 'success' } });
+  api.receiveCall({ type: 'done', id });
+  assert.equal((await pending)[0].tone, 'success');
+  assert.equal(timers.size, 0);
+
+  pending = api.call({ type: 'reviewNotes' });
+  id = sent.at(-1).args.message.id;
+  let rejected = assert.rejects(pending, /timed out.*check the agent/);
+  timers.values().next().value();
+  await rejected;
+  assert.equal(timers.size, 0);
+  assert.equal(api.receiveCall({ type: 'done', id }), false);
+
+  const first = api.call({ type: 'reviewNotes' });
+  const second = api.call({ type: 'reviewNotes' });
+  const failures = [first, second].map((promise) => assert.rejects(promise, /connection changed/));
+  assert.equal(api.receiveCall({ type: 'link', phase: 'offline' }), false);
+  await Promise.all(failures);
+  assert.equal(timers.size, 0);
+
+  pending = api.call({ type: 'reviewNotes' });
+  rejected = assert.rejects(pending, /connection changed/);
+  await api.connect(() => {}, 'another-device');
+  await rejected;
+  assert.equal(timers.size, 0);
+
+  sendError = 'send failed';
+  await assert.rejects(api.call({ type: 'reviewNotes' }), /send failed/);
+  assert.equal(timers.size, 0);
+});
+
+test('the demo review warning is translated into Portuguese', async () => {
+  const { translateHub } = await import('../js/i18n.js');
+  const text = 'This demo does not send review notes. Use the desktop app to send them to an agent.';
+  assert.equal(translateHub('pt-BR', text), 'Esta demonstração não envia notas de revisão. Use o app desktop para enviá-las a um agente.');
+  assert.equal(translateHub('en', text), text);
+});

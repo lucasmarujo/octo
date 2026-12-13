@@ -142,6 +142,7 @@ pub fn handle_from(hub: &Arc<Hub>, message: PhoneMsg, reply: &Sender<Event>, ori
         PhoneMsg::MakeFolder { parent, name, seq } => make_folder(&parent, &name, seq, reply),
         PhoneMsg::Diff { agent } => diff(hub, agent, reply),
         PhoneMsg::Merge { agent } => merge(hub, agent, reply),
+        PhoneMsg::ReviewNotes { agent, notes, summary } => review_notes(hub, agent, notes, summary, reply),
         PhoneMsg::Peek { agents, rows } => peek(hub, agents, rows, reply),
         PhoneMsg::Details { agent } => details(hub, agent, reply),
         PhoneMsg::Chat { agent, session, from } => chat(hub, agent, session, from, reply),
@@ -2027,6 +2028,45 @@ fn diff(hub: &Hub, agent: AgentId, reply: &Sender<Event>) {
                 let _ = reply.send(Event::Reply(BridgeMsg::Diff { agent, branch, text, truncated }));
             }
             Err(err) => notice(&reply, Tone::Error, format!("could not read the changes: {err}")),
+        }
+    });
+}
+
+fn review_notes(
+    hub: &Arc<Hub>,
+    agent: AgentId,
+    notes: Vec<crate::pwa::protocol::DiffNote>,
+    summary: String,
+    reply: &Sender<Event>,
+) {
+    let Some(record) = hub.record(agent) else { return };
+    let branch = match &record.worktree {
+        Some(worktree) => Ok(worktree.branch.clone()),
+        None => worktree::folder(&record.cwd).map(|folder| folder.branch).map_err(|err| err.to_string()),
+    };
+    let text = match branch.and_then(|branch| crate::review::notes_task(&branch, &notes, &summary)) {
+        Ok(text) => text,
+        Err(err) => return notice(reply, Tone::Warn, err),
+    };
+    let (hub, reply) = (Arc::clone(hub), reply.clone());
+    spawn("octo-review-notes", move || {
+        // enqueue may retain a sender on its delivery thread. Wait for that sender
+        // to close before acknowledging, so a later delivery failure cannot follow
+        // a success that already made the client discard its draft.
+        let (delivery, events) = mpsc::channel();
+        let result = queue::enqueue(&hub, &delivery, agent, &text, true);
+        drop(delivery);
+        let mut failed = result.is_err();
+        for event in events {
+            if matches!(&event, Event::Reply(BridgeMsg::Notice { tone: Tone::Warn | Tone::Error, .. })) {
+                failed = true;
+            }
+            let _ = reply.send(event);
+        }
+        if let Err(err) = result {
+            notice(&reply, Tone::Warn, err);
+        } else if !failed {
+            notice(&reply, Tone::Success, format!("sent {} notes to {}", notes.len(), record.name));
         }
     });
 }
