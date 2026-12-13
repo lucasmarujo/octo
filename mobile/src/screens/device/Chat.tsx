@@ -15,6 +15,7 @@ import { CAPS, mono, sans, tracking } from '../../theme/type';
 import { Spin } from '../../ui/atoms';
 import { Icon } from '../../ui/Icon';
 import { Press } from '../../ui/Press';
+import { Selectable } from '../../ui/Selectable';
 import { useDevice } from './context';
 
 const STICK_WITHIN = 80;
@@ -111,13 +112,13 @@ export function useFollow<T>() {
 
 function Spans({ text, style, s }: { text: string; style: TextStyle; s: Sheet }) {
   return (
-    <Text style={style} selectable>
+    <Selectable style={style}>
       {spans(text).map((span, at) => (
         <Text key={at} style={span.code ? s.inlineCode : span.bold ? s.strong : null}>
           {span.text}
         </Text>
       ))}
-    </Text>
+    </Selectable>
   );
 }
 
@@ -147,9 +148,7 @@ export function Said({ text, s }: { text: string; s: Sheet }) {
         if (piece.kind === 'code') {
           return (
             <View key={index} style={s.code}>
-              <Text style={s.codeText} selectable>
-                {piece.text}
-              </Text>
+              <Selectable style={s.codeText}>{piece.text}</Selectable>
             </View>
           );
         }
@@ -358,9 +357,7 @@ export function Chat({ blocks, agent }: { blocks: Block[]; agent: AgentView | nu
       if (item.type === 'user') {
         return (
           <View style={s.user}>
-            <Text style={s.userText} selectable>
-              {item.text}
-            </Text>
+            <Selectable style={s.userText}>{item.text}</Selectable>
           </View>
         );
       }

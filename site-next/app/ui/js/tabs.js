@@ -132,6 +132,7 @@ function tabMenu(event, id) {
     ...(findAgent(id) ? handoffItems(findAgent(id)) : []),
     ...(findAgent(id) ? prItems(findAgent(id)) : []),
     closable(id) ? item(t('Close'), () => actions.close(id)) : null,
+    state.tabs.some((tab) => !state.pinned.has(tab) && closable(tab)) ? item(t('Close all tabs'), () => actions.closeUnpinned()) : null,
   ];
   openMenu(event.currentTarget, items.filter(Boolean), false);
 }

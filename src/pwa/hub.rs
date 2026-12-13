@@ -58,7 +58,7 @@ use crate::tui::theme;
 use crate::usage::{self, Usage};
 use crate::util::{local_offset_ms, lock, now_ms};
 use crate::views::{self, Views};
-use crate::worktree::{ChangeWatcher, Changes};
+use crate::worktree::{ChangeWatcher, Changes, head_branch};
 
 mod bot_drafts;
 mod group_turns;
@@ -105,6 +105,7 @@ struct Tracked {
     status: Option<StatusReport>,
     generation: u64,
     changes: Option<Changes>,
+    folder_branch: Option<String>,
     subagents: Vec<Subagent>,
     model: Option<String>,
     launch_model: Option<String>,
@@ -185,6 +186,7 @@ impl Tracked {
             turn_started: live.and_then(|status| status.turn_started_ms),
             last_turn: live.and_then(|status| status.last_turn_ms),
             branch: self.record.worktree.as_ref().map(|worktree| worktree.branch.clone()),
+            folder_branch: self.record.worktree.is_none().then(|| self.folder_branch.clone()).flatten(),
             exit: match &self.link {
                 Link::Exited(info) => Some(info.describe()),
                 _ => None,
@@ -2027,6 +2029,7 @@ impl Hub {
                     status: None,
                     generation: 0,
                     changes: None,
+                    folder_branch: None,
                     subagents: Vec::new(),
                     model: None,
                     launch_model: None,
@@ -2237,7 +2240,7 @@ impl Hub {
     }
 
     fn refresh_scan(self: &Arc<Self>) {
-        let (targets, parents) = {
+        let (targets, folders, parents) = {
             let mut inner = self.inner();
             if inner.scan_busy || inner.scan_at.is_some_and(|at| at.elapsed() < SCAN_EVERY) {
                 return;
@@ -2248,8 +2251,14 @@ impl Hub {
                 .values()
                 .filter_map(|tracked| tracked.record.worktree.clone().map(|worktree| (tracked.record.id, worktree)))
                 .collect();
+            let folders: Vec<(AgentId, PathBuf)> = inner
+                .agents
+                .values()
+                .filter(|tracked| tracked.record.worktree.is_none() && !tracked.is_dead())
+                .map(|tracked| (tracked.record.id, tracked.record.cwd.clone()))
+                .collect();
             let parents: Vec<subagents::Parent> = inner.agents.values().filter_map(Tracked::parent).collect();
-            (targets, parents)
+            (targets, folders, parents)
         };
         let hub = Arc::clone(self);
         let spawned = thread::Builder::new().name("orkai-pwa-scan".into()).spawn(move || {
@@ -2261,11 +2270,16 @@ impl Hub {
                 let models = scanners.subagents.models(&parents);
                 (changes, found, models)
             };
+            let branches: BTreeMap<AgentId, Option<String>> =
+                folders.iter().map(|(id, cwd)| (*id, head_branch(cwd))).collect();
             let mut inner = hub.inner();
             for tracked in inner.agents.values_mut() {
                 let id = tracked.record.id;
                 if let Some(changed) = changes.get(&id) {
                     tracked.changes = Some(changed.clone());
+                }
+                if let Some(branch) = branches.get(&id) {
+                    tracked.folder_branch = branch.clone();
                 }
                 tracked.subagents = found.remove(&id).unwrap_or_default();
                 tracked.model = models.remove(&id);
@@ -2663,6 +2677,7 @@ mod tests {
             status: Some(status),
             generation: 0,
             changes: None,
+            folder_branch: None,
             subagents: Vec::new(),
             model: None,
             launch_model: None,
@@ -2735,6 +2750,7 @@ mod tests {
             status,
             generation: 1,
             changes: None,
+            folder_branch: None,
             subagents: Vec::new(),
             model: None,
             launch_model: None,
@@ -5267,6 +5283,59 @@ mod tests {
         assert_eq!(rx.try_iter().count(), 1, "but nothing new is queued for it");
         fx.hub.resume_queues();
         assert!(wait_until(30, || !fx.hub.inner().watching), "a queue that can never drain does not keep the loop");
+    }
+
+    fn review_message(fx: &QueueFixture) -> PhoneMsg {
+        let mut inner = fx.hub.inner();
+        inner.agents.get_mut(&fx.id).unwrap().record.worktree = Some(Worktree {
+            repo: fx.dir.clone(),
+            path: fx.dir.clone(),
+            source: fx.dir.clone(),
+            branch: "review-branch".into(),
+            base: "HEAD".into(),
+            base_branch: None,
+        });
+        PhoneMsg::ReviewNotes { agent: fx.id, notes: Vec::new(), summary: "review the changes".into() }
+    }
+
+    fn review_replies(fx: &QueueFixture) -> Vec<BridgeMsg> {
+        let (reply, replies) = std::sync::mpsc::channel();
+        crate::pwa::actions::handle(&fx.hub, review_message(fx), &reply);
+        drop(reply);
+        let mut result = Vec::new();
+        loop {
+            match replies.recv_timeout(HEARD_WITHIN) {
+                Ok(Event::Reply(message)) => result.push(message),
+                Ok(_) => {}
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return result,
+                Err(err) => panic!("review never completed: {err}"),
+            }
+        }
+    }
+
+    #[test]
+    fn review_notes_acknowledge_delivery_or_storage_and_never_success_after_a_failed_delivery() {
+        let busy = QueueFixture::new("review-busy", AgentKind::Claude);
+        busy.status(AgentState::Working, now_ms() - 60_000, false);
+        assert!(matches!(review_replies(&busy).as_slice(), [BridgeMsg::Notice { tone: Tone::Success, .. }]));
+        assert_eq!(busy.waiting().len(), 3);
+        assert!(busy.waiting()[2].contains("General observation:\nreview the changes"));
+        assert!(busy.quiet());
+
+        let free = QueueFixture::new("review-free", AgentKind::Claude);
+        assert!(matches!(review_replies(&free).as_slice(), [BridgeMsg::Notice { tone: Tone::Success, .. }]));
+        assert!(free.typed()[0].contains("review the changes"));
+        assert_eq!(free.waiting(), ["first", "second"]);
+
+        let failed = QueueFixture::new("review-failed", AgentKind::Claude);
+        let (link, conn, arrived) = closing_link();
+        failed.hub.inner().agents.get_mut(&failed.id).unwrap().link = link;
+        thread::spawn(move || {
+            arrived.recv_timeout(HEARD_WITHIN).unwrap();
+            conn.close();
+        });
+        let replies = review_replies(&failed);
+        assert!(matches!(replies.as_slice(), [BridgeMsg::Notice { tone: Tone::Warn, .. }]), "{replies:?}");
     }
 
     #[test]

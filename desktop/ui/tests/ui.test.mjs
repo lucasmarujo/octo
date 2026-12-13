@@ -1000,6 +1000,77 @@ test('a card on the board lists every subagent of its agent', () => {
   assert.match(board, /const subagents = \(agent\.subagents \|\| \[\]\)\.map\(/);
 });
 
+test('a board card says its state in words, with the running subagents counted', async () => {
+  const { cardState, isWorktreeBranch } = await import('../js/format.js');
+  assert.deepEqual(cardState(agent({ state: 'paused' })), { tone: 'needs', text: 'Needs you' });
+  assert.deepEqual(cardState(agent({ state: 'working' })), { tone: 'working', text: 'Working' });
+  assert.equal(cardState(agent({ state: 'working', subagents: [{}] })).text, 'Working · 1 subagent');
+  assert.equal(cardState(agent({ state: 'working', subagents: [{}, {}] })).text, 'Working · 2 subagents');
+  assert.equal(cardState(agent({ state: 'done', test: 'passed' })).text, 'Done · tests ok');
+  assert.equal(cardState(agent({ state: 'done', test: 'failed' })).text, 'Done', 'a failing test is not sold as done and fine');
+  assert.deepEqual(cardState(agent({ state: 'lost' })), { tone: 'lost', text: 'Interrupted' });
+  assert.deepEqual(cardState(agent({ state: 'exited' })), { tone: 'idle', text: 'Stopped' });
+  assert.deepEqual(cardState(agent({ state: 'idle' })), { tone: 'idle', text: 'Idle' });
+  assert.deepEqual(cardState(agent({ state: 'idle', starting: true })), { tone: 'working', text: 'starting…' });
+  for (const branch of ['octo/fix-login', 'orkai/n']) assert.equal(isWorktreeBranch(branch), true, branch);
+  for (const branch of ['feat/login', 'main', '', null]) assert.equal(isWorktreeBranch(branch), false, String(branch));
+});
+
+test('a board card shows the branch and the tokens as chips, the running subagents in a panel and one action for what the agent needs', async () => {
+  const board = readFileSync(join(REPO, 'desktop/ui/js/board.js'), 'utf8');
+  assert.match(board, /const chips = \[branchChip\(agent\), tokenFlag\(agent\)\]\.filter\(Boolean\);/, 'the branch and the tokens sit side by side');
+  assert.match(board, /worktree \? h\('span', \{ class: 'card-branch-text' \}, h\('span', \{ class: 'card-branch-label' \}, t\('Worktree'\)\), name\) : name/, 'a worktree branch says so');
+  assert.match(board, /h\('span', \{ class: 'card-sub-role' \}, line\.role\), h\('span', \{ class: 'card-sub-text' \}, line\.text\), h\('span', \{ class: 'card-sub-time' \}, line\.time\)/, 'every subagent has a role, a text and a time in its own lane');
+  assert.match(board, /t\('Reply'\), h\('span', \{ class: 'kbd' \}, 'alt N'\)/, 'an agent that waits has one yellow action');
+  assert.match(board, /parts && settled && handlers\.open/, 'review and merge only for a settled agent with changes');
+  assert.match(board, /t\('Review and merge'\)/);
+  assert.match(board, /const compact = tone === 'idle' && !agent\.branch && !parts;/, 'an idle agent with nothing to review takes one line');
+  assert.match(board, /const branch = agent\.branch \|\| agent\.folderBranch;/, 'an agent in a plain folder shows the branch it is on');
+  assert.match(board, /const worktree = Boolean\(agent\.branch\) && isWorktreeBranch\(branch\);/, 'only a real worktree is called one, a branch that Claude is on is not');
+  assert.match(board, /agent\.color, agent\.branch, agent\.folderBranch, agent\.exit,/, 'a card is drawn again when the branch of its folder changes');
+  assert.doesNotMatch(board, /stateLabel|card-state|card-status/, 'the column already says the state, so the card does not repeat it');
+  assert.doesNotMatch(board, /of 5h|planShare/, 'the share of the 5h window lives in the sidebar, not on the card');
+  const usage = readFileSync(join(REPO, 'desktop/ui/js/usageview.js'), 'utf8');
+  assert.match(usage, /h\('span', \{ class: 'card-chip card-tokens', title: reading\.tip \}, t\('\{count\} tok', \{ count: compactCount\(reading\.fresh\) \}\)\)/, 'the chip counts tokens and never shows the plan share');
+  const { PT } = await import('../js/i18n.js');
+  for (const [en, pt] of Object.entries({ Reply: 'Responder', 'Review and merge': 'Revisar e mesclar', Stopped: 'Parado', Interrupted: 'Interrompido', 'tests ok': 'testes ok', subagent: 'subagente', subagents: 'subagentes' })) assert.equal(PT[en], pt, en);
+});
+
+test('a board card has one outline color all around, a soft gradient and the colors of its agent and its state', () => {
+  const css = readFileSync(join(REPO, 'desktop/ui/styles.css'), 'utf8');
+  const card = css.split('\n.card {')[1].split('}')[0];
+  assert.match(card, /border: 1px solid color-mix\(in srgb, var\(--color-border\) 50%, var\(--color-border-strong\)\);/, 'one color on every side');
+  assert.doesNotMatch(card, /border-(top|left|right|bottom)/, 'no side is lighter than the others');
+  assert.match(card, /border-radius: var\(--radius-lg\);/);
+  assert.match(card, /background: linear-gradient\(180deg, color-mix\(in srgb, var\(--color-surface-raised\) 60%, var\(--color-surface\)\) 0%, var\(--color-surface\) 100%\);/);
+  assert.match(css, /\.card\.waiting \{[^}]*box-shadow: 0 0 32px -12px color-mix\(in srgb, var\(--color-waiting\) 35%, transparent\);/, 'only the card that waits for you glows');
+  assert.match(css, /\.card\[data-tone="working"\] \{ --tone: var\(--color-accent\); \}/);
+  assert.match(css, /\.card-icon\.own svg \{ width: 30px; height: 30px; \}/, 'the logos that bring their own tile are not framed twice');
+  assert.match(css, /\.card-branch\.worktree \{[^}]*var\(--color-link\) 10%[^}]*var\(--color-link\) 23%/, 'a worktree has the link color of the worktree switch');
+  assert.match(css, /\.card-diff \{ display: flex; flex-shrink: 0; width: 120px; height: 4px;/);
+  assert.doesNotMatch(css, /\.card-state|\.card-status/, 'a card does not write its state, the column already says it');
+});
+
+test('closing all tabs from the menu of a tab keeps only the pinned ones', async () => {
+  const { keptTabs } = await import('../js/format.js');
+  assert.deepEqual(keptTabs(['overview', 3, 1, 'settings', 2], new Set([3, 'settings'])), [3, 'settings'], 'the pinned stay, in their order');
+  assert.deepEqual(keptTabs(['overview', 1], new Set()), []);
+  const tabs = readFileSync(join(REPO, 'desktop/ui/js/tabs.js'), 'utf8');
+  assert.match(tabs, /item\(t\('Close'\), \(\) => actions\.close\(id\)\) : null,\n\s+state\.tabs\.some\(\(tab\) => !state\.pinned\.has\(tab\) && closable\(tab\)\) \? item\(t\('Close all tabs'\), \(\) => actions\.closeUnpinned\(\)\) : null,/, 'right below Close, and only when there is something to close');
+  const main = readFileSync(join(REPO, 'desktop/ui/js/main.js'), 'utf8');
+  assert.match(main, /state\.tabs = keptTabs\(state\.tabs, state\.pinned\);\n\s+saveTabs\(\);\n\s+if \(shownCloses\) openTab\(tabAfterClosing\(state\.tabs, 0\)\);/, 'the closed list is saved and a tab that is left is shown');
+  const { PT } = await import('../js/i18n.js');
+  assert.equal(PT['Close all tabs'], 'Fechar todas as abas');
+});
+
+test('the project of a board card is written in the color of the project', () => {
+  const board = readFileSync(join(REPO, 'desktop/ui/js/board.js'), 'utf8');
+  assert.match(board, /h\('span', \{ class: 'card-project-name', style: `--project:\$\{agent\.color\}` \}, agent\.project\)/);
+  const css = readFileSync(join(REPO, 'desktop/ui/styles.css'), 'utf8');
+  assert.match(css, /\n\.card-project-name \{ color: var\(--project\); \}/);
+  assert.match(css, /:root\[data-theme="light"\] \.card-project-name \{ color: color-mix\(in srgb, var\(--project\) 62%, #000000\); \}/, 'darker on the light theme, as in the list');
+});
+
 test('the agent terminal reads the raw frames the holder bridge sends, in the same tags as the Rust side', async () => {
   const { ENDED, OUTPUT, SNAPSHOT, decodeFrame } = await import('../js/termwire.js');
   const source = rust('desktop/src/term.rs');
@@ -4256,7 +4327,7 @@ test('the menu names the agent and its usage and sends the continue message of t
 test('the plan warning stays off the card, the row and the tab, and the way to continue is in the menus', () => {
   const source = (file) => readFileSync(join(REPO, 'desktop/ui/js', file), 'utf8');
   for (const file of ['board.js', 'list.js', 'tabs.js']) assert.doesNotMatch(source(file), /planFlag|planSignature/, `${file} shows no plan badge`);
-  assert.match(source('board.js'), /tokenFlag\(agent\),\n\s+continuedNotes\(agent\)\.length/, 'the card shows both ends of a handoff');
+  assert.match(source('board.js'), /continuedNotes\(agent\)\.length \? h\('div', \{ class: 'card-continued' \}/, 'the card shows both ends of a handoff');
   assert.match(source('board.js'), /agent\.continuedIn, agent\.continuedFrom, prSignature\(agent\)/, 'and is redrawn when they change');
   assert.match(source('tabs.js'), /\.\.\.\(findAgent\(id\) \? handoffItems\(findAgent\(id\)\) : \[\]\)/, 'the tab menu offers it');
   assert.match(source('sidebar.js'), /\.\.\.handoffItems\(agent\)/);
@@ -4383,7 +4454,7 @@ test('an alert already given for a failing state is remembered, so a restart doe
 
 test('the pull request is on the card, the tab, the menus, the /pr command and the alerts, and the core speaks the same protocol', async () => {
   const source = (file) => readFileSync(join(REPO, 'desktop/ui/js', file), 'utf8');
-  assert.match(source('board.js'), /prFlag\(agent\),\n\s+text,\n/, 'the card shows it');
+  assert.match(source('board.js'), /prFlag\(agent\),\n\s+continuedNotes\(agent\)\.length/, 'the card shows it');
   assert.match(source('board.js'), /agent\.continuedFrom, prSignature\(agent\)/, 'and is redrawn when it changes');
   assert.match(source('tabs.js'), /findAgent\(id\) \? prFlag\(findAgent\(id\), true\) : null,/, 'the tab shows it');
   assert.match(source('tabs.js'), /\.\.\.\(findAgent\(id\) \? prItems\(findAgent\(id\)\) : \[\]\)/, 'the tab menu offers it');
@@ -5062,7 +5133,7 @@ test('an agent card says its share of the 5h window or its tokens, with the tota
   assert.equal(tokenReading(agent({})), null, 'qwen, pi, cursor and old cores send nothing');
   assert.equal(tokenReading(agent({ tokens: { total: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } } })), null);
   const board = readFileSync(join(REPO, 'desktop/ui/js/board.js'), 'utf8');
-  assert.match(board, /tokenFlag\(agent\),\n/, 'the card shows it');
+  assert.match(board, /const chips = \[branchChip\(agent\), tokenFlag\(agent\)\]\.filter\(Boolean\);/, 'the card shows it next to the branch');
   assert.match(board, /prSignature\(agent\), agent\.tokens,/, 'and redraws when it changes');
   assert.match(readFileSync(join(REPO, 'desktop/ui/js/list.js'), 'utf8'), /tokenReading\(agent\)/, 'the list row carries it in its name tip');
 });
@@ -7398,4 +7469,102 @@ test('the new strings have Portuguese and the engine note is translated', async 
   const { PT } = await import('../js/i18n.js');
   assert.equal(PT['Each draft uses one call to the chosen agent.'], 'Cada rascunho usa uma chamada ao agente escolhido.');
   for (const text of ['Use template', 'Describe it', 'Draft it', 'Edit and save', 'Turn on after saving', 'No apps needed', 'Could not draft the bot. Nothing was created.']) assert.ok(Object.hasOwn(PT, text), text);
+});
+
+test('diff positions follow colored hunks, no-index new files and patch boundaries', async () => {
+  const { diffPositions } = await import('../js/diffnotes.js');
+  const lines = [
+    ' src/a.rs | 3 ++-', ' new.txt  | 2 ++', ' 2 files changed, 4 insertions(+), 1 deletion(-)',
+    '\x1b[1mdiff --git a/src/a.rs b/src/a.rs\x1b[m', 'index 1111111..2222222 100644',
+    '\x1b[1m--- a/src/a.rs\x1b[m', '\x1b[1m+++ b/src/a.rs\x1b[m',
+    '\x1b[36m@@ -9,2 +9,3 @@\x1b[m', ' context', '\x1b[31m-old\x1b[m',
+    '\x1b[32m+new\x1b[m', '\x1b[32m+extra\x1b[m',
+    '\x1b[1mdiff --git a/new.txt b/new.txt\x1b[m', 'new file mode 100644',
+    'index 0000000..3333333', '--- /dev/null', '\x1b[1m+++ b/new.txt\x1b[m',
+    '\x1b[36m@@ -0,0 +1,2 @@\x1b[m', '\x1b[32m+first\x1b[m', '+second',
+    ' 3 more new files', '(diff truncated)',
+  ];
+  const positions = diffPositions(lines);
+  const position = (path, line, old = false) => ({ path, line, old });
+  assert.deepEqual(positions, [
+    ...Array(8).fill(null), position('src/a.rs', 9), position('src/a.rs', 10, true),
+    position('src/a.rs', 10), position('src/a.rs', 11), ...Array(6).fill(null),
+    position('new.txt', 1), position('new.txt', 2), null, null,
+  ]);
+  assert.deepEqual(diffPositions(['diff --git a/a b/a', '--- a/a', '+++ /dev/null', '@@ -3 +0,0 @@', '-gone']), [null, null, null, null, position('a', 3, true)]);
+  assert.deepEqual(diffPositions(['diff --git a/a b/a', '+++ "b/ol\\303\\241.txt"', '@@ -0,0 +1 @@', '+new']), [null, null, null, position('olá.txt', 1)]);
+});
+
+
+test('diff positions distinguish header-like code and decode deleted paths', async () => {
+  const { diffPositions } = await import('../js/diffnotes.js');
+  assert.deepEqual(diffPositions(['diff --git a/a b/a', '--- a/a', '+++ b/a', '@@ -1,2 +1,2 @@', '--- a/code', '+++ b/code', ' context']), [
+    null, null, null, null, { path: 'a', line: 1, old: true }, { path: 'a', line: 1, old: false }, { path: 'a', line: 2, old: false },
+  ]);
+  assert.deepEqual(diffPositions(['diff --git a/a b/a', '--- "a/ol\\303\\241.txt"', '+++ /dev/null', '@@ -1 +0,0 @@', '-gone']), [
+    null, null, null, null, { path: 'olá.txt', line: 1, old: true },
+  ]);
+});
+
+test('review calls finish, expire, reject on link loss and ignore late replies', async () => {
+  const source = rust('desktop/ui/js/transport.js').replace(/^import .*;\n/gm, '').replace(/export /g, '');
+  const timers = new Map();
+  const sent = [];
+  let nextTimer = 0;
+  let sendError = null;
+  const api = runInNewContext(`${source}\n({ call, receiveCall, connect });`, {
+    t: (text) => text,
+    window: { __TAURI__: { core: {
+      invoke: (command, args) => {
+        if (sendError) throw new Error(sendError);
+        sent.push({ command, args });
+        return Promise.resolve();
+      },
+      Channel: class {},
+    } } },
+    setTimeout: (fn, ms) => { assert.equal(ms, 120_000); timers.set(++nextTimer, fn); return nextTimer; },
+    clearTimeout: (id) => timers.delete(id),
+  });
+  let pending = api.call({ type: 'reviewNotes' });
+  let id = sent.at(-1).args.message.id;
+  assert.equal(api.receiveCall({ type: 'link', url: 'https://example.test/code' }), false);
+  assert.equal(timers.size, 1, 'a LinkAt URL is not a connection-state change');
+  assert.equal(api.receiveCall({ type: 'link', phase: 'live' }), false);
+  assert.equal(timers.size, 1);
+  api.receiveCall({ type: 'reply', id, message: { type: 'notice', tone: 'success' } });
+  api.receiveCall({ type: 'done', id });
+  assert.equal((await pending)[0].tone, 'success');
+  assert.equal(timers.size, 0);
+
+  pending = api.call({ type: 'reviewNotes' });
+  id = sent.at(-1).args.message.id;
+  let rejected = assert.rejects(pending, /timed out.*check the agent/);
+  timers.values().next().value();
+  await rejected;
+  assert.equal(timers.size, 0);
+  assert.equal(api.receiveCall({ type: 'done', id }), false);
+
+  const first = api.call({ type: 'reviewNotes' });
+  const second = api.call({ type: 'reviewNotes' });
+  const failures = [first, second].map((promise) => assert.rejects(promise, /connection changed/));
+  assert.equal(api.receiveCall({ type: 'link', phase: 'offline' }), false);
+  await Promise.all(failures);
+  assert.equal(timers.size, 0);
+
+  pending = api.call({ type: 'reviewNotes' });
+  rejected = assert.rejects(pending, /connection changed/);
+  await api.connect(() => {}, 'another-device');
+  await rejected;
+  assert.equal(timers.size, 0);
+
+  sendError = 'send failed';
+  await assert.rejects(api.call({ type: 'reviewNotes' }), /send failed/);
+  assert.equal(timers.size, 0);
+});
+
+test('the demo review warning is translated into Portuguese', async () => {
+  const { translateHub } = await import('../js/i18n.js');
+  const text = 'This demo does not send review notes. Use the desktop app to send them to an agent.';
+  assert.equal(translateHub('pt-BR', text), 'Esta demonstração não envia notas de revisão. Use o app desktop para enviá-las a um agente.');
+  assert.equal(translateHub('en', text), text);
 });

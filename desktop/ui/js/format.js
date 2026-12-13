@@ -191,6 +191,10 @@ export function arrangeTabs(tabs, pinned) {
   return [...tabs.filter((id) => pinned.has(id)), ...tabs.filter((id) => !pinned.has(id))];
 }
 
+export function keptTabs(tabs, pinned) {
+  return tabs.filter((tab) => pinned.has(tab));
+}
+
 export function tabRange(tabs, pinned, id) {
   const count = tabs.filter((tab) => pinned.has(tab)).length;
   return pinned.has(id) ? { low: 0, high: count - 1 } : { low: count, high: tabs.length - 1 };
@@ -306,6 +310,24 @@ export function glyph(agent, frame) {
   if (agent.state === 'paused') return { text: '‖', tone: 't-yellow' };
   if (agent.state === 'done') return { text: '✓', tone: 't-green' };
   return { text: '●', tone: 't-faint' };
+}
+
+const WORKTREE_BRANCH = /^(octo|orkai)\//;
+
+export function isWorktreeBranch(branch) {
+  return WORKTREE_BRANCH.test(branch || '');
+}
+
+export function cardState(agent) {
+  const tone = agent.state === 'lost' ? 'lost' : column(agent);
+  const subagents = (agent.subagents || []).length;
+  if (agent.starting) return { tone, text: t('starting…') };
+  if (agent.state === 'lost') return { tone, text: t('Interrupted') };
+  if (agent.state === 'exited') return { tone, text: t('Stopped') };
+  if (tone === 'needs') return { tone, text: t('Needs you') };
+  if (tone === 'working') return { tone, text: subagents ? `${t('Working')} · ${plural(subagents, t('subagent'), t('subagents'))}` : t('Working') };
+  if (tone === 'done') return { tone, text: agent.test === 'passed' ? `${t('Done')} · ${t('tests ok')}` : t('Done') };
+  return { tone, text: t('Idle') };
 }
 
 export function nameTone(agent) {

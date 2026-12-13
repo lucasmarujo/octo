@@ -754,10 +754,11 @@ test('o README é em inglês e aponta para o README.pt-BR.md, que aponta de volt
   assert.doesNotMatch(text, /\b(?:para|uma|seus|seu|sua|agentes|quem|sem|todos|voce|projetos|tarefa|pasta|veja|abaixo)\b/i);
 });
 
-test('os dois READMEs têm o mesmo vídeo, a mesma estrutura e os mesmos links externos', () => {
-  const videos = (markdown) => markdown.match(/^https:\/\/github\.com\/user-attachments\/assets\/[0-9a-f-]+$/gm);
-  assert.equal(videos(readme).length, 1);
-  assert.deepEqual(videos(readmePtBr), videos(readme));
+test('os dois READMEs têm as mesmas imagens, que existem, a mesma estrutura e os mesmos links externos', () => {
+  const images = (markdown) => [...markdown.matchAll(/<img src="([^":]+)"/g)].map((m) => m[1]);
+  assert.ok(images(readme).length > 0);
+  assert.deepEqual(images(readmePtBr), images(readme));
+  images(readme).forEach((path) => assert.ok(existsSync(join(REPO, path)), path));
   const shape = (markdown) => ({
     headings: headings(markdown).map(({ level }) => level),
     tableRows: (withoutCode(markdown).match(/^\|.*\|$/gm) || []).length,

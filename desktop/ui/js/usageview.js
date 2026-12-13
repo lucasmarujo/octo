@@ -69,7 +69,7 @@ export function tokenReading(agent) {
 
 export function tokenFlag(agent) {
   const reading = tokenReading(agent);
-  return reading ? h('div', { class: 'card-tokens', title: reading.tip }, reading.text) : null;
+  return reading ? h('span', { class: 'card-chip card-tokens', title: reading.tip }, t('{count} tok', { count: compactCount(reading.fresh) })) : null;
 }
 
 export function systemReadings(sample) {

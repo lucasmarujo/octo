@@ -20,6 +20,8 @@ pub const MAX_DIFF_BYTES: usize = 4 * 1024 * 1024;
 pub const CHANGES_EVERY_MS: u64 = 10_000;
 pub const MAX_LOG_COMMITS: usize = 20;
 pub const MAX_COMMIT_FILES: usize = 50;
+const HEAD_REF_PREFIX: &str = "ref: refs/heads/";
+const GITDIR_PREFIX: &str = "gitdir:";
 const MIN_HASH_LEN: usize = 4;
 const MAX_HASH_LEN: usize = 64;
 const REMOTE_REFS: &str = "refs/remotes";
@@ -576,6 +578,19 @@ pub fn discard(home: &Home, worktree: &Worktree) -> io::Result<()> {
     Ok(())
 }
 
+pub fn head_branch(dir: &Path) -> Option<String> {
+    let dot_git = dir.ancestors().map(|ancestor| ancestor.join(".git")).find(|candidate| candidate.exists())?;
+    let git_dir = if dot_git.is_dir() {
+        dot_git
+    } else {
+        let pointer = fs::read_to_string(&dot_git).ok()?;
+        let target = PathBuf::from(pointer.trim().strip_prefix(GITDIR_PREFIX)?.trim());
+        if target.is_absolute() { target } else { dot_git.parent()?.join(target) }
+    };
+    let head = fs::read_to_string(git_dir.join("HEAD")).ok()?;
+    head.trim().strip_prefix(HEAD_REF_PREFIX).map(str::to_string)
+}
+
 #[derive(Default)]
 pub struct ChangeWatcher {
     scanned: HashMap<AgentId, u64>,
@@ -692,6 +707,29 @@ mod tests {
         git_in(&repo, &["add", "."]);
         git_in(&repo, &["commit", "-q", "-m", "init"]);
         Repo { dir, home, repo }
+    }
+
+    #[test]
+    fn the_branch_of_a_folder_is_read_from_the_head_without_running_git() {
+        let r = repo();
+        assert_eq!(head_branch(&r.repo).as_deref(), Some("main"));
+        assert_eq!(
+            head_branch(&r.repo.join("app")).as_deref(),
+            Some("main"),
+            "a folder inside the repository is on its branch"
+        );
+        git_in(&r.repo, &["checkout", "-q", "-b", "feat/login"]);
+        assert_eq!(head_branch(&r.repo.join("app")).as_deref(), Some("feat/login"));
+        let linked = r.dir.join("linked");
+        git_in(&r.repo, &["worktree", "add", "-q", "-b", "octo/side", &linked.to_string_lossy()]);
+        assert_eq!(
+            head_branch(&linked).as_deref(),
+            Some("octo/side"),
+            "a linked worktree has a .git file that points to its own HEAD"
+        );
+        git_in(&r.repo, &["checkout", "-q", "--detach"]);
+        assert_eq!(head_branch(&r.repo), None, "a detached head has no branch to show");
+        assert_eq!(head_branch(&r.dir.join("home")), None, "a folder outside any repository has none");
     }
 
     #[test]
