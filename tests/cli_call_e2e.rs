@@ -403,7 +403,11 @@ fn skill_run_race_and_start_refuse_what_cannot_start() {
 #[test]
 fn start_launches_an_agent_that_agent_stop_then_stops() {
     let fx = fixture();
-    let started = succeeds(&fx, &["start", "-C", &fx.work(), "-k", "terminal", "-s", "default", "sleep"]);
+    let mut config = written_config(&fx);
+    config["shell"] = json!(if cfg!(windows) { "cmd.exe" } else { "/bin/sh" });
+    fsutil::write_json_atomic(&fx.store.home().config_file(), &config).unwrap();
+    let task = if cfg!(windows) { "ping -n 60 127.0.0.1 >nul" } else { "sleep 60" };
+    let started = succeeds(&fx, &["start", "-C", &fx.work(), "-k", "terminal", "-s", "default", task]);
     assert!(notice_text(&started).contains("started"), "{started:?}");
     let record = fx.store.list_agents().unwrap().pop().expect("the agent was recorded");
     assert_eq!((record.kind, record.session.as_str()), (AgentKind::Terminal, "default"));

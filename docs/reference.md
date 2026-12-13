@@ -361,6 +361,7 @@ any other file of yours.
 octo ls [-s session] [--json]   lists agents with their live status
 octo new -k <agent> -C <folder> [--worktree] <task...>   (claude, codex, kilo, opencode, agy, grok, qwen, kimi, pi, cursor, kiro, terminal)
 octo send <id> <text...>        types into the agent and presses enter
+octo agent pr-comments <id>     asks the agent to address the open review comments of its pull request, test and push
 octo wait <id> [--timeout s]    waits until the agent finishes its turn, needs you or ends
 octo attach <id>                uses the current terminal straight in the agent (ctrl+] detaches)
 octo logs <id> [-n lines]       recorded transcript of the agent
