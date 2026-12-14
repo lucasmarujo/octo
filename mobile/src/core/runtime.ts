@@ -1,6 +1,8 @@
 import { AppState } from 'react-native';
 
+import OctoActivity from '../../modules/octo-activity';
 import Link from '../../modules/octo-link';
+import { LiveActivities, watchActivities } from './activity';
 import { loadDevices } from './devices';
 import { loadIdentity } from './identity';
 import { Links } from './links';
@@ -8,6 +10,7 @@ import { startNotifications } from './notifications';
 import { loadSettings } from './settings';
 
 export const links = new Links(Link);
+export const activities = new LiveActivities(OctoActivity, (device, agent) => links.of(device)?.send({ type: 'unfollow', agent }));
 
 export async function boot(): Promise<void> {
   const [identity] = await Promise.all([loadIdentity(), loadSettings(), loadDevices()]);
@@ -20,4 +23,5 @@ export async function boot(): Promise<void> {
   });
   links.start(identity);
   startNotifications(links);
+  watchActivities(links, activities);
 }

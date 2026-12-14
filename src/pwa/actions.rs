@@ -127,6 +127,8 @@ pub fn handle_from(hub: &Arc<Hub>, message: PhoneMsg, reply: &Sender<Event>, ori
         PhoneMsg::Seen { agent } => {
             let _ = hub.send(agent, &ClientMsg::Seen);
         }
+        PhoneMsg::Follow { agent } => reported(hub.follow_agent(agent), reply),
+        PhoneMsg::Unfollow { agent } => reported(hub.unfollow_agent(agent), reply),
         PhoneMsg::Rename { agent, name } => rename(hub, agent, &name, reply),
         PhoneMsg::Start(request) => start(hub, request, reply),
         PhoneMsg::Session { name } => match hub.store().create_session(&name) {

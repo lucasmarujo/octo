@@ -15,7 +15,7 @@ describe('the store builds', () => {
   });
 
   it('show the notifications of the agents with the prompt of Octo in the status bar', () => {
-    expect(app.expo.plugins).toContainEqual(['expo-notifications', { icon: './assets/notification-icon.png', color: '#35fddc' }]);
+    expect(app.expo.plugins).toContainEqual(['expo-notifications', { icon: './assets/notification-icon.png', color: '#35fddc', enableBackgroundRemoteNotifications: true }]);
   });
 
   it('take the Firebase file of the push from the build and the production push environment for the stores', () => {
@@ -31,10 +31,10 @@ describe('the store builds', () => {
     };
     const local = config({});
     expect(local.android.googleServicesFile).toBeUndefined();
-    expect(local.plugins).toContainEqual(['expo-notifications', { icon: './assets/notification-icon.png', color: '#35fddc', defaultChannel: app.expo.extra.notifications.channel }]);
+    expect(local.plugins).toContainEqual(['expo-notifications', { icon: './assets/notification-icon.png', color: '#35fddc', enableBackgroundRemoteNotifications: true, defaultChannel: app.expo.extra.notifications.channel }]);
     const store = config({ GOOGLE_SERVICES_JSON: '/eas/google-services.json', EAS_BUILD_PROFILE: 'production' });
     expect(store.android.googleServicesFile).toBe('/eas/google-services.json');
-    expect(store.plugins).toContainEqual(['expo-notifications', { icon: './assets/notification-icon.png', color: '#35fddc', defaultChannel: 'agents', mode: 'production' }]);
+    expect(store.plugins).toContainEqual(['expo-notifications', { icon: './assets/notification-icon.png', color: '#35fddc', enableBackgroundRemoteNotifications: true, defaultChannel: 'agents', mode: 'production' }]);
   });
 
   it('say what the camera and the library are for when a file is attached to a task, and never ask for the microphone or the storage', () => {
@@ -48,7 +48,15 @@ describe('the store builds', () => {
 
   it('keep the pairing keys without asking for Face ID, which the app never uses', () => {
     expect(app.expo.plugins).toContainEqual(['expo-secure-store', { faceIDPermission: false }]);
-    expect(Object.keys(app.expo.ios.infoPlist)).toEqual(['NSCameraUsageDescription']);
+    expect(Object.keys(app.expo.ios.infoPlist)).toEqual(['NSCameraUsageDescription', 'NSSupportsLiveActivities']);
+  });
+
+  it('follow a session in a Live Activity on the iPhone, updated in the background by the push of the agents', () => {
+    expect(app.expo.ios.infoPlist.NSSupportsLiveActivities).toBe(true);
+    expect(app.expo.plugins).toContain('@bacons/apple-targets');
+    expect(app.expo.ios.appleTeamId).toBe(eas.submit.production.ios.appleTeamId);
+    const target = require('../targets/activity/expo-target.config.js');
+    expect(target).toEqual(expect.objectContaining({ type: 'widget', bundleIdentifier: '.activity', frameworks: expect.arrayContaining(['ActivityKit', 'WidgetKit', 'SwiftUI']) }));
   });
 
   it('sign the iPhone build with the certificate of the team kept on this machine, never in git', () => {

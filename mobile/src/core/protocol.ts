@@ -93,6 +93,12 @@ export type Overview = {
   kinds: AgentKind[];
   views?: SavedView[];
   profiles?: ProfileSummary[];
+  follows?: FollowView[];
+};
+
+export type FollowView = {
+  agent: number;
+  until: number;
 };
 
 export type UsageWindow = {
@@ -506,6 +512,8 @@ export type PhoneMsg =
   | { type: 'stop'; agent: number }
   | { type: 'remove'; agent: number }
   | { type: 'rename'; agent: number; name: string }
+  | { type: 'follow'; agent: number }
+  | { type: 'unfollow'; agent: number }
   | StartMsg
   | { type: 'session'; name: string }
   | { type: 'recover'; session: string }

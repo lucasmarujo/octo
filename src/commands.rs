@@ -194,6 +194,10 @@ pub enum AgentCommand {
     Move { id: AgentId, session: String },
     #[command(about = "Mark an agent's last turn as seen")]
     Seen { id: AgentId },
+    #[command(about = "Follow an agent on the paired iPhones as a Live Activity until its task ends")]
+    Follow { id: AgentId },
+    #[command(about = "Stop following an agent on the paired iPhones")]
+    Unfollow { id: AgentId },
     #[command(about = "Erase a stopped agent and its recorded output for good")]
     Erase { id: AgentId },
     #[command(about = "Show the changes an agent made in its worktree")]
@@ -294,6 +298,8 @@ impl AgentCommand {
             AgentCommand::Rename { id, name } => PhoneMsg::Rename { agent: id, name },
             AgentCommand::Move { id, session } => PhoneMsg::MoveAgent { agent: id, session },
             AgentCommand::Seen { id } => PhoneMsg::Seen { agent: id },
+            AgentCommand::Follow { id } => PhoneMsg::Follow { agent: id },
+            AgentCommand::Unfollow { id } => PhoneMsg::Unfollow { agent: id },
             AgentCommand::Erase { id } => PhoneMsg::Erase { agent: id },
             AgentCommand::Diff { id } => PhoneMsg::Diff { agent: id },
             AgentCommand::Merge { id } => PhoneMsg::Merge { agent: id },
@@ -936,6 +942,8 @@ mod tests {
     fn agent_commands_build_the_request_of_the_app() {
         assert_eq!(message(&["agent", "stop", "3"]), PhoneMsg::Stop { agent: 3 });
         assert_eq!(message(&["agent", "rename", "3", "lead"]), PhoneMsg::Rename { agent: 3, name: "lead".into() });
+        assert_eq!(message(&["agent", "follow", "3"]), PhoneMsg::Follow { agent: 3 });
+        assert_eq!(message(&["agent", "unfollow", "3"]), PhoneMsg::Unfollow { agent: 3 });
         assert_eq!(message(&["agent", "move", "3", "team"]), PhoneMsg::MoveAgent { agent: 3, session: "team".into() });
         assert_eq!(
             message(&["agent", "continue", "3", "--kind", "codex"]),

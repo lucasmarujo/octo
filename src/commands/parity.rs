@@ -85,6 +85,8 @@ const PARITY: &[(&str, Parity)] = &[
     ("Remove", Parity::Command(&["agent", "remove", "1"])),
     ("Erase", Parity::Command(&["agent", "erase", "1"])),
     ("Seen", Parity::Command(&["agent", "seen", "1"])),
+    ("Follow", Parity::Command(&["agent", "follow", "1"])),
+    ("Unfollow", Parity::Command(&["agent", "unfollow", "1"])),
     ("Rename", Parity::Command(&["agent", "rename", "1", "name"])),
     ("Start", Parity::Command(&["start"])),
     ("Session", Parity::Command(&["session", "new", "name"])),

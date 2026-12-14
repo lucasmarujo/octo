@@ -10,12 +10,14 @@
     "backgroundColor": "#000000",
     "ios": {
       "bundleIdentifier": "dev.marujo.octo",
+      "appleTeamId": "8VRVBA2X7C",
       "supportsTablet": false,
       "config": {
         "usesNonExemptEncryption": false
       },
       "infoPlist": {
-        "NSCameraUsageDescription": "Octo uses the camera to scan the pairing code Octo shows on your computer and to take the photos you attach to a task."
+        "NSCameraUsageDescription": "Octo uses the camera to scan the pairing code Octo shows on your computer and to take the photos you attach to a task.",
+        "NSSupportsLiveActivities": true
       }
     },
     "android": {
@@ -107,7 +109,8 @@
         "expo-notifications",
         {
           "icon": "./assets/notification-icon.png",
-          "color": "#35fddc"
+          "color": "#35fddc",
+          "enableBackgroundRemoteNotifications": true
         }
       ],
       [
@@ -117,7 +120,8 @@
           "cameraPermission": "Octo uses the camera to scan the pairing code Octo shows on your computer and to take the photos you attach to a task.",
           "microphonePermission": false
         }
-      ]
+      ],
+      "@bacons/apple-targets"
     ],
     "owner": "lucasdevmj",
     "extra": {

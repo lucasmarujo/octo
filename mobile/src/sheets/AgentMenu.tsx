@@ -1,8 +1,10 @@
 import { StyleSheet, Text, View } from 'react-native';
 
+import { followable, following } from '../core/activity';
 import { alive, elapsed, label, status } from '../core/agents';
 import model from '../core/model';
 import type { AgentView } from '../core/protocol';
+import { activities } from '../core/runtime';
 import type { DeviceScope } from '../screens/device/context';
 import { useStyles } from '../theme/styles';
 import type { Theme } from '../theme/tokens';
@@ -11,15 +13,50 @@ import { Icon } from '../ui/Icon';
 import { Brand } from '../ui/Brand';
 import { ArmedOption, Group, Option } from '../ui/Option';
 import { closeSheet, openSheet, SheetScroll } from '../ui/Sheet';
+import { toast } from '../ui/Toast';
 import { openPrompt } from './Prompt';
 
 const LEAD = 40;
+const LIVE_ACTIVITIES_OFF = 'Live Activities are off for Octo in Settings. Notifications still reach you.';
+
+function FollowOption({ scope, agent }: { scope: DeviceScope; agent: AgentView }) {
+  const { link, workspace } = scope;
+  const s = useStyles(styles);
+  const overview = workspace.overview();
+  if (!activities.supported() || !followable(overview, agent)) return null;
+  const now = link.now();
+  const followed = following(overview, agent.id, now);
+  const press = () => {
+    closeSheet();
+    if (followed) {
+      workspace.send({ type: 'unfollow', agent: agent.id });
+      return;
+    }
+    if (!activities.begin(link.id, agent, now)) {
+      toast(LIVE_ACTIVITIES_OFF, 'warn');
+      return;
+    }
+    workspace.send({ type: 'follow', agent: agent.id });
+  };
+  return (
+    <Group>
+      <Option
+        icon={color => <View style={[s.ring, { borderColor: color }]} />}
+        iconTone="accent"
+        text={followed ? 'Stop following on iPhone' : 'Follow on iPhone'}
+        detail={followed ? undefined : 'Lock Screen and Dynamic Island until the task ends'}
+        onPress={press}
+      />
+    </Group>
+  );
+}
 
 const styles = (t: Theme) =>
   StyleSheet.create({
     trail: { flexDirection: 'row', flexShrink: 0 },
     trailText: mono(12),
     square: { width: 11, height: 11, borderRadius: 3 },
+    ring: { width: 14, height: 14, borderRadius: 7, borderWidth: 2.5 },
     green: { color: t.done },
     red: { color: t.lost },
   });
@@ -85,6 +122,7 @@ function MenuBody({ scope, agent }: { scope: DeviceScope; agent: AgentView }) {
           />
         ) : null}
       </Group>
+      <FollowOption scope={scope} agent={agent} />
       <Group>
         {alive(agent) ? (
           <ArmedOption

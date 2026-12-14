@@ -7,11 +7,12 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 use crate::fsutil;
-use crate::model::AgentId;
+use crate::model::{AgentId, AgentState};
 use crate::mute::{self, Channel};
-use crate::notify::Alert;
+use crate::notify::{Alert, Cause};
 use crate::paths::Home;
 use crate::pwa::bridge;
+use crate::pwa::follow;
 use crate::pwa::protocol::Push;
 use crate::pwa::relay;
 use crate::util::now_ms;
@@ -43,10 +44,19 @@ pub struct Phone {
     pub address: Option<String>,
 }
 
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Phase {
+    Waiting,
+    Done,
+}
+
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 pub struct Target {
     pub device: String,
     pub agent: AgentId,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub state: Option<Phase>,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
@@ -72,6 +82,8 @@ pub struct Message {
     pub sound: &'static str,
     pub priority: &'static str,
     pub channel_id: &'static str,
+    #[serde(rename = "_contentAvailable", skip_serializing_if = "std::ops::Not::not")]
+    pub content_available: bool,
 }
 
 #[derive(Deserialize, Default)]
@@ -167,20 +179,40 @@ pub fn register(home: &Home, client: Option<&str>, push: Option<&Push>) {
     }
 }
 
-pub fn messages(phones: &[Phone], alerts: &[Alert]) -> Vec<Message> {
+pub fn phase(alert: &Alert) -> Option<Phase> {
+    match (alert.cause, alert.state) {
+        (Cause::Agent, AgentState::Paused) => Some(Phase::Waiting),
+        (Cause::Agent, _) => Some(Phase::Done),
+        _ => None,
+    }
+}
+
+pub fn messages(phones: &[Phone], alerts: &[Alert], followed: &[AgentId]) -> Vec<Message> {
     phones
         .iter()
         .flat_map(|phone| {
-            alerts.iter().map(move |alert| Message {
-                to: phone.token.clone(),
-                title: TITLE,
-                body: alert.message(),
-                data: Payload::Agent(Target { device: phone.device.clone(), agent: alert.id }),
-                sound: SOUND,
-                priority: PRIORITY,
-                channel_id: CHANNEL,
+            alerts.iter().map(move |alert| {
+                let state = phase(alert).filter(|_| followed.contains(&alert.id));
+                Message {
+                    to: phone.token.clone(),
+                    title: TITLE,
+                    body: alert.message(),
+                    data: Payload::Agent(Target { device: phone.device.clone(), agent: alert.id, state }),
+                    sound: SOUND,
+                    priority: PRIORITY,
+                    channel_id: CHANNEL,
+                    content_available: state.is_some(),
+                }
             })
         })
+        .collect()
+}
+
+pub fn finished(alerts: &[Alert], followed: &[AgentId]) -> Vec<AgentId> {
+    alerts
+        .iter()
+        .filter(|alert| phase(alert) == Some(Phase::Done) && followed.contains(&alert.id))
+        .map(|alert| alert.id)
         .collect()
 }
 
@@ -196,6 +228,7 @@ pub fn moved(phones: &[Phone], address: &str) -> Vec<Message> {
             sound: SOUND,
             priority: PRIORITY,
             channel_id: CHANNEL,
+            content_available: false,
         })
         .collect()
 }
@@ -272,8 +305,8 @@ fn send(home: &Home, url: &str, outgoing: &[Message]) {
     }
 }
 
-pub fn deliver_to(home: &Home, url: &str, alerts: &[Alert]) {
-    send(home, url, &messages(&phones(home), alerts));
+pub fn deliver_to(home: &Home, url: &str, alerts: &[Alert], followed: &[AgentId]) {
+    send(home, url, &messages(&phones(home), alerts, followed));
 }
 
 pub fn announce_move_to(home: &Home, url: &str, address: &str) {
@@ -290,14 +323,34 @@ pub fn announce_move(home: &Home, address: &str) {
         .spawn(move || announce_move_to(&home, EXPO_PUSH_URL, &address));
 }
 
+fn followed(home: &Home, remote: bool) -> Vec<AgentId> {
+    if remote {
+        return Vec::new();
+    }
+    follow::active(&follow::load(home), now_ms()).iter().map(|follow| follow.agent).collect()
+}
+
+fn end_follows(home: &Home, ended: &[AgentId]) {
+    if ended.is_empty() {
+        return;
+    }
+    if let Err(error) = follow::edit(home, |list| follow::unfollowed(list, ended, now_ms())) {
+        bridge::diag(home, &format!("could not stop following a finished agent: {error}"));
+    }
+}
+
 pub fn notify(home: &Home, alerts: &[Alert], remote: bool) {
+    let followed = followed(home, remote);
+    end_follows(home, &finished(alerts, &followed));
     let mutes = mute::load(home);
     let alerts = mutes.deliver(home, alerts, Channel::Phone, remote, now_ms());
     if alerts.is_empty() || phones(home).is_empty() {
         return;
     }
     let home = home.clone();
-    let _ = thread::Builder::new().name("orkai-push".into()).spawn(move || deliver_to(&home, EXPO_PUSH_URL, &alerts));
+    let _ = thread::Builder::new()
+        .name("orkai-push".into())
+        .spawn(move || deliver_to(&home, EXPO_PUSH_URL, &alerts, &followed));
 }
 
 #[cfg(test)]
@@ -419,7 +472,7 @@ mod tests {
     fn every_alert_reaches_every_phone_with_the_agent_to_open_and_no_name_of_the_computer() {
         let list = [phone("c1", TOKEN, "d1"), phone("c2", OTHER, "d2")];
         let alerts = [alert(4, "fix-login", AgentState::Paused), alert(7, "docs", AgentState::Done)];
-        let sent = messages(&list, &alerts);
+        let sent = messages(&list, &alerts, &[]);
         assert_eq!(sent.len(), 4);
         assert_eq!(
             serde_json::to_value(&sent[0]).unwrap(),
@@ -436,8 +489,44 @@ mod tests {
         assert_eq!(sent[1].body, "docs finished");
         assert_eq!(
             (sent[3].to.as_str(), &sent[3].data),
-            (OTHER, &Payload::Agent(Target { device: "d2".into(), agent: 7 }))
+            (OTHER, &Payload::Agent(Target { device: "d2".into(), agent: 7, state: None }))
         );
+    }
+
+    #[test]
+    fn a_followed_agent_wakes_the_phone_with_its_state_and_only_its_state() {
+        let alerts = [alert(4, "fix-login", AgentState::Paused), alert(7, "docs", AgentState::Done)];
+        let sent = messages(&[phone("c1", TOKEN, "d1")], &alerts, &[4, 7]);
+        assert_eq!(
+            serde_json::to_value(&sent[0]).unwrap(),
+            serde_json::json!({
+                "to": TOKEN,
+                "title": "Octo",
+                "body": "fix-login is waiting for you",
+                "data": { "device": "d1", "agent": 4, "state": "waiting" },
+                "sound": "default",
+                "priority": "high",
+                "channelId": "agents",
+                "_contentAvailable": true
+            })
+        );
+        assert_eq!(sent[1].data, Payload::Agent(Target { device: "d1".into(), agent: 7, state: Some(Phase::Done) }));
+        let only = messages(&[phone("c1", TOKEN, "d1")], &alerts, &[7]);
+        assert!(!only[0].content_available, "an agent nobody follows never wakes the app");
+        assert_eq!(finished(&alerts, &[4, 7]), [7], "a question keeps the follow");
+        assert!(finished(&alerts, &[4]).is_empty());
+    }
+
+    #[test]
+    fn a_finished_agent_stops_being_followed_and_a_remote_one_never_touches_the_follows() {
+        let home = home();
+        follow::edit(&home, |list| follow::followed(&follow::followed(list, 3, now_ms()), 4, now_ms())).unwrap();
+        notify(&home, &[alert(3, "fix-login", AgentState::Done)], true);
+        assert_eq!(followed(&home, false), [3, 4], "agent 3 of another computer is not ours");
+        notify(&home, &[alert(3, "fix-login", AgentState::Done), alert(4, "docs", AgentState::Paused)], false);
+        assert_eq!(followed(&home, false), [4]);
+        assert!(followed(&home, true).is_empty());
+        std::fs::remove_dir_all(home.root()).unwrap();
     }
 
     #[test]
@@ -445,8 +534,9 @@ mod tests {
         use crate::mute::{Mutes, Target};
 
         let checks = Alert { cause: Cause::Checks(17), ..alert(4, "fix-login", AgentState::Done) };
-        let sent = messages(&[phone("c1", TOKEN, "d1")], std::slice::from_ref(&checks));
+        let sent = messages(&[phone("c1", TOKEN, "d1")], std::slice::from_ref(&checks), &[4]);
         assert_eq!(sent[0].body, "fix-login: checks failing on PR #17");
+        assert!(!sent[0].content_available, "failing checks do not change a followed activity");
         let mut mutes = Mutes::default();
         mutes.set(Target::Agent(4), None, 1).unwrap();
         assert!(mutes.allowed(&[checks], Channel::Phone, 2).is_empty());
@@ -460,7 +550,7 @@ mod tests {
         mutes.set(Target::Channel(Channel::Phone), None, 1).unwrap();
         let alerts = [alert(4, "fix-login", AgentState::Paused), alert(7, "docs", AgentState::Done)];
         let pushed = mutes.allowed(&alerts, Channel::Phone, 2);
-        let sent = messages(&[phone("c1", TOKEN, "d1")], &pushed);
+        let sent = messages(&[phone("c1", TOKEN, "d1")], &pushed, &[]);
         assert_eq!(sent.len(), 1);
         assert_eq!(sent[0].body, "fix-login is waiting for you");
         let code = include_str!("push.rs").split("#[cfg(test)]").next().unwrap();
@@ -470,7 +560,7 @@ mod tests {
     #[test]
     fn a_phone_the_push_service_no_longer_knows_is_named_and_other_errors_are_not() {
         let list = [phone("c1", TOKEN, "d1"), phone("c2", OTHER, "d2"), phone("c3", "ExponentPushToken[zz]", "d3")];
-        let batch = messages(&list, &[alert(1, "a", AgentState::Done)]);
+        let batch = messages(&list, &[alert(1, "a", AgentState::Done)], &[]);
         let answer = br#"{"data":[{"status":"ok","id":"1"},{"status":"error","message":"gone","details":{"error":"DeviceNotRegistered"}},{"status":"error","details":{"error":"MessageRateExceeded"}}]}"#;
         let answer: Answer = serde_json::from_slice(answer).unwrap();
         assert_eq!(unregistered(&batch, &answer.data), [OTHER]);
@@ -518,7 +608,7 @@ mod tests {
             "400 Bad Request",
             r#"{"errors":[{"code":"PUSH_TOO_MANY_EXPERIENCE_IDS","message":"private ExponentPushToken[xxxxxxxxxxxxxxxxxxxxxx]"}]}"#,
         );
-        let batch = messages(&[phone("c1", TOKEN, "d1")], &[alert(3, "fix-login", AgentState::Done)]);
+        let batch = messages(&[phone("c1", TOKEN, "d1")], &[alert(3, "fix-login", AgentState::Done)], &[]);
         let error = post(&url, &batch).err().unwrap();
         rx.recv_timeout(Duration::from_secs(10)).unwrap();
         assert_eq!(error.to_string(), "Expo HTTP 400 (PUSH_TOO_MANY_EXPERIENCE_IDS)");
@@ -532,7 +622,7 @@ mod tests {
         let (url, rx) = push_service(
             r#"{"data":[{"status":"ok","id":"1"},{"status":"error","details":{"error":"DeviceNotRegistered"}}]}"#,
         );
-        deliver_to(&home, &url, &[alert(3, "fix-login", AgentState::Done)]);
+        deliver_to(&home, &url, &[alert(3, "fix-login", AgentState::Done)], &[]);
         let request = rx.recv_timeout(Duration::from_secs(10)).unwrap();
         assert!(request.starts_with("POST /--/api/v2/push/send"));
         let body: serde_json::Value = serde_json::from_str(&request[request.find("\r\n\r\n").unwrap() + 4..]).unwrap();
@@ -553,7 +643,7 @@ mod tests {
         let (url, rx) = push_service(
             r#"{"data":[{"status":"error","message":"private ExponentPushToken[xxxxxxxxxxxxxxxxxxxxxx]","details":{"error":"InvalidCredentials"}}]}"#,
         );
-        deliver_to(&home, &url, &[alert(3, "fix-login", AgentState::Done)]);
+        deliver_to(&home, &url, &[alert(3, "fix-login", AgentState::Done)], &[]);
         rx.recv_timeout(Duration::from_secs(10)).unwrap();
         let log = std::fs::read_to_string(home.root().join("pwa.log")).unwrap();
         assert!(log.contains("InvalidCredentials"));
@@ -638,10 +728,10 @@ mod tests {
     #[test]
     fn without_phones_or_alerts_nothing_is_sent() {
         let home = home();
-        deliver_to(&home, "http://127.0.0.1:9/never", &[alert(1, "a", AgentState::Done)]);
+        deliver_to(&home, "http://127.0.0.1:9/never", &[alert(1, "a", AgentState::Done)], &[]);
         assert!(!bridge::log_path(&home).exists(), "with no phone there is no request to fail");
         register(&home, Some("c1"), Some(&push(TOKEN, "d1")));
-        deliver_to(&home, "http://127.0.0.1:9/never", &[]);
+        deliver_to(&home, "http://127.0.0.1:9/never", &[], &[]);
         assert!(!bridge::log_path(&home).exists(), "with no alert there is no request to fail");
         std::fs::remove_dir_all(home.root()).unwrap();
     }

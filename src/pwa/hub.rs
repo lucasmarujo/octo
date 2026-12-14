@@ -37,6 +37,7 @@ use crate::prices::Prices;
 use crate::profiles::{self, Profile, Profiles};
 use crate::protocol::{ClientMsg, HolderMsg};
 use crate::pullrequest::{self, PrState, Problem, Runner, Status, System};
+use crate::pwa::follow::{self, Follow};
 use crate::pwa::hook;
 use crate::pwa::protocol::{
     AgentView, BotView, BridgeMsg, ChangeCount, HandoffView, Overview, PhoneMsg, PrView, ProfileLink, RoutineAlertView,
@@ -290,6 +291,23 @@ struct Remembered {
     stamp: mute::Stamp,
 }
 
+struct RememberedFollows {
+    list: Vec<Follow>,
+    stamp: follow::Stamp,
+}
+
+impl RememberedFollows {
+    fn read(home: &Home) -> Self {
+        Self { stamp: follow::stamp(home), list: follow::load(home) }
+    }
+
+    fn refresh(&mut self, home: &Home) {
+        if follow::stamp(home) != self.stamp {
+            *self = Self::read(home);
+        }
+    }
+}
+
 impl Remembered {
     fn read(home: &Home) -> Self {
         Self { stamp: mute::stamp(home), mutes: mute::load(home) }
@@ -480,6 +498,7 @@ pub struct Hub {
     serving_lock: Mutex<Option<relay::Presence>>,
     follower: Mutex<Follower>,
     mutes: Mutex<Remembered>,
+    follows: Mutex<RememberedFollows>,
     views: Mutex<RememberedViews>,
     bots: Mutex<RememberedBots>,
     profiles: Mutex<RememberedProfiles>,
@@ -545,6 +564,7 @@ impl Hub {
         let config_stamp = config::stamp(launcher.store().home());
         Arc::new(Self {
             mutes: Mutex::new(Remembered::read(launcher.store().home())),
+            follows: Mutex::new(RememberedFollows::read(launcher.store().home())),
             views: Mutex::new(RememberedViews::read(launcher.store().home())),
             bots: Mutex::new(RememberedBots::read(launcher.store().home())),
             profiles: Mutex::new(RememberedProfiles::read(launcher.store().home())),
@@ -674,6 +694,34 @@ impl Hub {
             let home = self.store.home();
             remembered.mutes = mute::edit(home, |mutes| change(mutes, now_ms()))?;
             remembered.stamp = mute::stamp(home);
+        }
+        self.nudge();
+        Ok(())
+    }
+
+    pub fn follows(&self, now: u64) -> Vec<Follow> {
+        let mut remembered = lock(&self.follows);
+        remembered.refresh(self.store.home());
+        follow::active(&remembered.list, now)
+    }
+
+    pub fn follow_agent(&self, agent: AgentId) -> Result<(), String> {
+        if !self.inner().agents.contains_key(&agent) {
+            return Err(format!("agent {agent} not found"));
+        }
+        self.change_follows(|list, now| follow::followed(list, agent, now))
+    }
+
+    pub fn unfollow_agent(&self, agent: AgentId) -> Result<(), String> {
+        self.change_follows(|list, now| follow::unfollowed(list, &[agent], now))
+    }
+
+    fn change_follows(&self, change: impl FnOnce(&[Follow], u64) -> Vec<Follow>) -> Result<(), String> {
+        {
+            let mut remembered = lock(&self.follows);
+            let home = self.store.home();
+            remembered.list = follow::edit(home, |list| change(list, now_ms()))?;
+            remembered.stamp = follow::stamp(home);
         }
         self.nudge();
         Ok(())
@@ -2185,6 +2233,7 @@ impl Hub {
             worktree: ui.worktree,
             kinds: self.kinds(),
             mutes: mutes.active(now),
+            follows: self.follows(now).into_iter().filter(|follow| inner.agents.contains_key(&follow.agent)).collect(),
             focus: mutes.focus(now),
             views: self.views().views().to_vec(),
             routines,
@@ -2961,6 +3010,30 @@ mod tests {
         }
         assert!(!store.home().trashed_dir(put.item).exists());
         assert_eq!(bridge.trash_count(), 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_followed_agent_shows_in_the_overview_across_hubs_until_unfollowed() {
+        let dir = std::env::temp_dir().join(format!("orkai-hub-follows-{}-{}", std::process::id(), now_ms()));
+        let (store, record) = record_of(&dir, 1, 1);
+        let launcher = Launcher::new(store.clone(), Config::default(), &std::env::current_exe().unwrap()).unwrap();
+        let hub = Hub::new(launcher, "host".into());
+        hub.inner().agents.insert(record.id, tracked_agent(record.clone(), Link::Pending, None));
+        assert_eq!(hub.follow_agent(999), Err("agent 999 not found".to_string()), "an unknown agent changes nothing");
+        assert!(hub.overview(&hub.inner()).follows.is_empty());
+        let before = now_ms();
+        hub.follow_agent(record.id).unwrap();
+        let shown = hub.overview(&hub.inner()).follows;
+        assert_eq!(shown.len(), 1);
+        assert_eq!(shown[0].agent, record.id);
+        assert!(shown[0].until >= before + follow::SPAN_MS, "the activity lasts at most eight hours");
+        let launcher = Launcher::new(store, Config::default(), &std::env::current_exe().unwrap()).unwrap();
+        let reopened = Hub::new(launcher, "host".into());
+        assert_eq!(reopened.follows(now_ms()), shown, "another hub reads the follow from the file");
+        hub.unfollow_agent(record.id).unwrap();
+        assert!(reopened.follows(now_ms()).is_empty());
+        assert!(hub.overview(&hub.inner()).follows.is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -20,6 +20,7 @@ use crate::notify::{Alert, Cause, Facts};
 use crate::orchestrator::{ActivityEntry, ActivityFilter, OrchestratorView, SettingsChange, UserAnswer};
 use crate::profiles::{self, Profile};
 use crate::pullrequest::{CheckState, PendingFile, PrState};
+use crate::pwa::follow::Follow;
 use crate::queue::Queued;
 use crate::routines::{Draft, Missed, Routine, RunResult, RunTrigger, Summary};
 use crate::search::{Hit, Want};
@@ -323,6 +324,12 @@ pub enum PhoneMsg {
         agent: AgentId,
     },
     Seen {
+        agent: AgentId,
+    },
+    Follow {
+        agent: AgentId,
+    },
+    Unfollow {
         agent: AgentId,
     },
     Rename {
@@ -855,6 +862,8 @@ pub struct Overview {
     pub kinds: Vec<AgentKind>,
     #[serde(default)]
     pub mutes: Vec<Rule>,
+    #[serde(default)]
+    pub follows: Vec<Follow>,
     #[serde(default)]
     pub focus: Option<Focus>,
     #[serde(default)]
@@ -1420,6 +1429,8 @@ mod tests {
                 PhoneMsg::SetFocus { on: FocusOn::View(4), until: None },
             ),
             (r#"{"type":"clearFocus"}"#, PhoneMsg::ClearFocus),
+            (r#"{"type":"follow","agent":3}"#, PhoneMsg::Follow { agent: 3 }),
+            (r#"{"type":"unfollow","agent":3}"#, PhoneMsg::Unfollow { agent: 3 }),
             (
                 r#"{"type":"saveView","name":"Waiting","filter":"is:waiting","sort":"waiting"}"#,
                 PhoneMsg::SaveView { name: "Waiting".into(), filter: "is:waiting".into(), sort: "waiting".into() },
@@ -1969,6 +1980,17 @@ mod tests {
         let sent = serde_json::to_value(Overview { focus: Some(focus.clone()), ..overview }).unwrap();
         assert_eq!(sent["focus"], serde_json::json!({"on": {"kind": "view", "value": 2}}));
         assert_eq!(serde_json::from_value::<Overview>(sent).unwrap().focus, Some(focus));
+    }
+
+    #[test]
+    fn an_overview_without_follows_still_reads_and_one_with_them_carries_them() {
+        let old = r#"{"host":"pc","now":1,"session":"s","sessions":[],"agents":[],"whereDir":"/","dirs":{},"worktree":false,"kinds":[]}"#;
+        let overview: Overview = serde_json::from_str(old).unwrap();
+        assert!(overview.follows.is_empty());
+        let follow = Follow { agent: 4, until: 9 };
+        let sent = serde_json::to_value(Overview { follows: vec![follow], ..overview }).unwrap();
+        assert_eq!(sent["follows"], serde_json::json!([{"agent": 4, "until": 9}]));
+        assert_eq!(serde_json::from_value::<Overview>(sent).unwrap().follows, [follow]);
     }
 
     fn routine_draft(schedule: Schedule, missed: Missed) -> Draft {
