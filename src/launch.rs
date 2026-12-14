@@ -3253,7 +3253,7 @@ fix the login";
     #[test]
     fn no_program_the_core_runs_opens_a_console_window_on_windows() {
         const SAFE: [&str; 4] = ["without_console(", "command_output(", "command_reply(", "spawn_detached("];
-        const ALLOWED: [(&str, &str, &str); 10] = [
+        const ALLOWED: [(&str, &str, &str); 11] = [
             ("browser.rs", "Command::new(program).args(args).arg(url)", "the openers are windowed programs"),
             (
                 "clipboard.rs",
@@ -3268,6 +3268,7 @@ fix the login";
             ("gate.rs", "Command::new(", "shell_command is wrapped by its only caller"),
             ("defender.rs", "Command::new(crate::install::interpreter()?)", "created with CREATE_NO_WINDOW"),
             ("login_path.rs", "Command::new(shell)", "reads the login shell on unix only"),
+            ("macos.rs", "Command::new(\"osascript\")", "the media players of macOS only"),
         ];
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut files = Vec::new();
