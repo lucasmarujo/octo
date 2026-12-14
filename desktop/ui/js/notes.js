@@ -7,6 +7,18 @@ const SEEN_KEY = 'octo.notesSeen';
 
 export const NOTES = [
   {
+    version: '0.2.68',
+    date: '2026-12-13',
+    en: [
+      'In the changes of an agent, click a line to leave a note on it, add a general observation and send them all to the agent as one task.',
+      'The menu of a pull request can send its open review comments to the agent, which fixes them, runs the tests and pushes to the same branch.',
+    ],
+    'pt-BR': [
+      'Nas mudanças de um agente, clique numa linha para deixar uma nota, escreva uma observação geral e mande tudo ao agente como uma tarefa só.',
+      'O menu de um pull request manda os comentários de review em aberto para o agente, que corrige, roda os testes e faz push na mesma branch.',
+    ],
+  },
+  {
     version: '0.2.67',
     date: '2026-12-12',
     en: [
