@@ -5,12 +5,15 @@ export { shortAge };
 
 export const MODES = ['observe', 'moderate', 'bypass'];
 export const DEFAULT_MODE = 'moderate';
-export const OCTO_VIEWS = ['chat', 'decisions', 'activity', 'projects', 'settings'];
+export const OCTO_VIEWS = ['overview', 'chat', 'decisions', 'activity', 'projects', 'settings'];
+export const ACTIVITY_KINDS = ['allowed', 'denied', 'replied', 'asked'];
+export const PROJECT_FILTERS = ['all', 'needs', 'own'];
 export const ENGINE_KINDS = ['claude', 'codex', 'kilo', 'opencode', 'antigravity', 'grok', 'qwen', 'kimi', 'pi', 'cursor', 'kiro'];
 export const RECENT_MS = 600_000;
-export const CHAT_CARDS = 3;
+export const CHAT_CARDS = 1;
 export const RAIL_NEEDS = 5;
 export const RAIL_HANDLED = 4;
+export const OVERVIEW_PROJECTS = 4;
 export const INSTRUCTIONS_MAX_BYTES = 65_536;
 
 export const MODE_NAMES = { observe: t('Observe'), moderate: t('Moderate'), bypass: t('Bypass') };
@@ -20,7 +23,13 @@ export const MODE_TEXTS = {
   moderate: t('Octo answers what your rules and the task already settle. Anything truly open, irreversible or outside the task waits for you.'),
   bypass: t('Octo decides everything and allows everything, with no limits. Nothing waits for you. You read what it did in Activity.'),
 };
+export const MODE_SHORT = {
+  observe: t('Follows and sums up. Every question comes to you.'),
+  moderate: t('Answers what your rules and the task already settle. What cannot be undone waits for you.'),
+  bypass: t('Allows everything, without asking. You read what it did in Activity.'),
+};
 export const BY_WORDS = { octo: t('judgment'), rule: t('rule'), you: t('you') };
+export const BY_TAGS = { octo: t('by judgment'), rule: t('by rule'), you: t('by you') };
 
 const OUTCOME_MARKS = {
   answered: { text: '✓', tone: 't-green' },
@@ -30,6 +39,11 @@ const OUTCOME_MARKS = {
   finished: { text: '■', tone: 't-muted' },
 };
 const UNKNOWN_MARK = { text: '·', tone: 't-faint' };
+const REPLIED_MARK = { text: '↩', tone: 't-muted' };
+const NO_FILTER = { kind: null, project: null, search: null };
+const TODAY = { all: 0, allowed: 0, replied: 0, denied: 0, asked: 0, byRule: 0, byOcto: 0 };
+const DAY_MS = 86_400_000;
+const RULE_LINE = /^\s*[-*]\s+(.+?)\s*$/;
 
 const listOf = (value) => (Array.isArray(value) ? value : []);
 const textOf = (value) => (typeof value === 'string' && value ? value : null);
@@ -81,7 +95,13 @@ function activityOf(entry) {
     mode: MODES.includes(entry.mode) ? entry.mode : DEFAULT_MODE,
     report: textOf(entry.report) || '',
     reason: textOf(entry.reason) || '',
+    replied: entry.replied === true,
   };
+}
+
+function todayOf(entry) {
+  const counts = entry && typeof entry === 'object' ? entry : {};
+  return Object.fromEntries(Object.keys(TODAY).map((key) => [key, countOf(counts[key])]));
 }
 
 function chatOf(entry) {
@@ -104,6 +124,7 @@ export function orchestratorView(message) {
     handled: listOf(view.handled).map(activityOf).filter(Boolean),
     handledToday: countOf(view.handledToday),
     handledByProject: listOf(view.handledByProject).filter((entry) => entry && typeof entry.path === 'string').map((entry) => ({ path: entry.path, count: countOf(entry.count) })),
+    today: todayOf(view.today),
     chat: listOf(view.chat).map(chatOf).filter(Boolean),
     thinking: view.thinking === true,
     problem: textOf(view.problem),
@@ -252,6 +273,7 @@ export function projectRows(agents, view, session = null) {
     handled: handled.get(group.project) || 0,
     mode: overrides.get(group.project) || view.mode,
     override: overrides.get(group.project) || null,
+    active: Math.max(0, ...group.agents.map((agent) => agent.stateSince || agent.startedAt || 0)),
   }));
   return rows.sort((a, b) => Number(b.needs > 0) - Number(a.needs > 0) || b.counts.total - a.counts.total);
 }
@@ -264,13 +286,17 @@ export function filterProjects(rows, query, filter) {
   const wanted = String(query || '').trim().toLowerCase();
   return rows.filter((row) => {
     if (filter === 'needs' && !row.needs) return false;
-    if (filter === 'bypass' && row.mode !== 'bypass') return false;
+    if (filter === 'own' && row.override === null) return false;
     return !wanted || row.project.toLowerCase().includes(wanted) || row.names.some((name) => name.toLowerCase().includes(wanted));
   });
 }
 
 export function projectFilterCounts(rows) {
-  return { all: rows.length, needs: rows.filter((row) => row.needs > 0).length, bypass: rows.filter((row) => row.mode === 'bypass').length };
+  return { all: rows.length, needs: rows.filter((row) => row.needs > 0).length, own: rows.filter((row) => row.override !== null).length };
+}
+
+export function projectRow(rows, project) {
+  return rows.find((row) => row.project === project) || null;
 }
 
 export function decisionProjects(view) {
@@ -323,6 +349,107 @@ export function byWord(entry) {
   return BY_WORDS[entry.by] || entry.by;
 }
 
+export function activityKind(entry) {
+  if (entry.outcome === 'answered') return entry.replied ? 'replied' : 'allowed';
+  if (entry.outcome === 'denied') return 'denied';
+  if (entry.outcome === 'escalated') return 'asked';
+  return null;
+}
+
+export function activityMark(entry) {
+  return activityKind(entry) === 'replied' ? REPLIED_MARK : outcomeMark(entry);
+}
+
+export function activityTag(entry) {
+  if (activityKind(entry) === 'asked') return t('for you');
+  return BY_TAGS[entry.by] || entry.by;
+}
+
+export function activityFilter(filter) {
+  const given = filter && typeof filter === 'object' ? filter : {};
+  const search = typeof given.search === 'string' ? given.search.trim() : '';
+  return { kind: ACTIVITY_KINDS.includes(given.kind) ? given.kind : null, project: textOf(given.project), search: search || null };
+}
+
+export function sameActivityFilter(a, b) {
+  return JSON.stringify(activityFilter(a)) === JSON.stringify(activityFilter(b));
+}
+
+export function activityMatches(entry, filter) {
+  const wanted = activityFilter(filter);
+  if (wanted.kind && activityKind(entry) !== wanted.kind) return false;
+  if (wanted.project && entry.project !== wanted.project) return false;
+  if (!wanted.search) return true;
+  const words = wanted.search.toLowerCase();
+  return [entry.name, entry.project, entry.summary, entry.question].some((field) => field.toLowerCase().includes(words));
+}
+
+export function activityCounts(view) {
+  return { all: view.today.all, allowed: view.today.allowed, denied: view.today.denied, replied: view.today.replied, asked: view.today.asked };
+}
+
+function dayStart(at) {
+  const date = new Date(at);
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+}
+
+export function activityGroup(entry, now) {
+  if (now - entry.at < RECENT_MS) return 'recent';
+  const today = dayStart(now);
+  if (entry.at >= today) return 'today';
+  if (entry.at >= today - DAY_MS) return 'yesterday';
+  return `day:${dayStart(entry.at)}`;
+}
+
+export function activityGroups(entries, now) {
+  const groups = [];
+  for (const entry of entries) {
+    const key = activityGroup(entry, now);
+    const last = groups[groups.length - 1];
+    if (last && last.key === key) last.entries.push(entry);
+    else groups.push({ key, entries: [entry] });
+  }
+  return groups;
+}
+
+export function clockTime(at) {
+  const date = new Date(at);
+  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+}
+
+export function shortDate(at) {
+  const date = new Date(at);
+  return `${String(date.getDate()).padStart(2, '0')}/${String(date.getMonth() + 1).padStart(2, '0')}`;
+}
+
+export function chatDays(chat, now) {
+  const days = [];
+  let last = null;
+  chat.forEach((entry, index) => {
+    const day = dayStart(entry.at);
+    if (day !== last) days.push({ index, at: entry.at, today: day === dayStart(now) });
+    last = day;
+  });
+  return days;
+}
+
+export function rulesOf(text) {
+  return String(text || '').split('\n').map((line) => line.match(RULE_LINE)).filter(Boolean).map((match) => match[1]);
+}
+
+export function withRule(text, rule) {
+  const line = String(rule || '').replace(/\s+/g, ' ').trim();
+  if (!line) return null;
+  const body = String(text || '');
+  return `${body}${body && !body.endsWith('\n') ? '\n' : ''}- ${line}\n`;
+}
+
+export function chatSuggestions(view, overview) {
+  if (overview) return [t('What happened while I was away?'), t('Is anything stuck?'), t('Review what is done')];
+  const waiting = needsYou(view).length;
+  return [waiting ? t('Show the {count} left for me', { count: waiting }) : null, t('Which are ready to merge?'), t('Sum up by project')].filter(Boolean);
+}
+
 export function mergeActivity(newer, older) {
   const bySeq = new Map();
   for (const entry of [...newer, ...older]) if (entry && Number.isFinite(entry.seq) && !bySeq.has(entry.seq)) bySeq.set(entry.seq, entry);
@@ -330,7 +457,7 @@ export function mergeActivity(newer, older) {
 }
 
 export function activityPage(message) {
-  return { items: listOf(message && message.items).map(activityOf).filter(Boolean), next: message && Number.isFinite(message.next) ? message.next : null };
+  return { items: listOf(message && message.items).map(activityOf).filter(Boolean), next: message && Number.isFinite(message.next) ? message.next : null, filter: activityFilter(message && message.filter) };
 }
 
 export function instructionTabs(agents, view) {
@@ -425,8 +552,8 @@ export function saveInstructionsMessage(project, text) {
   return { type: 'orchestratorSaveInstructions', project: project || null, text };
 }
 
-export function activityRequest(before) {
-  return { type: 'orchestratorActivity', before: Number.isFinite(before) ? before : null };
+export function activityRequest(before, filter) {
+  return { type: 'orchestratorActivity', before: Number.isFinite(before) ? before : null, filter: activityFilter(filter || NO_FILTER) };
 }
 
 export function decisionSignature(decision) {
@@ -438,7 +565,7 @@ export function detailSignature(decision, agent) {
 }
 
 export function activitySignature(entry) {
-  return JSON.stringify([entry.seq, entry.at, entry.name, entry.project, entry.summary, entry.by, entry.outcome, entry.report, entry.reason]);
+  return JSON.stringify([entry.seq, entry.at, entry.name, entry.project, entry.summary, entry.by, entry.outcome, entry.report, entry.reason, entry.replied]);
 }
 
 export function chatSignature(entry) {

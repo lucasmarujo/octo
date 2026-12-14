@@ -10,7 +10,7 @@ import { handoffItems } from './handoffmenu.js';
 import { prItems } from './prmenu.js';
 import { renderFind } from './searchview.js';
 import { agentMuteItems } from './mutemenu.js';
-import { DETAILS_DEFAULT, DETAILS_MAX, DETAILS_MIN, OCTO_RAIL_DEFAULT, OCTO_RAIL_MAX, OCTO_RAIL_MIN, SIDEBAR_DEFAULT, SIDEBAR_MAX, SIDEBAR_MIN, SPINNER, USAGE_WARN, WEEKLY_USAGE, agentMeta, agentTip, alive, detailsWidth, duration, flyoutPlace, idleStopped, kindColor, kindMark, label, octoRailWidth, plural, resetMoment, sessionTally, shortAge, sidebarWidth, usageColor, usageOrder } from './format.js';
+import { DETAILS_DEFAULT, DETAILS_MAX, DETAILS_MIN, SIDEBAR_DEFAULT, SIDEBAR_MAX, SIDEBAR_MIN, SPINNER, USAGE_WARN, WEEKLY_USAGE, agentMeta, agentTip, alive, detailsWidth, duration, flyoutPlace, idleStopped, kindColor, kindMark, label, plural, resetMoment, sessionTally, shortAge, sidebarWidth, usageColor, usageOrder } from './format.js';
 import { language, t } from './i18n.js';
 import { mascotSvg } from './mascot.js';
 import { ICON_BOOKMARK, ICON_CHEVRON_DOWN, ICON_CHEVRON_RIGHT, ICON_DETAILS_COLLAPSE, ICON_DETAILS_EXPAND, ICON_SIDEBAR_COLLAPSE, ICON_SIDEBAR_EXPAND, ICON_TRASH, providerIcon } from './icons.js';
@@ -28,8 +28,6 @@ const WIDTH_KEY = 'octo.sidebar';
 const DETAILS_WIDTH_KEY = 'octo.details';
 const SIDEBAR_COLLAPSED_KEY = 'octo.sidebarCollapsed';
 const DETAILS_COLLAPSED_KEY = 'octo.detailsCollapsed';
-const OCTO_RAIL_WIDTH_KEY = 'octo.octoRail';
-const OCTO_RAIL_COLLAPSED_KEY = 'octo.octoRailCollapsed';
 const WIDTH_STEP = 16;
 const DETAILS_HANDLE_GAP = 8;
 const FLYOUT_CLOSE_MS = 160;
@@ -705,29 +703,5 @@ export function initDetailsWidth() {
     max: DETAILS_MAX,
     fromPointer: (event) => $('details').getBoundingClientRect().right - event.clientX - DETAILS_HANDLE_GAP,
     growKey: 'ArrowLeft',
-  });
-}
-
-export function initOctoRail(handle, button) {
-  initPanelWidth({
-    handle,
-    key: OCTO_RAIL_WIDTH_KEY,
-    property: '--octo-rail',
-    clamp: octoRailWidth,
-    fallback: OCTO_RAIL_DEFAULT,
-    min: OCTO_RAIL_MIN,
-    max: OCTO_RAIL_MAX,
-    fromPointer: (event) => handle.parentElement.getBoundingClientRect().right - event.clientX,
-    growKey: 'ArrowLeft',
-  });
-  initPanelToggle({
-    button,
-    key: OCTO_RAIL_COLLAPSED_KEY,
-    name: 'octoRail',
-    collapseText: t('Collapse the Octo panel'),
-    expandText: t('Expand the Octo panel'),
-    collapseIcon: ICON_DETAILS_COLLAPSE,
-    expandIcon: ICON_DETAILS_EXPAND,
-    onToggle: () => {},
   });
 }

@@ -702,7 +702,7 @@ const REPLIES = {
   makeFolder: (state, message) => [{ type: 'folderMade', seq: message.seq || 0, path: `${message.parent}/${message.name}`, problem: null }],
   orchestratorInstructions: (state, message) => [instructionsOf(state, message.project)],
   orchestratorSaveInstructions: (state, message) => [instructionsOf(state, message.project)],
-  orchestratorActivity: (state) => [{ type: 'orchestratorActivity', items: state.orchestrator.handled, next: null }],
+  orchestratorActivity: (state, message) => [{ type: 'orchestratorActivity', items: state.orchestrator.handled, next: null, filter: message.filter }],
 };
 
 function instructionsOf(state, project) {

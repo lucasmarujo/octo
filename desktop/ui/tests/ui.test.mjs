@@ -3063,7 +3063,7 @@ function octoMessage(overrides) {
 
 test('an orchestrator the hub never described, or described with fields the app does not know, reads as off and empty', async () => {
   const { OFF_VIEW, navCounts, needsCount, octoStatus, orchestratorView } = await import('../js/orchestrator.js');
-  const off = { enabled: false, mode: 'moderate', projects: [], primary: null, secondary: null, primaryModel: null, secondaryModel: null, engines: [], decisions: [], handled: [], handledToday: 0, handledByProject: [], chat: [], thinking: false, problem: null };
+  const off = { enabled: false, mode: 'moderate', projects: [], primary: null, secondary: null, primaryModel: null, secondaryModel: null, engines: [], decisions: [], handled: [], handledToday: 0, handledByProject: [], today: { all: 0, allowed: 0, replied: 0, denied: 0, asked: 0, byRule: 0, byOcto: 0 }, chat: [], thinking: false, problem: null };
   assert.deepEqual(OFF_VIEW, off);
   for (const message of [null, undefined, {}, 'orchestrator', 7, { type: 'orchestrator' }]) assert.deepEqual(orchestratorView(message), off);
   const odd = orchestratorView({
@@ -3076,6 +3076,7 @@ test('an orchestrator the hub never described, or described with fields the app 
     handled: [{ at: 1 }, { seq: 3, mode: 'turbo' }],
     handledToday: -2,
     handledByProject: 'none',
+    today: { all: 9, allowed: -1, replied: 'many', byOcto: 2 },
     chat: [{ role: 'robot', text: 'hi', actions: [1, 'ran it', ''] }, { role: 'you' }],
     thinking: 1,
     problem: 12,
@@ -3089,6 +3090,7 @@ test('an orchestrator the hub never described, or described with fields the app 
   assert.deepEqual(odd.handled.map((entry) => [entry.seq, entry.mode, entry.summary]), [[3, 'moderate', '']]);
   assert.equal(odd.handledToday, 0);
   assert.deepEqual(odd.handledByProject, []);
+  assert.deepEqual(odd.today, { all: 9, allowed: 0, replied: 0, denied: 0, asked: 0, byRule: 0, byOcto: 2 }, 'a count the app does not know is zero');
   assert.deepEqual(odd.chat, [{ at: 0, role: 'octo', text: 'hi', actions: ['ran it'], failed: false }]);
   assert.equal(odd.thinking, false);
   assert.equal(odd.problem, null);
@@ -3144,46 +3146,16 @@ test('the rail of Octo sums up in a few words what the agent said and why Octo d
   assert.notEqual(activitySignature(view.handled[0]), activitySignature(older.handled[0]), 'a new report repaints the row');
   assert.notEqual(decisionSignature(view.decisions[0]), decisionSignature(older.decisions[0]));
   const page = readFileSync(join(REPO, 'desktop/ui/js/octo.js'), 'utf8');
-  assert.match(page, /h\('span', \{ class: 'octo-need-question' \}, reportOf\(decision\)\),/);
-  assert.match(page, /suggestion \? h\('span', \{ class: 'octo-need-would' \}, h\('span', \{ class: 't-working' \}, t\('Octo would answer'\)\), ' ', suggestionText\(suggestion\)\) : null,/, 'what Octo would answer, to approve it or not');
-  assert.match(page, /entry\.report \? h\('span', \{ class: 'octo-done-report' \}, entry\.report\) : null,\n\s*entry\.reason \? h\('span', \{ class: 'octo-why' \}, whyText\(entry\.reason\)\) : null,/);
-  assert.match(page, /decision\.report \? h\('div', \{ class: 'octo-detail-part' \}, caps\(t\('In short'\)\)/, 'the decision opens with the summary, before the screen');
-  assert.match(page, /decision\.report \? h\('div', \{ class: 'octo-asks' \}, caps\(t\('In short'\)\), h\('div', \{ class: 'octo-asks-report' \}, decision\.report\)\) : null,/, 'the card in the chat too');
-  assert.match(page, /h\('span', \{ class: 'octo-decision-question', title: decision\.question \}, reportOf\(decision\)\),/, 'and the queue of decisions');
+  assert.match(page, /h\('div', \{ class: 'octo-card-question selectable', title: decision\.question \}, reportOf\(decision\)\),/, 'the card that needs you');
+  assert.match(page, /h\('span', \{ class: 'octo-would-title' \}, t\('Octo would answer'\)\),\n\s*h\('div', \{ class: 'octo-would-text' \}, suggestionText\(decision\.suggestion\)\),/, 'what Octo would answer, to approve it or not');
+  assert.match(page, /entry\.report \? h\('span', null, entry\.report\) : null,\n\s*entry\.reason \? h\('span', \{ class: 'octo-entry-reason' \}, whyText\(entry\.reason\)\) : null,/, 'an opened line of the activity says what the agent said and why');
+  assert.match(page, /decision\.report \? ledRow\(t\('in short'\), decision\.report\) : null,/, 'the decision opens with the summary, before the screen');
+  assert.match(page, /title: decision\.question \}, reportOf\(decision\)\)/, 'and the queue of decisions');
   const css = readFileSync(join(REPO, 'desktop/ui/styles.css'), 'utf8');
-  assert.match(css, /\.octo-done-report \{[^}]*-webkit-line-clamp: 3;/, 'a few words, never the whole output');
-  assert.match(css, /\.octo-why \{[^}]*-webkit-line-clamp: 2;/);
   assert.equal(PT['Why: {reason}'], 'Por quê: {reason}');
-  assert.equal(PT['In short'], 'Em resumo');
+  assert.equal(PT['in short'], 'resumo');
   assert.match(rust('src/orchestrator/prompt.rs'), /"deny":true\|false,"report":"\.\.\."\}/, 'the engine reports on a question too, not only when a turn ends');
   assert.match(rust('src/orchestrator/mod.rs'), /pub mode: Mode,\n\s*#\[serde\(default\)\]\n\s*pub report: String,\n\s*#\[serde\(default\)\]\n\s*pub reason: String,/, 'the journal written before still reads');
-});
-
-test('the panel beside the chat of Octo folds away from the head and is as wide as the user left it', async () => {
-  const { OCTO_RAIL_DEFAULT, OCTO_RAIL_MAX, OCTO_RAIL_MIN, octoRailWidth } = await import('../js/format.js');
-  const { PT } = await import('../js/i18n.js');
-  const css = readFileSync(join(REPO, 'desktop/ui/styles.css'), 'utf8');
-  const rule = (selector) => css.split(`\n${selector} {`)[1].split('}')[0];
-  assert.equal(OCTO_RAIL_DEFAULT, Number(css.match(/--octo-rail: (\d+)px;/)[1]), 'the first paint has the same width');
-  assert.equal(octoRailWidth(null), OCTO_RAIL_DEFAULT);
-  assert.equal(octoRailWidth('nope'), OCTO_RAIL_DEFAULT);
-  assert.equal(octoRailWidth('400'), 400);
-  assert.equal(octoRailWidth(0), OCTO_RAIL_MIN);
-  assert.equal(octoRailWidth(9999), OCTO_RAIL_MAX);
-  assert.match(rule('.octo-rail'), /width: var\(--octo-rail\); max-width: 50%;/, 'the chat keeps its room on a small window');
-  assert.match(rule('.octo-rail'), /overflow-x: hidden;/);
-  assert.match(css, /:root\[data-octo-rail="collapsed"\] \.octo-rail, :root\[data-octo-rail="collapsed"\] \.octo-rail-resize,/);
-  assert.match(css, /:root\[data-octo-rail="closing"\] \.octo-rail \{ width: 0;[^}]*transition: width var\(--motion-slow\)/, 'it slides like the panel of an agent');
-  assert.match(css, /:root\[data-octo-rail="opening"\] \.octo-rail \{ animation: details-in var\(--motion-slow\)/);
-  const page = readFileSync(join(REPO, 'desktop/ui/js/octo.js'), 'utf8');
-  assert.match(page, /chatComposer\(\)\), handle, h\('aside', \{ class: 'octo-rail' \}\)\);\n\s*initOctoRail\(handle, railToggle\);/, 'the handle sits between the chat and the panel');
-  assert.match(page, /class: 'sidebar-resize octo-rail-resize',\n\s*role: 'separator',\n\s*'aria-orientation': 'vertical',\n\s*tabindex: '0',/);
-  assert.match(page, /place\(host, \[headline, engine, mode, shownView === 'chat' \? railToggle : null\]\.filter\(Boolean\)\);/, 'the button is in the head of the chat, where the panel is');
-  const sidebar = readFileSync(join(REPO, 'desktop/ui/js/sidebar.js'), 'utf8');
-  assert.match(sidebar, /export function initOctoRail\(handle, button\) \{\n\s*initPanelWidth\(\{[\s\S]*?property: '--octo-rail',[\s\S]*?growKey: 'ArrowLeft',\n\s*\}\);\n\s*initPanelToggle\(\{[\s\S]*?name: 'octoRail',/, 'the same resize and fold as the other panels');
-  assert.equal(PT['Collapse the Octo panel'], 'Recolher o painel do Octo');
-  assert.equal(PT['Expand the Octo panel'], 'Expandir o painel do Octo');
-  assert.equal(PT['Resize the Octo panel'], 'Redimensionar o painel do Octo');
 });
 
 test('the Octo tab, the sidebar and the bar under the window count the decisions that need you', async () => {
@@ -3207,7 +3179,7 @@ test('the Octo tab, the sidebar and the bar under the window count the decisions
 });
 
 test('the fleet and the projects of Octo come from the agents on the overview, a hundred of them across 22 projects', async () => {
-  const { filterProjects, fleetCounts, orchestratorView, projectFilterCounts, projectRows, projectSays } = await import('../js/orchestrator.js');
+  const { filterProjects, fleetCounts, orchestratorView, projectFilterCounts, projectRow, projectRows, projectSays } = await import('../js/orchestrator.js');
   const agents = fleet();
   const view = orchestratorView(octoMessage());
   const counts = fleetCounts(agents);
@@ -3236,16 +3208,18 @@ test('the fleet and the projects of Octo come from the agents on the overview, a
   assert.deepEqual([byName.get(OCTO_PROJECTS[2]).mode, byName.get(OCTO_PROJECTS[2]).override], ['observe', 'observe']);
   assert.deepEqual([byName.get(OCTO_PROJECTS[0]).mode, byName.get(OCTO_PROJECTS[0]).override], ['moderate', null], 'a project without its own mode follows the default');
   assert.equal(byName.get(OCTO_PROJECTS[0]).counts.total, 12);
-  assert.deepEqual(projectFilterCounts(rows), { all: 22, needs: 2, bypass: 1 });
+  assert.deepEqual(projectFilterCounts(rows), { all: 22, needs: 2, own: 2 }, 'a project with its own mode, whatever it is');
   assert.deepEqual(filterProjects(rows, '', 'all').length, 22);
   assert.deepEqual(filterProjects(rows, '  PROJECT-07 ', 'all').map((row) => row.project), [OCTO_PROJECTS[6]], 'by project, whatever the case');
   assert.deepEqual(filterProjects(rows, 'project-22-agent-1', 'all').map((row) => row.project), [OCTO_PROJECTS[21]], 'or by the name of an agent in it');
   assert.deepEqual(filterProjects(rows, 'nothing like this', 'all'), []);
   assert.deepEqual(filterProjects(rows, '', 'needs').map((row) => row.project), [OCTO_PROJECTS[0], OCTO_PROJECTS[1]]);
-  assert.deepEqual(filterProjects(rows, '', 'bypass').map((row) => row.project), [OCTO_PROJECTS[3]]);
-  assert.deepEqual(filterProjects(rows, 'project-01', 'bypass'), []);
+  assert.deepEqual(filterProjects(rows, '', 'own').map((row) => row.project).sort(), [OCTO_PROJECTS[2], OCTO_PROJECTS[3]].sort());
+  assert.deepEqual(filterProjects(rows, 'project-01', 'own'), []);
   const bypassing = projectRows(agents, orchestratorView(octoMessage({ mode: 'bypass', projects: [] })));
-  assert.equal(projectFilterCounts(bypassing).bypass, 22, 'a project on the default mode counts as what the default is');
+  assert.equal(projectFilterCounts(bypassing).own, 0, 'a project on the default mode has no mode of its own');
+  assert.equal(byName.get(OCTO_PROJECTS[0]).active, Math.max(...agents.filter((item) => item.project === OCTO_PROJECTS[0]).map((item) => item.stateSince || item.startedAt || 0)), 'active since the last agent there changed');
+  assert.deepEqual([projectRow(rows, OCTO_PROJECTS[6]).project, projectRow(rows, 'gone/project')], [OCTO_PROJECTS[6], null]);
   assert.deepEqual(projectRows([], view), [], 'no overview yet, no rows');
   assert.equal(projectRows(agents, orchestratorView(null)).every((row) => row.says.kind === 'none' && row.needs === 0 && row.mode === 'moderate'), true);
 });
@@ -3272,12 +3246,6 @@ test('the projects of Octo can be narrowed to one session, with what needs you i
   assert.equal(projectSession(['default'], 'work'), null, 'a deleted or renamed session shows every session again');
   assert.equal(projectSession(['default'], null), null);
 
-  const octo = readFileSync(join(REPO, 'desktop/ui/js/octo.js'), 'utf8');
-  assert.match(octo, /const session = projectSession\(sessionNames\(\), table\.session\);\n\s*place\(body\.querySelector\('\.octo-session-filter'\), \[keep\(nodes, 'projects:session', String\(session\), \(\) => sessionFilter\(session\)\)\]\);\n\s*const rows = projectRows\(agents\(\), current, session\);/);
-  assert.match(octo, /menuItem\(t\('All sessions'\), chosen === null, pick\(null\)\), \.\.\.sessionNames\(\)\.map\(\(name\) => menuItem\(name, chosen === name, pick\(name\)\)\)/);
-  assert.match(octo, /h\('div', \{ class: 'octo-chips' \}\), h\('div', \{ class: 'octo-session-filter' \}\),/, 'right after the filters');
-  const { PT } = await import('../js/i18n.js');
-  for (const text of ['All sessions', 'Session', 'Show the projects of one session']) assert.ok(Object.hasOwn(PT, text), text);
 });
 
 test('the queue of decisions shows what each filter promises and keeps the selection while it is still there', async () => {
@@ -3355,9 +3323,12 @@ test('every control of Octo sends the message of the contract, and nothing more'
   assert.deepEqual(instructionsRequest('acme/web'), { type: 'orchestratorInstructions', project: 'acme/web' });
   assert.deepEqual(saveInstructionsMessage(null, '# rules'), { type: 'orchestratorSaveInstructions', project: null, text: '# rules' });
   assert.deepEqual(saveInstructionsMessage('acme/web', ''), { type: 'orchestratorSaveInstructions', project: 'acme/web', text: '' });
-  assert.deepEqual(activityRequest(null), { type: 'orchestratorActivity', before: null });
-  assert.deepEqual(activityRequest(undefined), { type: 'orchestratorActivity', before: null });
-  assert.deepEqual(activityRequest(251), { type: 'orchestratorActivity', before: 251 });
+  const none = { kind: null, project: null, search: null };
+  assert.deepEqual(activityRequest(null), { type: 'orchestratorActivity', before: null, filter: none });
+  assert.deepEqual(activityRequest(undefined), { type: 'orchestratorActivity', before: null, filter: none });
+  assert.deepEqual(activityRequest(251), { type: 'orchestratorActivity', before: 251, filter: none });
+  assert.deepEqual(activityRequest(251, { kind: 'denied', project: 'acme/web', search: '  rm -rf ' }), { type: 'orchestratorActivity', before: 251, filter: { kind: 'denied', project: 'acme/web', search: 'rm -rf' } });
+  assert.deepEqual(activityRequest(null, { kind: 'maybe', project: '', search: '   ' }), { type: 'orchestratorActivity', before: null, filter: none }, 'a kind the hub does not know and blank words ask for everything');
   assert.deepEqual([needsBypassConfirm('bypass', 'moderate'), needsBypassConfirm('bypass', 'observe'), needsBypassConfirm('bypass', 'bypass'), needsBypassConfirm('moderate', 'bypass'), needsBypassConfirm('observe', 'moderate')], [true, true, false, false, false], 'only going into Bypass asks first');
   const builders = Object.values(orchestrator).filter((value) => typeof value === 'function' && /Message$|Request$/.test(value.name));
   const sent = new Set(builders.map((build) => build(build === chatMessage ? view : 'primary', 'x').type));
@@ -3457,8 +3428,10 @@ test('the activity pages and the instruction files of Octo are merged, bounded a
   const view = orchestratorView(octoMessage());
   const page = activityPage({ type: 'orchestratorActivity', items: [handledEntry({ seq: 8 }), handledEntry({ seq: 6 }), { at: 3 }, null], next: 5 });
   assert.deepEqual([page.items.map((entry) => entry.seq), page.next], [[8, 6], 5]);
-  assert.deepEqual(activityPage({ items: 'none', next: 'soon' }), { items: [], next: null });
-  assert.deepEqual(activityPage(null), { items: [], next: null });
+  const none = { kind: null, project: null, search: null };
+  assert.deepEqual(activityPage({ items: 'none', next: 'soon' }), { items: [], next: null, filter: none });
+  assert.deepEqual(activityPage(null), { items: [], next: null, filter: none });
+  assert.deepEqual(activityPage({ items: [], next: null, filter: { kind: 'asked', project: 'acme/web', search: 'rm' } }).filter, { kind: 'asked', project: 'acme/web', search: 'rm' }, 'the page says which filter it answers');
   assert.deepEqual(mergeActivity(view.handled, page.items).map((entry) => entry.seq), [9, 8, 7, 6], 'newest first, each entry once');
   assert.equal(mergeActivity(view.handled, page.items)[1].summary, 'Approved the plan', 'the live entry wins over the page');
   assert.deepEqual(mergeActivity([], []), []);
@@ -3480,6 +3453,60 @@ test('the activity pages and the instruction files of Octo are merged, bounded a
   assert.equal(canSaveInstructions('', 'a'.repeat(INSTRUCTIONS_MAX_BYTES + 1)), false);
 });
 
+test('the activity of Octo is told apart by what it did, filtered like the hub filters and grouped by when it happened', async () => {
+  const { activityCounts, activityGroups, activityKind, activityMark, activityMatches, activityTag, clockTime, orchestratorView, sameActivityFilter, shortDate } = await import('../js/orchestrator.js');
+  const allowed = handledEntry({ seq: 5, outcome: 'answered', by: 'rule' });
+  const replied = handledEntry({ seq: 4, outcome: 'answered', by: 'octo', replied: true, summary: 'Replied: keep the old endpoint' });
+  const denied = handledEntry({ seq: 3, outcome: 'denied', by: 'rule', name: 'openapi-docs', summary: 'Denied rm -rf dist' });
+  const asked = handledEntry({ seq: 2, outcome: 'escalated', by: 'octo', project: OCTO_PROJECTS[0], question: 'Drop the orders table?' });
+  const ended = handledEntry({ seq: 1, outcome: 'finished' });
+  const view = orchestratorView(octoMessage({ handled: [allowed, replied, denied, asked, ended], today: { all: 212, allowed: 168, replied: 31, denied: 9, asked: 4, byRule: 11, byOcto: 3 } }));
+  const [a, r, d, q, f] = view.handled;
+  assert.deepEqual([a, r, d, q, f].map(activityKind), ['allowed', 'replied', 'denied', 'asked', null], 'a finished turn is in Everything only');
+  assert.deepEqual([activityMark(r), activityMark(a).text, activityMark(q).tone], [{ text: '↩', tone: 't-muted' }, '✓', 't-yellow']);
+  assert.deepEqual([a, r, q].map(activityTag), ['by rule', 'by judgment', 'for you']);
+  assert.equal(orchestratorView(octoMessage({ handled: [{ ...allowed, replied: 'yes' }] })).handled[0].replied, false, 'only a true is a reply');
+  assert.deepEqual(activityCounts(view), { all: 212, allowed: 168, denied: 9, replied: 31, asked: 4 }, 'the chips count the whole day from the hub, not the page');
+  assert.deepEqual(activityCounts(orchestratorView(octoMessage())), { all: 0, allowed: 0, denied: 0, replied: 0, asked: 0 }, 'a hub from before counts nothing');
+  const pick = (filter) => view.handled.filter((entry) => activityMatches(entry, filter)).map((entry) => entry.seq);
+  assert.deepEqual(pick(null), [5, 4, 3, 2, 1]);
+  assert.deepEqual(pick({ kind: 'denied' }), [3]);
+  assert.deepEqual(pick({ project: OCTO_PROJECTS[0] }), [2]);
+  assert.deepEqual(pick({ search: '  RM -RF ' }), [3], 'words in any case, in the summary');
+  assert.deepEqual(pick({ search: 'openapi' }), [3], 'or the name of the agent');
+  assert.deepEqual(pick({ search: 'orders table' }), [2], 'or the question');
+  assert.deepEqual(pick({ kind: 'asked', search: 'rm' }), [], 'every part of the filter at once');
+  assert.equal(sameActivityFilter({ kind: 'denied', search: ' rm ' }, { kind: 'denied', project: '', search: 'rm' }), true);
+  assert.equal(sameActivityFilter({ kind: 'denied' }, { kind: 'asked' }), false);
+  const now = new Date(2026, 11, 14, 16, 0).getTime();
+  const at = (day, hour, minute) => new Date(2026, 11, day, hour, minute).getTime();
+  const entries = [{ seq: 6, at: now - 15_000 }, { seq: 5, at: now - 9 * 60_000 }, { seq: 4, at: at(14, 15, 31) }, { seq: 3, at: at(14, 0, 5) }, { seq: 2, at: at(13, 23, 59) }, { seq: 1, at: at(9, 8, 0) }];
+  assert.deepEqual(activityGroups(entries, now).map((group) => [group.key, group.entries.map((entry) => entry.seq)]), [['recent', [6, 5]], ['today', [4, 3]], ['yesterday', [2]], [`day:${at(9, 0, 0)}`, [1]]]);
+  assert.deepEqual(activityGroups([], now), []);
+  assert.deepEqual([clockTime(at(14, 9, 5)), shortDate(at(9, 8, 0))], ['09:05', '09/12']);
+});
+
+test('the chat of Octo is split by day and offers questions that fit, and a rule is a line of the instructions', async () => {
+  const { chatDays, chatSuggestions, orchestratorView, rulesOf, withRule } = await import('../js/orchestrator.js');
+  const now = new Date(2026, 11, 14, 16, 0).getTime();
+  const at = (day, hour) => new Date(2026, 11, day, hour, 0).getTime();
+  const chat = [{ at: at(13, 22) }, { at: at(13, 23) }, { at: at(14, 9) }, { at: at(14, 10) }];
+  assert.deepEqual(chatDays(chat, now), [{ index: 0, at: at(13, 22), today: false }, { index: 2, at: at(14, 9), today: true }]);
+  assert.deepEqual(chatDays([], now), []);
+  const view = orchestratorView(octoMessage());
+  assert.deepEqual(chatSuggestions(view, true), ['What happened while I was away?', 'Is anything stuck?', 'Review what is done']);
+  assert.deepEqual(chatSuggestions(view, false), ['Show the 3 left for me', 'Which are ready to merge?', 'Sum up by project'], 'the chat offers the questions that are waiting');
+  assert.deepEqual(chatSuggestions(orchestratorView(octoMessage({ decisions: [] })), false), ['Which are ready to merge?', 'Sum up by project'], 'and leaves that out when none is');
+  const text = '# Always ask me\n\n- Anything that drops a table.\n* Push to main.\nA paragraph, not a rule.\n  - Indented too.\n-not a rule\n';
+  assert.deepEqual(rulesOf(text), ['Anything that drops a table.', 'Push to main.', 'Indented too.']);
+  assert.deepEqual([rulesOf(''), rulesOf(null)], [[], []]);
+  assert.equal(withRule('# Rules\n- one', '  two \n words '), '# Rules\n- one\n- two words\n', 'one line, at the end of the file');
+  assert.equal(withRule('', 'first'), '- first\n');
+  assert.equal(withRule('- one\n', '   '), null, 'a blank rule saves nothing');
+  const { PT } = await import('../js/i18n.js');
+  for (const text of ['Show the {count} left for me', 'by judgment', 'for you', 'Inherit ({mode})', 'Adjustments', 'Asked you']) assert.ok(Object.hasOwn(PT, text), text);
+});
+
 test('Octo repaints only what changed and never under a field someone is typing in', async () => {
   const { chatKeys, chatSignature, decisionSignature, detailSignature, activitySignature, octoView, orchestratorView } = await import('../js/orchestrator.js');
   const view = orchestratorView(octoMessage());
@@ -3494,7 +3521,7 @@ test('Octo repaints only what changed and never under a field someone is typing 
   assert.notEqual(decisionSignature(plain), decisionSignature({ ...plain, status: 'deciding' }));
   assert.notEqual(detailSignature(plain, null), detailSignature(plain, agent({ branch: 'checkout-v2' })));
   assert.deepEqual(chatKeys([{ role: 'you', at: 5 }, { role: 'octo', at: 5 }, { role: 'octo', at: 5 }, { role: 'you', at: 6 }]), ['you:5', 'octo:5', 'octo:5#1', 'you:6'], 'two entries of the same instant never share a node');
-  assert.deepEqual(['chat', 'decisions', 'activity', 'projects', 'settings', 'board', null, undefined].map(octoView), ['chat', 'decisions', 'activity', 'projects', 'settings', 'chat', 'chat', 'chat'], 'the last view opens again, and anything else opens the chat');
+  assert.deepEqual(['overview', 'chat', 'decisions', 'activity', 'projects', 'settings', 'board', null, undefined].map(octoView), ['overview', 'chat', 'decisions', 'activity', 'projects', 'settings', 'overview', 'overview', 'overview'], 'the last view opens again, and anything else opens the overview');
   const pure = readFileSync(join(REPO, 'desktop/ui/js/orchestrator.js'), 'utf8');
   assert.doesNotMatch(pure, /document\.|window\.|\$\(|from '\.\/(dom|state|transport)\.js'/, 'the data of Octo is shaped without a page');
   const octo = readFileSync(join(REPO, 'desktop/ui/js/octo.js'), 'utf8');
@@ -3506,11 +3533,15 @@ test('Octo repaints only what changed and never under a field someone is typing 
   assert.match(octo, /if \(files\.drafts\.has\(file\.project\)\) paintInstructionsFoot\(panel\.node\);\n\s*else showInstructionsTab\(panel\.node\);/, 'a file that arrives never overwrites what is being written');
   assert.match(octo, /storage\.set\(VIEW_KEY, shownView\);/);
   assert.match(octo, /let shownView = octoView\(storage\.get\(VIEW_KEY\)\);/);
-  assert.match(octo, /if \(shownView === 'activity'\) \{\n\s*log\.older = \[\];\n\s*log\.next = null;\n\s*log\.loading = true;\n\s*send\(activityRequest\(null\)\);/, 'the activity log is asked for when its view opens, and starts over each time');
+  assert.match(octo, /if \(shownView === 'activity'\) \{\n\s*log\.open\.clear\(\);\n\s*restartLog\(\);/, 'the activity log is asked for when its view opens, and starts over each time');
+  assert.match(octo, /function restartLog\(\) \{\n\s*log\.older = \[\];\n\s*log\.next = null;\n\s*log\.loading = true;\n\s*lists\.activity\.clear\(\);\n\s*log\.asked = log\.filter;\n\s*send\(activityRequest\(null, log\.asked\)\);/, 'and again from the first page when a filter changes');
+  assert.match(octo, /if \(!sameActivityFilter\(page\.filter, log\.asked\)\) return;/, 'a page for a filter left behind is dropped');
   assert.equal(octo.match(/send\(activityRequest\(/g).length, 2, 'the first page and Load older, nothing polls');
+  assert.match(octo, /oninput: \(event\) => \{\n\s*log\.filter = \{ \.\.\.log\.filter, search: event\.currentTarget\.value \};\n\s*renderOcto\(\);\n\s*\},\n\s*onchange: \(\) => restartLog\(\),/, 'typing narrows what is loaded, and the hub is asked once the words are done');
   assert.match(octo, /const list = body\.querySelector\('\.octo-log'\);\n\s*const scrolled = list\.scrollTop;\n\s*place\(list, \[empty, \.\.\.rows, more\]\.filter\(Boolean\)\);\n\s*list\.scrollTop = scrolled;/, 'Load older keeps the log where it was instead of jumping back to the top');
   assert.equal(octo.match(/send\(instructionsRequest\(/g).length, 1, 'a file is read once per tab each time the settings open');
-  assert.match(octo, /if \(!message\) return;\n\s*send\(message\);\n\s*input\.value = '';/, 'the text stays in the box when nothing was sent');
+  assert.match(octo, /if \(!message\) return false;\n\s*send\(message\);/);
+  assert.match(octo, /if \(!sendChat\(input\.value\)\) return;\n\s*input\.value = '';/, 'the text stays in the box when nothing was sent');
   assert.match(octo, /if \(event\.key !== 'Enter' \|\| event\.shiftKey\) return;/);
   assert.match(octo, /input\.setRangeText\('\\n', input\.selectionStart, input\.selectionEnd, 'end'\);/, 'alt enter is a new line');
   assert.match(octo, /form\.querySelector\('button\[type="submit"\]'\)\.disabled = current\.thinking;/, 'the box itself stays open, so the next message can be written while Octo thinks');
@@ -3520,13 +3551,13 @@ test('Bypass is confirmed in plain words before the default mode or a project go
   const octo = readFileSync(join(REPO, 'desktop/ui/js/octo.js'), 'utf8');
   assert.match(octo, /text: t\('Octo will answer every question and allow everything on its own, with no block list and no limits\. Nothing waits for you\.'\),\n\s*action: t\('Use Bypass'\),\n\s*danger: true,/);
   assert.match(octo, /if \(needsBypassConfirm\(mode, view\(\)\.mode\) && !\(await confirmBypass\(null\)\)\) \{\n\s*redraw\('mode', 'modes'\);\n\s*return;\n\s*\}\n\s*send\(modeMessage\(mode\)\);/, 'a refusal puts the switch back and sends nothing');
-  assert.match(octo, /if \(needsBypassConfirm\(mode \|\| view\(\)\.mode, row\.mode\) && !\(await confirmBypass\(row\.project\)\)\) return;\n\s*send\(projectModeMessage\(row\.project, mode\)\);/, 'also when the default it goes back to is Bypass');
+  assert.match(octo, /if \(needsBypassConfirm\(mode \|\| view\(\)\.mode, row\.mode\) && !\(await confirmBypass\(row\.project\)\)\) \{\n\s*redraw\(`drawer:\$\{row\.project\}`\);\n\s*return;\n\s*\}\n\s*send\(projectModeMessage\(row\.project, mode\)\);/, 'also when the default it goes back to is Bypass');
   assert.match(octo, /if \(mode === 'bypass' && !\(await confirmBypass\(null\)\)\) return;\n\s*send\(turnOnMessage\(primary, mode\)\);/, 'and when Octo is turned on straight into it');
 });
 
 test('Octo is a pinned tab with its own block in the sidebar, a view of its own and no cost while it is off', async () => {
   const html = readFileSync(join(REPO, 'desktop/ui/index.html'), 'utf8');
-  assert.match(html, /<button id="open-octo" class="orchestrator-entry" type="button"[^>]*>\s*<span class="orchestrator-tile"><span class="orchestrator-ring"><\/span><\/span>\s*<span class="orchestrator-text">\s*<span class="orchestrator-name" data-i18n="Orchestrator">Orchestrator<\/span>\s*<span id="octo-mode" class="orchestrator-mode"><\/span>\s*<\/span>\s*<span id="octo-chevron" class="orchestrator-chevron"><\/span>\s*<\/button>\s*<div id="octo-nav" class="orchestrator-nav" hidden><\/div>\s*<section id="needs-section"[\s\S]*?<section id="bots-section"[\s\S]*?<section class="side-section sessions">/, 'one row above what needs you, the bots and the sessions');
+  assert.match(html, /<button id="open-octo" class="orchestrator-entry" type="button"[^>]*>\s*<span class="orchestrator-tile"><span class="orchestrator-ring"><\/span><\/span>\s*<span class="orchestrator-text">\s*<span class="orchestrator-name" data-i18n="Orchestrator">Orchestrator<\/span>\s*<span id="octo-mode" class="orchestrator-mode"><\/span>\s*<\/span>\s*<span id="octo-chevron" class="orchestrator-chevron"><\/span>\s*<\/button>\s*<section id="needs-section"[\s\S]*?<section id="bots-section"[\s\S]*?<section class="side-section sessions">/, 'one row above what needs you, the bots and the sessions');
   assert.match(html, /<section id="octo-view" class="octo" hidden><\/section>/);
   const main = readFileSync(join(REPO, 'desktop/ui/js/main.js'), 'utf8');
   assert.match(main, /const VIEWS = \['overview', 'agent-view', 'help-view', 'settings-view', 'octo-view', 'spend-view', 'connectors-view', 'bots-view'\];/);
@@ -3560,15 +3591,14 @@ test('Octo is a pinned tab with its own block in the sidebar, a view of its own 
   } finally {
     delete globalThis.window;
   }
-  const { ICON_ACTIVITY, ICON_CHAT, ICON_DECISIONS, ICON_OCTO, ICON_PROJECTS } = await import('../js/icons.js');
-  for (const icon of [ICON_ACTIVITY, ICON_CHAT, ICON_DECISIONS, ICON_OCTO, ICON_PROJECTS]) assert.match(icon, /^<svg [^>]*width="14" height="14"[^>]*>.*<\/svg>$/);
+  const { ICON_OCTO } = await import('../js/icons.js');
+  assert.match(ICON_OCTO, /^<svg [^>]*width="14" height="14"[^>]*>.*<\/svg>$/);
   const css = readFileSync(join(REPO, 'desktop/ui/styles.css'), 'utf8');
   assert.match(css, /\.octo:not\(\[hidden\]\) \{ animation: view-in var\(--motion-slow\) var\(--ease-out\); \}/);
   assert.doesNotMatch(css, /:root\[data-sidebar="collapsed"\] \.orchestrator \{ display: none; \}/, 'the orchestrator stays in the collapsed sidebar');
-  assert.match(css, /:root\[data-sidebar="collapsed"\] \.orchestrator-row \{ justify-content: center; gap: 0; width: 32px; height: 32px; padding: 0; \}/, 'the icons of Chat, Decisions, Activity and Projects are shown alone');
-  assert.match(css, /:root\[data-sidebar="collapsed"\] \.orchestrator-row \.session-name, :root\[data-sidebar="collapsed"\] \.orchestrator-row \.session-count \{ display: none; \}/);
+  assert.doesNotMatch(html + css, /orchestrator-nav|orchestrator-row/, 'the pages of Octo are tabs in its view, not rows in the sidebar');
   const octo = readFileSync(join(REPO, 'desktop/ui/js/octo.js'), 'utf8');
-  assert.match(octo, /'aria-label': text, title: text, onclick: \(\) => openOcto\(name\)/, 'a collapsed row still has a name');
+  assert.match(octo, /role: 'tab', 'aria-selected': String\(name === shownView\),/, 'six tabs under the head');
   assert.match(css, /\.tab\[data-tab="octo"\] > svg \{ color: var\(--color-accent\); \}/);
   assert.match(css, /\.octo-badge, \.tab-badge \{[^}]*background: var\(--color-waiting\); color: var\(--color-waiting-ink\);/);
   const rules = css.split('\n').filter((line) => /^(\.octo-(?!mark|spin)|\.orchestrator|\.segmented\.octo-mode|\.field\.octo)/.test(line));

@@ -6,14 +6,6 @@ export const ICON_OVERVIEW = lucide('layout-grid', 14, 2, '<rect class="e0" x="3
 
 export const ICON_OCTO = `<svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true"><circle cx="7" cy="7" r="5" stroke="currentColor" stroke-width="2.6"/></svg>`;
 
-export const ICON_CHAT = lucide('message-square', 14, 2, '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>');
-
-export const ICON_DECISIONS = lucide('archive', 14, 2, '<rect class="e0" x="2" y="3" width="20" height="5" rx="1"/><path class="e1" d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path class="e2" d="M10 12h4"/>');
-
-export const ICON_ACTIVITY = lucide('activity', 14, 2, '<path class="e0" d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2" pathLength="1"/>');
-
-export const ICON_PROJECTS = lucideStatic(14, 2, '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>');
-
 export const ICON_CHEVRON_DOWN = lucide('chevron-down', 10, 3.2, '<path class="e0" d="m6 9 6 6 6-6"/>');
 
 export const ICON_CHEVRON_RIGHT = lucide('chevron-right', 10, 3.2, '<path class="e0" d="m9 18 6-6-6-6"/>');
