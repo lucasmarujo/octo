@@ -18,6 +18,8 @@ export const ICON_CHEVRON_DOWN = lucide('chevron-down', 10, 3.2, '<path class="e
 
 export const ICON_CHEVRON_RIGHT = lucide('chevron-right', 10, 3.2, '<path class="e0" d="m9 18 6-6-6-6"/>');
 
+export const ICON_CHEVRONS_UP_DOWN = lucideStatic(14, 2, '<path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/>');
+
 export const ICON_PLUS = lucide('plus', 10, 3.2, '<path d="M5 12h14"/><path d="M12 5v14"/>');
 
 export const ICON_BRANCH = lucide('git-branch', 12, 2.2, '<circle class="e0" cx="18" cy="6" r="3" pathLength="1"/><line class="e1" x1="6" x2="6" y1="3" y2="15" pathLength="1"/><circle class="e2" cx="6" cy="18" r="3" pathLength="1"/><path class="e3" d="M18 9a9 9 0 0 1-9 9" pathLength="1"/>');

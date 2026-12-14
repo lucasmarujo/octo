@@ -1,6 +1,6 @@
-import { label, versionAtLeast } from './format.js';
+import { label, shortAge, versionAtLeast } from './format.js';
 import { hubText, t } from './i18n.js';
-import { MAX_EVERY_HOURS, WEEK_ORDER, emptyForm as emptyScheduleForm, formOf as scheduleFormOf, parseTime, resultText, resultTone, scheduleOf, weekdayName, whenText } from './routines.js';
+import { MAX_EVERY_HOURS, WEEK_ORDER, emptyForm as emptyScheduleForm, formOf as scheduleFormOf, formatTime, parseTime, resultText, resultTone, scheduleOf, weekdayName, whenText } from './routines.js';
 import { takesEffort } from './profiles.js';
 
 export const BOTS_TAB = 'bots';
@@ -156,6 +156,8 @@ export function formOf(bot) {
   };
 }
 
+export const copyForm = (bot) => ({ ...formOf(bot), name: t('{name} copy', { name: bot.name }).slice(0, MAX_BOT_NAME) });
+
 export function draftOf(form) {
   return {
     name: form.name.trim(),
@@ -283,6 +285,23 @@ export function lastLine(bot, now) {
   if (!bot.enabled) return { glyph: '!', tone: 'quiet', text: t('Paused'), when: '' };
   if (!last) return { glyph: '–', tone: 'quiet', text: t('Never ran'), when: '' };
   return { glyph: runGlyph(last.result), tone: resultTone(last.result), text: runText(last), when };
+}
+
+const sameDay = (a, b) => new Date(a).toDateString() === new Date(b).toDateString();
+const STATUS_TONES = { good: 'done', bad: 'lost' };
+
+export function botStatus(bot, now) {
+  if (needsYou(bot)) return { text: t('Waiting for you'), tone: 'waiting' };
+  if (bot.running) return { text: bot.last ? t('Running · {time}', { time: shortAge(now - bot.last.at) }) : t('Running'), tone: 'working' };
+  if (bot.pausedUntil) return { text: t('Paused: over the daily cap'), tone: 'waiting' };
+  if (!bot.enabled) return { text: t('Paused'), tone: 'faint' };
+  if (bot.nextDue && bot.nextDue > now) {
+    const date = new Date(bot.nextDue);
+    const text = sameDay(bot.nextDue, now) ? t('Next at {time}', { time: formatTime(date.getHours() * 60 + date.getMinutes()) }) : t('Next: {when}', { when: whenText(bot.nextDue, now) });
+    return { text, tone: 'faint' };
+  }
+  if (bot.last) return { text: runText(bot.last), tone: STATUS_TONES[resultTone(bot.last.result)] || 'faint' };
+  return { text: t('Never ran'), tone: 'faint' };
 }
 
 export function runGlyph(result) {

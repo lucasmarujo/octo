@@ -66,6 +66,49 @@ export function menuItem(text, act) {
   );
 }
 
+export function sideItem(text, act, { hint = null, danger = false, disabled = false } = {}) {
+  return h(
+    'button',
+    {
+      class: `menu-item side-item${danger ? ' danger' : ''}`,
+      type: 'button',
+      role: 'menuitem',
+      disabled,
+      onclick: () => {
+        closeMenu();
+        act();
+      },
+    },
+    h('span', { class: 'side-item-text' }, text),
+    hint ? h('span', { class: 'side-item-hint' }, hint) : null,
+  );
+}
+
+export const menuSep = () => h('div', { class: 'menu-sep', role: 'separator' });
+
+export function openSideMenu(event, items, { kind = null, onClose = null } = {}) {
+  event.preventDefault();
+  event.stopPropagation();
+  const menu = $('menu');
+  const classes = ['side-menu', kind].filter(Boolean);
+  const box = event.currentTarget.getBoundingClientRect();
+  const point = event.type === 'contextmenu' ? { x: event.clientX, y: event.clientY } : { x: box.left, y: box.bottom + MENU_GAP };
+  const settle = () => {
+    menu.style.maxHeight = `${(window.innerHeight - 2 * MENU_MARGIN) / floating(menu).scale}px`;
+    const frame = floating(menu);
+    frame.moveTo(Math.max(MENU_MARGIN, Math.min(point.x, frame.view.width - frame.width - MENU_MARGIN)), Math.max(MENU_MARGIN, Math.min(point.y, frame.view.height - frame.height - MENU_MARGIN)));
+  };
+  const resized = new ResizeObserver(settle);
+  openMenu(event.currentTarget, items, false, () => {
+    resized.disconnect();
+    menu.classList.remove(...classes);
+    if (onClose) onClose();
+  });
+  menu.classList.add(...classes);
+  settle();
+  resized.observe(menu);
+}
+
 export function openMenu(anchor, items, above, onClose = null) {
   const menu = $('menu');
   menuEnded();

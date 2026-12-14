@@ -1,9 +1,10 @@
 import { activeDevice, forgetScoped, switchDevice } from './device.js';
-import { ask, closeDialog, closeMenu, confirm, openDialog, openMenu } from './dialogs.js';
-import { $, h, place, svg } from './dom.js';
-import { plural, sessionMark } from './format.js';
-import { t } from './i18n.js';
-import { ICON_PLUS } from './icons.js';
+import { ask, closeDialog, closeMenu, confirm, menuSep, openDialog, openMenu, openSideMenu, sideItem } from './dialogs.js';
+import { $, h, svg } from './dom.js';
+import { plural } from './format.js';
+import { language, t } from './i18n.js';
+import { ICON_CHECK, ICON_CHEVRONS_UP_DOWN, ICON_DESKTOP } from './icons.js';
+import { systemLine } from './usageview.js';
 import { toast } from './toast.js';
 import { invoke } from './transport.js';
 
@@ -22,6 +23,7 @@ const STEPS = [
 let listing = { here: { agents: 0, working: 0, waiting: 0 }, devices: [] };
 let painted = '';
 let onListed = () => {};
+let onPair = () => {};
 
 export function deviceTone(phase) {
   return TONES[phase] || 'down';
@@ -293,71 +295,60 @@ export function openAddDevice(kind = 'link') {
   form.focus.focus();
 }
 
-function row(id, name, tone, counts, note, device) {
-  const selected = id === activeDevice();
-  return h(
-    'div',
-    { class: `session${selected ? ' selected' : ''}` },
-    h(
-      'button',
-      {
-        class: 'session-row',
-        type: 'button',
-        title: note,
-        'aria-current': selected ? 'true' : null,
-        dataset: { device: id || '' },
-        onclick: () => pick(id),
-        oncontextmenu: device ? (event) => deviceMenu(event, device) : null,
-      },
-      h('span', { class: `device-dot ${tone}` }),
-      h('span', { class: 'session-name' }, name),
-      device && device.kind === 'ssh' ? h('span', { class: 'session-hint' }, 'ssh') : null,
-      counts.waiting ? h('span', { class: 'session-hint device-waiting' }, String(counts.waiting)) : null,
-      h('span', { class: 'session-count' }, tone === 'live' ? String(counts.agents) : ''),
-    ),
-  );
-}
-
-function chip(id, name, tone, counts, note, device) {
-  const classes = ['rail-chip', `device-${tone}`, id === activeDevice() ? 'selected' : '', counts.waiting ? 'waiting' : ''];
-  return h(
-    'button',
-    {
-      class: classes.filter(Boolean).join(' '),
-      type: 'button',
-      'aria-label': `${name} · ${note}`,
-      title: `${name} · ${note}`,
-      dataset: { device: id || '' },
-      onclick: () => pick(id),
-      oncontextmenu: device ? (event) => deviceMenu(event, device) : null,
-    },
-    sessionMark(name),
-  );
-}
+const kindName = (device) => (device ? (device.kind === 'ssh' ? t('SSH server') : t('Another Octo')) : t('This PC'));
 
 function entries() {
   const here = { ...listing.here, phase: 'live' };
   return [
-    [null, t('This computer'), 'live', here, deviceNote(here), null],
-    ...listing.devices.map((device) => [device.id, device.name, deviceTone(device.phase), device, deviceNote(device), device]),
+    { id: null, name: t('This computer'), tone: 'live', note: `${kindName(null)} · ${plural(here.agents, t('agent'), t('agents'))}`, device: null },
+    ...listing.devices.map((device) => ({ id: device.id, name: device.name, tone: deviceTone(device.phase), note: `${kindName(device)} · ${deviceNote(device)}`, device })),
   ];
 }
 
+function deviceRow(entry) {
+  const selected = entry.id === activeDevice();
+  return h(
+    'button',
+    {
+      class: `menu-item side-item device-item${selected ? ' selected' : ''}`,
+      type: 'button',
+      role: 'menuitemradio',
+      'aria-checked': String(selected),
+      dataset: { device: entry.id || '' },
+      onclick: () => {
+        closeMenu();
+        pick(entry.id);
+      },
+      oncontextmenu: entry.device ? (event) => deviceMenu(event, entry.device) : null,
+    },
+    h('span', { class: `device-dot ${entry.tone}` }),
+    h('span', { class: 'device-item-text' }, h('span', { class: 'device-item-name' }, entry.name), h('span', { class: 'device-item-note' }, entry.note)),
+    selected ? h('span', { class: 'device-item-check' }, svg(ICON_CHECK)) : null,
+  );
+}
+
+function openSwitcher(event) {
+  const switcher = $('device-switch');
+  switcher.setAttribute('aria-expanded', 'true');
+  openSideMenu(event, [
+    h('div', { class: 'side-menu-head' }, t('Devices')),
+    ...entries().map(deviceRow),
+    menuSep(),
+    sideItem(`+ ${t('Add a device')}`, () => openAddDevice()),
+    sideItem(t('Pair phone'), () => onPair(), { hint: '⌃P' }),
+  ], { kind: 'device-menu', onClose: () => switcher.setAttribute('aria-expanded', 'false') });
+}
+
 export function renderDevices() {
-  const signature = JSON.stringify([listing, activeDevice()]);
+  const device = currentDevice();
+  const tone = device ? deviceTone(device.phase) : 'live';
+  const note = device ? `${kindName(device)} · ${deviceNote(device)}` : [kindName(null), systemLine()].filter(Boolean).join(' · ');
+  const signature = JSON.stringify([listing, activeDevice(), note, language()]);
   if (signature === painted) return;
   painted = signature;
-  const all = entries();
-  const add = h(
-    'button',
-    { class: 'session-row new-session', type: 'button', onclick: () => openAddDevice() },
-    h('span', { class: 'chevron' }, svg(ICON_PLUS)),
-    h('span', { class: 'session-name' }, t('Add a device')),
-  );
-  place($('devices'), [...all.map((entry) => row(...entry)), add]);
-  const rail = $('device-rail');
-  rail.hidden = !listing.devices.length;
-  place(rail, all.map((entry) => chip(...entry)));
+  $('device-tile').replaceChildren(svg(ICON_DESKTOP), h('span', { class: `device-tile-dot ${tone}` }));
+  $('device-note').textContent = note;
+  $('device-switch').title = note;
 }
 
 function problemActions(problem) {
@@ -394,8 +385,16 @@ export function renderLinkProblem(phase, note) {
   );
 }
 
-export function watchDevices(listed) {
+export function watchDevices(listed, pair) {
   onListed = listed;
+  onPair = pair;
+  $('device-chevron').replaceChildren(svg(ICON_CHEVRONS_UP_DOWN));
+  $('device-switch').addEventListener('click', openSwitcher);
+  $('device-switch').addEventListener('contextmenu', (event) => {
+    const device = currentDevice();
+    if (device) deviceMenu(event, device);
+    else event.preventDefault();
+  });
   renderDevices();
   refresh();
   setInterval(refresh, POLL_MS);

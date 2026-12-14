@@ -9,8 +9,8 @@ const RING_STEP = 4.5;
 const USAGE_RINGS = 2;
 const SYSTEM_EVENT = 'system-usage';
 const SYSTEM_METERS = [
-  { key: 'cpu', label: 'CPU', icon: ICON_CPU },
-  { key: 'memory', label: 'Memory', icon: ICON_MEMORY },
+  { key: 'cpu', label: 'CPU', short: 'CPU', icon: ICON_CPU },
+  { key: 'memory', label: 'Memory', short: 'RAM', icon: ICON_MEMORY },
 ];
 const SYSTEM_RING = `<svg class="ring" width="36" height="36" viewBox="0 0 36 36" aria-hidden="true"><circle class="ring-track" cx="${RING_CENTER}" cy="${RING_CENTER}" r="${RING_OUTER}"/><circle class="ring-fill" cx="${RING_CENTER}" cy="${RING_CENTER}" r="${RING_OUTER}" pathLength="100" stroke-dasharray="0 100"/></svg>`;
 
@@ -78,6 +78,11 @@ export function systemReadings(sample) {
     const text = `${Math.round(used)}%`;
     return { key: meter.key, used, text, color: usageColor(used), tip: `${t(meter.label)} ${text}` };
   });
+}
+
+export function systemLine(sample = systemSample) {
+  if (!sample) return '';
+  return systemReadings(sample).map((reading) => `${SYSTEM_METERS.find((meter) => meter.key === reading.key).short} ${reading.text}`).join(' · ');
 }
 
 function systemMeter(meter) {

@@ -150,6 +150,11 @@ function toggleFind() {
   $('sessions-find-input').focus();
 }
 
+export function openFind() {
+  if (findOpen()) $('sessions-find-input').focus();
+  else toggleFind();
+}
+
 function findKey(event) {
   if (event.key === 'Escape') {
     event.stopPropagation();
@@ -178,7 +183,7 @@ export function onSearchResults(message) {
 
 export function initSearchView(open) {
   openHit = open;
-  $('sessions-search').replaceChildren(svg(ICON_SEARCH));
+  $('sessions-search').replaceChildren(svg(ICON_SEARCH), h('span', { class: 'sidebar-search-text' }, t('Find')), h('span', { class: 'kbd' }, '⌃K'));
   $('sessions-find-icon').replaceChildren(svg(ICON_SEARCH));
   $('sessions-search').addEventListener('click', toggleFind);
   $('sessions-find-input').addEventListener('input', typeFind);

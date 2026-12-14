@@ -1,5 +1,7 @@
-import { column, duration, groupByProject, label, shortModel } from './format.js';
+import { column, groupByProject, label, shortAge, shortModel } from './format.js';
 import { t } from './i18n.js';
+
+export { shortAge };
 
 export const MODES = ['observe', 'moderate', 'bypass'];
 export const DEFAULT_MODE = 'moderate';
@@ -124,6 +126,41 @@ export function handledByOcto(view) {
 
 export function deciding(view) {
   return view.decisions.filter((decision) => decision.status === 'deciding');
+}
+
+const EDIT_TOOLS = ['edit', 'update', 'write', 'multiedit', 'notebookedit', 'apply_patch', 'patch'];
+const RUN_TOOLS = ['bash', 'shell', 'exec', 'run', 'powershell'];
+const READ_TOOLS = ['read', 'glob', 'grep', 'ls', 'list'];
+const FETCH_TOOLS = ['webfetch', 'websearch', 'fetch'];
+
+export function wantVerb(tool) {
+  const name = tool && tool.name ? tool.name.toLowerCase() : '';
+  if (EDIT_TOOLS.includes(name)) return t('wants to edit');
+  if (RUN_TOOLS.includes(name)) return t('wants to run');
+  if (READ_TOOLS.includes(name)) return t('wants to read');
+  if (FETCH_TOOLS.includes(name)) return t('wants to open');
+  return t('is waiting');
+}
+
+export function needsQueue(view, agents, bots) {
+  const decisions = view && view.enabled ? needsYou(view) : [];
+  const byAgent = new Map(decisions.map((decision) => [decision.agent, decision]));
+  const byId = new Map(agents.map((agent) => [agent.id, agent]));
+  const waitingBots = bots.filter((bot) => bot.waiting !== null && bot.waiting !== undefined);
+  const botAgents = new Set(waitingBots.map((bot) => bot.waiting));
+  const detail = (decision, agent) => (decision ? (decision.tool && decision.tool.detail) || decision.question : agent ? agent.activity || '' : '');
+  const fromAgents = agents
+    .filter((agent) => agent.state === 'paused' && !agent.starting && !botAgents.has(agent.id))
+    .map((agent) => {
+      const decision = byAgent.get(agent.id) || null;
+      return { key: `agent:${agent.id}`, agent, bot: null, decision, since: agent.stateSince || 0, verb: wantVerb(decision && decision.tool), detail: detail(decision, agent) };
+    });
+  const fromBots = waitingBots.map((bot) => {
+    const agent = byId.get(bot.waiting) || null;
+    const decision = byAgent.get(bot.waiting) || null;
+    return { key: `bot:${bot.id}`, agent, bot, decision, since: agent ? agent.stateSince || 0 : 0, verb: decision ? wantVerb(decision.tool) : t('wants your approval'), detail: detail(decision, agent) };
+  });
+  return [...fromAgents, ...fromBots];
 }
 
 export function needsCount(view) {
@@ -276,10 +313,6 @@ export function whyText(reason) {
 
 export function entryTip(entry) {
   return [entry.question, entry.report, whyText(entry.reason)].filter(Boolean).join('\n');
-}
-
-export function shortAge(ms) {
-  return duration(ms).match(/^\d+\D/)[0];
 }
 
 export function outcomeMark(entry) {

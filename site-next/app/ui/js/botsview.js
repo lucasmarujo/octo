@@ -3,7 +3,7 @@ import { askTelegram, channelsPanel, channelsSignature } from './channelsview.js
 import { botConnectorRows, botConnectorsCount, botCanUseConnectors, toggleBotConnector, CONNECTORS_TAB } from './connectors.js';
 import { askConnectors, connectorCheck, connectorTile, connectorsList, connectorsLoaded } from './connectorsview.js';
 import { activeDevice } from './device.js';
-import { closeMenu, confirm, openMenu } from './dialogs.js';
+import { closeMenu, confirm, menuSep, openMenu, openSideMenu, sideItem } from './dialogs.js';
 import { $, floating, h, svg } from './dom.js';
 import { pickFolder } from './folders.js';
 import { chosenModel, duration, effortChoices, kindColor, label, plural } from './format.js';
@@ -20,7 +20,7 @@ import { send } from './transport.js';
 import { webhookControl } from './webhookview.js';
 import {
   ALL_TEMPLATES, AUTONOMY_LEVELS, AVATAR_STYLES, BOTS_REFRESH_MS, BOTS_TAB, CANDIDATES, CHAT_POLL_MS, DRAFT_WAIT_MS, MAX_BOTS, MAX_BOT_FOLDER, MAX_BOT_NAME, MAX_BOT_SCHEDULES, MAX_CHECK_COMMAND, MAX_CHECK_TIMEOUT, MAX_SENTENCE, MOODS_SHOWN,
-  afterSaveMessages, approveBotMessage, autonomyChip, autonomyHint, autonomyText, avatarMessage, botMessage, botMood, botTemplatesMessage, botsMessage, botsOf, capShare, categoryCounts, categoryLabel, chatBlocked, chatHint, chatMessage, clearChatMessage, confinementWarning, deleteBotMessage,
+  afterSaveMessages, approveBotMessage, autonomyChip, autonomyHint, autonomyText, avatarMessage, botMessage, botMood, botStatus, botTemplatesMessage, botsMessage, botsOf, capShare, categoryCounts, categoryLabel, chatBlocked, chatHint, chatMessage, clearChatMessage, confinementWarning, copyForm, deleteBotMessage,
   denyBotMessage, describeAsk, describeReply, describeTimeout, draftFromSentenceMessage, emptyForm, filterTemplates, formFromDraft, formFromTemplate, formOf, isPaused, lastLine, mergeChat, needsCount, needsYou, newDescribe, newScheduleEntry, pauseBotMessage, resumeBotMessage, runBotMessage, runGlyph, runTotals, sayMessage,
   saveBotMessage, saveOffCapable, scheduleLine, statusColor, templateAutonomy, templateWhen, templatesOf, thinking, triggerText, updateBotMessage, validateForm, validateSay, validateSentence,
 } from './bots.js';
@@ -493,6 +493,7 @@ function editorStart(bot, source, kinds) {
   if (bot) return { form: formOf(bot), avatar: { seed: seedOf(bot), color: bot.avatarColor || null, style: bot.avatarStyle || 'flat' } };
   if (source && source.kind === 'template') return { form: formFromTemplate(source.template, kinds[0] || ''), avatar: { seed: source.template.avatarSeed, color: source.template.avatarColor, style: 'flat' } };
   if (source && source.kind === 'draft') return { form: formFromDraft(source.draft), avatar: { seed: source.seed, color: null, style: 'flat' } };
+  if (source && source.kind === 'copy') return { form: copyForm(source.bot), avatar: { seed: randomSeed(), color: source.bot.avatarColor || null, style: source.bot.avatarStyle || 'flat' } };
   return { form: emptyForm(kinds[0] || '', currentWhere()), avatar: { seed: randomSeed(), color: null, style: 'flat' } };
 }
 
@@ -506,7 +507,7 @@ function openEditor(bot, source = null) {
     kinds,
     avatar,
     shapes: candidates(avatar.seed, CANDIDATES),
-    source,
+    source: source && source.kind === 'copy' ? null : source,
     turnOn: false,
     touched: false,
     problem: '',
@@ -1272,33 +1273,64 @@ export function renderBots() {
   host.scrollTop = scroll;
 }
 
+function duplicateBot(bot) {
+  actions.openPage(BOTS_TAB);
+  go({ name: 'edit', id: null, source: { kind: 'copy', bot } });
+}
+
+function togglePauseBot(bot) {
+  send(isPaused(bot) ? resumeBotMessage(bot.id) : pauseBotMessage(bot.id));
+  afterAction();
+}
+
+function botMenu(event, bot) {
+  openSideMenu(event, [
+    sideItem(t('Run now'), () => runNow(bot), { disabled: bot.running }),
+    sideItem(isPaused(bot) ? t('Resume') : t('Pause'), () => togglePauseBot(bot)),
+    menuSep(),
+    sideItem(t('Chat'), () => openBot(bot.id, 'chat')),
+    sideItem(t('Run history'), () => openBot(bot.id, 'history')),
+    sideItem(t('Edit'), () => openBot(bot.id, 'edit')),
+    sideItem(t('Duplicate'), () => duplicateBot(bot)),
+    menuSep(),
+    sideItem(t('Delete bot'), () => {
+      actions.openPage(BOTS_TAB);
+      deleteBot(bot);
+    }, { danger: true }),
+  ]);
+}
+
+function newBotFromSidebar(event) {
+  if (state.active !== BOTS_TAB) {
+    actions.openPage(BOTS_TAB);
+    go({ name: 'list' });
+  }
+  openNewBotMenu(event);
+}
+
 export function renderBotsNav() {
   const section = $('bots-section');
   const nav = $('bots-nav');
-  const head = $('open-bots');
   section.hidden = remote() || !state.overview;
   if (section.hidden) return;
   const bots = store.list;
-  const needs = needsCount(bots);
-  const signature = JSON.stringify([bots.map((bot) => [bot.id, bot.name, bot.avatarSeed, bot.avatarColor, botMood(bot, now())]), needs, state.active === BOTS_TAB ? screen : null, store.listed, language(), groupsSignature()]);
+  const at = now();
+  const signature = JSON.stringify([bots.map((bot) => [bot.id, bot.name, bot.avatarSeed, bot.avatarColor, botMood(bot, at), botStatus(bot, at)]), state.active === BOTS_TAB ? screen : null, store.listed, language(), groupsSignature()]);
   if (nav.dataset.signature === signature) return;
   nav.dataset.signature = signature;
   dropMascots('nav');
-  head.replaceChildren(h('span', { class: 'caps' }, t('Bots')), h('span', { class: `bots-nav-note${needs ? ' t-yellow' : ''}` }, needs ? t('{count} needs you', { count: needs }) : bots.length || !store.listed ? '' : t('none yet')));
+  $('open-bots').setAttribute('aria-current', String(state.active === BOTS_TAB && screen.name === 'list'));
   const rows = bots.map((bot) => {
     const current = state.active === BOTS_TAB && screen.id === bot.id && screen.name !== 'edit' && screen.name !== 'group';
+    const status = botStatus(bot, at);
     return h(
       'button',
-      { class: `session-row bot-row${current ? ' active' : ''}`, type: 'button', 'aria-current': String(current), dataset: { bot: String(bot.id) }, title: bot.name, onclick: () => openBot(bot.id) },
-      avatar('nav', bot, 20, { follow: false }),
-      h('span', { class: 'session-name', style: `color:${botColor(bot)}` }, bot.name),
-      needsYou(bot) ? h('span', { class: 'bot-badge', role: 'img', 'aria-label': t('Waiting for your approval') }, '1') : null,
+      { class: `bot-row${current ? ' active' : ''}`, type: 'button', 'aria-current': String(current), dataset: { bot: String(bot.id) }, title: bot.name, onclick: () => openBot(bot.id), oncontextmenu: (event) => botMenu(event, bot) },
+      avatar('nav', bot, 24, { follow: false }),
+      h('span', { class: 'bot-row-text' }, h('span', { class: 'bot-row-name' }, bot.name), h('span', { class: `bot-row-status ${status.tone}` }, status.text)),
     );
   });
-  const create = !bots.length && store.listed
-    ? [h('button', { class: 'session-row new-session', type: 'button', onclick: () => { actions.openPage(BOTS_TAB); go({ name: 'edit', id: null }); } }, h('span', { class: 'chevron' }, svg(ICON_PLUS)), h('span', { class: 'session-name' }, t('New bot')))]
-    : [];
-  nav.replaceChildren(...rows, ...create, ...groupsNav());
+  nav.replaceChildren(...rows, ...groupsNav());
 }
 
 function tick() {
@@ -1330,5 +1362,6 @@ export function initBots(botActions) {
     actions.openPage(BOTS_TAB);
     go({ name: 'list' });
   });
+  $('new-bot').addEventListener('click', newBotFromSidebar);
   setInterval(tick, 1000);
 }

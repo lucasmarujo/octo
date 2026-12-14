@@ -1558,10 +1558,11 @@ test('plan usage stays opened or folded as it was left, folded to only the rings
   assert.match(source, /storage\.set\(USAGE_KEY, state\.usageOpen \? 'open' : null\)/, 'folded is the default and is not stored');
   const sidebar = readFileSync(join(REPO, 'desktop/ui/js/sidebar.js'), 'utf8');
   assert.doesNotMatch(sidebar, /USAGE_FOLDED|usageShown/, 'the sidebar never shows only the first two cards');
-  assert.match(sidebar, /const toggle = h\(\n\s*'button',/, 'the arrow is always there, so the rings open into the cards');
-  assert.match(sidebar, /keep\(usageFrame, 'head', String\(state\.usageOpen\), usageHead\)/, 'the arrow survives the tick that redraws the sidebar every second');
+  assert.match(sidebar, /function usageToggle\(open\) \{\n\s*return h\(\n\s*'button',/, 'the line beside the rings is always there, so the rings open into the cards');
+  assert.match(sidebar, /keep\(usageFrame, 'toggle', String\(state\.usageOpen\), \(\) => usageToggle\(state\.usageOpen\)\)/, 'the line survives the tick that redraws the sidebar every second');
+  assert.match(sidebar, /`\$\{t\('Plan usage'\)\} · \$\{shortAge\(Date\.now\(\) - state\.usageAt\)\}`/, 'how old the numbers are, beside the rings');
   assert.match(sidebar, /: keep\(usageFrame, 'folded', '', \(\) => h\('div', \{ class: 'usage-folded' \}\)\);/);
-  assert.match(sidebar, /\? entries\.map\(\(entry\) => keep\(usageCards, entry\.kind, JSON\.stringify\(entry\), \(\) => usageCard\(entry\)\)\)\n\s*: entries\.map\(\(entry\) => planRing\(usageChips, entry\)\)\);/, 'opened shows every card, folded one ring per provider');
+  assert.match(sidebar, /\? entries\.map\(\(entry\) => keep\(usageCards, entry\.kind, JSON\.stringify\(entry\), \(\) => usageCard\(entry\)\)\)\n\s*: \[\.\.\.entries\.map\(\(entry\) => planRing\(usageChips, entry\)\), toggle\]\);/, 'opened shows every card, folded one ring per provider and the line');
   assert.match(sidebar, /function planRing\(rings, entry\) \{\n\s*const ring = keep\(rings, entry\.kind, JSON\.stringify\(entry\), \(\) => hoverFlyout\(usageRing\(entry\), \(\) => usageFlyout\(entry\.kind\)\)\);/, 'hovering a folded ring opens the same card as the collapsed sidebar');
   assert.match(sidebar, /const usageChips = new Map\(\);/, 'its own rings, since a node lives in one place only');
   assert.match(sidebar, /keep\(usageCards, entry\.kind, JSON\.stringify\(entry\)/, 'a card is rebuilt only when its numbers change');
@@ -1570,8 +1571,8 @@ test('plan usage stays opened or folded as it was left, folded to only the rings
   assert.match(css, /\.usage \{[^}]*flex-shrink: 0/, 'folded usage never gets squeezed by a long session list');
   assert.match(css, /\.usage\.open \{ flex-shrink: 1; min-height: 0; \}/, 'opened usage grows upward and stops at the sessions');
   assert.match(css, /\.usage-list \{[^}]*overflow-y: auto/);
-  assert.match(css, /\.usage-folded \{ display: flex; flex-wrap: wrap; gap: 6px; \}/, 'many providers wrap to a new line');
-  assert.match(css, /\.usage-folded \.usage-ring \{ width: 32px; height: 32px; \}/, 'the size of the footer icons below');
+  assert.match(css, /\.usage-folded \{ display: flex; align-items: center; gap: 10px; padding: 0 4px; \}/, 'the rings and the line in one row');
+  assert.match(css, /\.usage-folded \.usage-ring \{ width: 36px; height: 36px; \}/, 'the size of the design');
   assert.match(css, /\.usage-folded \.ring \{ width: 100%; height: 100%; \}/);
   assert.match(css, /\.usage\.unfolding \.usage-card \{ animation/, 'every card slides in on opening');
 });
@@ -1607,11 +1608,11 @@ test('a line of the sidebar shows the provider of its agent, with a mark for tho
   assert.match(sidebar, /icon \? svg\(icon\) : h\('span', \{ class: 'summary-mark', style: `color:\$\{kindColor\(kind\)\}` \}, kindMark\(kind\)\)/);
   assert.match(sidebar, /summaryIcon\(agent\.kind\)/);
   const css = readFileSync(join(REPO, 'desktop/ui/styles.css'), 'utf8');
-  assert.match(css, /\.summary-icon \{[^}]*width: 12px; height: 12px; flex-shrink: 0;/, 'every line keeps the text in the same column');
+  assert.match(css, /\.summary-icon \{[^}]*width: 14px; height: 14px; flex-shrink: 0;/, 'every line keeps the text in the same column');
   assert.match(css, /\.summary-text \{ flex: 1; min-width: 0;[^}]*text-overflow: ellipsis;/, 'the name gives way first');
-  assert.match(css, /\.summary-model \{ flex-shrink: 0; max-width: \d+px;[^}]*text-overflow: ellipsis;/, 'the model keeps its place up to a limit');
+  assert.match(css, /\.summary-meta \{ flex-shrink: 0;/, 'the state on the right keeps its place');
   assert.match(css, /\.session-list \{[^}]*container-type: inline-size;/);
-  assert.match(css, /@container \(max-width: \d+px\) \{ \.summary-model \{ display: none; \} \}/, 'a narrow sidebar leaves the model to the tooltip');
+  assert.doesNotMatch(css, /\.summary-model/, 'the model lives in the tooltip');
 });
 
 test('every copy of a provider icon gets its own ids, so hiding one never blanks another', async () => {
@@ -1664,7 +1665,7 @@ test('a model becomes a short name by one rule and the tooltip keeps the full id
   assert.equal(agentsTip([claude, codex, qwen, shell]), 'one · claude · claude-opus-5-5\ntwo · codex · gpt-5.1-codex-max\nthree · qwen\nfour · terminal');
   const sidebar = readFileSync(join(REPO, 'desktop/ui/js/sidebar.js'), 'utf8');
   assert.match(sidebar, /title: agentTip\(agent\)/, 'each line has the name, provider and model of its own agent in its tooltip');
-  assert.match(sidebar, /model \? h\('span', \{ class: 'summary-model' \}, model\) : null/, 'no element for a missing model');
+  assert.doesNotMatch(sidebar, /summary-model/, 'the line shows the state, the model stays in the tooltip');
 });
 
 test('the options button tints like the most severe option that is on, so bypass is never silently on', async () => {
@@ -1800,20 +1801,22 @@ test('the phone button shows a phone and a green outline while a phone is connec
   assert.match(readFileSync(join(REPO, 'desktop/ui/js/main.js'), 'utf8'), /watchPhone\(\);/);
   assert.match(rust('desktop/src/pair.rs'), /#\[tauri::command\(async\)\]\npub fn pairing\(/, 'polled from the sidebar, so it stays off the window thread');
   const css = readFileSync(join(REPO, 'desktop/ui/styles.css'), 'utf8');
-  assert.match(css, /\.phone-status\.connected \{[^}]*box-shadow: inset 0 0 0 1px color-mix\(in srgb, var\(--color-done\) 70%, transparent\); \}/, 'an inset outline, so the footer does not move');
+  assert.match(css, /\.phone-status\.connected::after \{ content: ""; position: absolute; top: 6px; right: 6px;[^}]*background: var\(--color-done\); \}/, 'a green dot on the icon, so the footer does not move');
 });
 
 test('the phone button is a mini icon to the right of settings, and its status stays on the icon', async () => {
   const html = readFileSync(join(REPO, 'desktop/ui/index.html'), 'utf8');
   const footer = html.match(/<footer class="sidebar-footer">([\s\S]*?)<\/footer>/)[1];
-  assert.deepEqual([...footer.matchAll(/<button id="([\w-]+)" class="footer-icon[ "]/g)].map((match) => match[1]), ['open-help', 'open-settings', 'pair', 'sound', 'whats-new', 'sidebar-toggle']);
+  assert.deepEqual([...footer.matchAll(/<button id="([\w-]+)" class="footer-icon[ "]/g)].map((match) => match[1]), ['open-help', 'sound', 'whats-new', 'pair', 'open-connectors', 'open-settings', 'sidebar-toggle']);
+  assert.match(footer, /<button id="open-help"[^>]*hidden><\/button>\s*<button id="sound"[^>]*hidden><\/button>/, 'help stays on F1 and the volume in Settings, out of the footer');
+  assert.match(footer, /^\s*<button id="open-spend" class="spend-line"/, 'the spend of today leads the footer');
   assert.match(footer, /<button id="pair"[^>]*aria-label="Pair phone"[^>]*><\/button>/, 'no text child, and a name before the first status arrives');
   assert.match(readFileSync(join(REPO, 'desktop/ui/js/main.js'), 'utf8'), /\$\('pair'\)\.replaceChildren\(svg\(ICON_PAIR\)\);/, 'the icon alone');
   const pair = readFileSync(join(REPO, 'desktop/ui/js/pair.js'), 'utf8');
   assert.doesNotMatch(pair, /phone-text|ICON_CHEVRON_RIGHT/, 'no text and no chevron come back with the status');
   const css = readFileSync(join(REPO, 'desktop/ui/styles.css'), 'utf8');
-  assert.match(css, /\.phone-status\.connected \{ color: var\(--color-done\); background: color-mix\(in srgb, var\(--color-done\) 7%, transparent\);/);
-  assert.match(css, /\.phone-status\[data-state="failed"\] \{ box-shadow: inset 0 0 0 1px var\(--color-lost\); \}/);
+  assert.match(css, /\.phone-status\.connected::after \{[^}]*background: var\(--color-done\); \}/);
+  assert.match(css, /\.phone-status\[data-state="failed"\]::after \{[^}]*background: var\(--color-lost\); \}/);
   assert.doesNotMatch(css, /\.footer-pair|\.phone-text/, 'the big card is gone');
   assert.match(css, /\.sidebar-footer \{ display: flex; align-items: center;/, 'one row, nothing wraps');
 
@@ -2059,19 +2062,22 @@ test('board cards glide only when the columns change, and settings controls fini
 
 test('an open session in the sidebar lists every one of its agents, each followed by its running subagents', () => {
   const sidebar = readFileSync(join(REPO, 'desktop/ui/js/sidebar.js'), 'utf8');
-  assert.match(sidebar, /const lines = expanded \? agents\.flatMap\(\(agent\) => \[summaryLine\(agent, onOpen\), \.\.\.\(agent\.subagents \|\| \[\]\)\.map\(\(sub\) => subagentSummary\(sub, agent, onOpen\)\)\]\) : \[\];/, 'one line per agent, whatever its state, with no +N standing for the others');
+  assert.match(sidebar, /const lines = expanded \? agents\.flatMap\(\(agent\) => agentLines\(agent, onOpen\)\) : \[\];/, 'one line per agent, whatever its state, with no +N standing for the others');
+  assert.match(sidebar, /return \[summaryLine\(agent, onOpen\), subs\.length \? h\('div', \{ class: 'summary-subs' \}, subs\.map\(\(sub\) => subagentSummary\(sub, agent, onOpen\)\)\) : null\]\.filter\(Boolean\);/, 'the running subagents under their agent');
   assert.doesNotMatch(sidebar, /summary-rest/, 'no agent is folded into a count');
-  assert.match(sidebar, /const mark = glyph\(agent, state\.frame\);/, 'the same mark the board and the list give the agent');
-  assert.match(sidebar, /\{ class: 'summary sub', title: \[line\.role, line\.text\]\.filter\(Boolean\)\.join\('\\n'\), onclick: \(\) => onOpen\(agent\) \}/, 'a subagent opens its agent and has no data-agent, so it never drags');
+  assert.match(sidebar, /const meta = agentMeta\(agent, now\(\)\);/, 'a dot and a word for the state of the agent');
+  assert.match(sidebar, /\{ class: 'summary sub', title: \[sub\.role, sub\.description\]\.filter\(Boolean\)\.join\('\\n'\), onclick: \(\) => onOpen\(agent\) \}/, 'a subagent opens its agent and has no data-agent, so it never drags');
   const css = readFileSync(join(REPO, 'desktop/ui/styles.css'), 'utf8');
-  assert.match(css, /\.summary\.sub \{ padding-left: 48px; \}/, 'a subagent sits under the name of its agent');
+  assert.match(css, /\.summary-subs \{ display: flex; flex-direction: column; margin-left: 53px; padding-left: 14px; border-left: 1px solid var\(--color-border-strong\); \}/, 'a subagent sits under the name of its agent, on a guide line');
 });
 
 test('a right click on a session in the sidebar offers to rename or delete that session', () => {
   const sidebar = readFileSync(join(REPO, 'desktop/ui/js/sidebar.js'), 'utf8');
-  assert.match(sidebar, /oncontextmenu: \(event\) => sessionMenu\(event, session\.name\)/);
-  assert.match(sidebar, /openMenu\(event\.currentTarget, \[menuItem\(t\('Rename'\), \(\) => renameSession\(name\)\), menuItem\(t\('Delete'\), \(\) => deleteSession\(name\)\)\], false\);/);
+  assert.match(sidebar, /oncontextmenu: \(event\) => sessionMenu\(event, session\.name, onSelect, onOpen\)/);
+  assert.match(sidebar, /sideItem\(t\('Rename'\), \(\) => renameSession\(name\), \{ hint: 'F2' \}\)/);
+  assert.match(sidebar, /sideItem\(t\('Delete session'\), \(\) => deleteSession\(name\), \{ danger: true \}\)/);
   assert.match(sidebar, /closeMenu\(\);\n\s*act\(\);/, 'the menu closes before the question opens');
+  assert.match(readFileSync(join(REPO, 'desktop/ui/js/dialogs.js'), 'utf8'), /export function sideItem\(text, act, \{ hint = null, danger = false, disabled = false \} = \{\}\) \{[\s\S]*?closeMenu\(\);\n\s*act\(\);/, 'the same for every item of the sidebar menus');
   assert.match(sidebar, /oncontextmenu: \(event\) => agentMenu\(event, agent\)/, 'each agent gets the same kind of menu');
   assert.match(sidebar, /menuItem\(t\('Rename'\), \(\) => rename\(agent\)\)/);
   const commands = readFileSync(join(REPO, 'desktop/ui/js/commands.js'), 'utf8');
@@ -2146,8 +2152,9 @@ test('the release notes come newest first, in English and Portuguese, one line f
   const settings = readFileSync(join(REPO, 'desktop/ui/js/settings.js'), 'utf8');
   assert.match(settings, /h\('div', \{ class: 'notes' \}, NOTES\.map\(\(note\) => noteBlock\(note, note\.version === state\.version\)\)\),/, 'Updates lists every release, marking the one running');
   const html = readFileSync(join(REPO, 'desktop/ui/index.html'), 'utf8');
-  assert.match(html, /<span class="volume-value">100%<\/span>\s*<\/div>\s*<button id="whats-new" class="footer-icon whats-new"[^>]*data-i18n-label="What's new"[^>]*><\/button>\s*<button id="sidebar-toggle"/, 'with the other icons of the sidebar, before the toggle');
+  assert.match(html, /<span class="volume-value">100%<\/span>\s*<\/div>\s*<button id="whats-new" class="footer-icon whats-new"[^>]*data-i18n-label="What's new"[^>]*><\/button>\s*<button id="pair"/, 'with the other icons of the sidebar');
   const css = readFileSync(join(REPO, 'desktop/ui/styles.css'), 'utf8');
+  assert.match(css, /\.whats-new:not\(\.unseen\) \{ display: none; \}/, 'only while there is something new; Settings keeps every note');
   assert.match(css, /\.whats-new\.unseen::after \{[^}]*background: var\(--color-accent\);/, 'a pink dot while there are notes not read');
 });
 
@@ -2155,12 +2162,14 @@ test('every icon of the sidebar footer fits in one row at the narrowest sidebar'
   const { SIDEBAR_MIN } = await import('../js/format.js');
   const css = readFileSync(join(REPO, 'desktop/ui/styles.css'), 'utf8');
   const html = readFileSync(join(REPO, 'desktop/ui/index.html'), 'utf8');
-  const icons = html.match(/<footer class="sidebar-footer">([\s\S]*?)<\/footer>/)[1].match(/<button /g).length;
+  const footer = html.match(/<footer class="sidebar-footer">([\s\S]*?)<\/footer>/)[1];
+  const icons = [...footer.matchAll(/<button [^>]*class="footer-icon[^>]*>/g)].filter((match) => !/ hidden[ >]/.test(match[0])).length;
   const size = Number(css.match(/\.footer-icon \{[^}]*width: (\d+)px;/)[1]);
   const gap = Number(css.match(/\.sidebar-footer \{[^}]*gap: (\d+)px;/)[1]);
-  const [, , sides] = css.match(/\.sidebar \{[^}]*padding: (\d+)px (\d+)px \d+px;/).map(Number);
+  const sides = Number(css.match(/\.sidebar-footer \{[^}]*padding: \d+px (\d+)px \d+px;/)[1]);
   const border = Number(css.match(/\.sidebar \{[^}]*border-right: (\d+)px solid/)[1]);
-  assert.ok(SIDEBAR_MIN - 2 * sides - border >= icons * size + (icons - 1) * gap, `${icons} icons need ${icons * size + (icons - 1) * gap}px`);
+  const spend = 48;
+  assert.ok(SIDEBAR_MIN - 2 * sides - border >= spend + icons * (size + gap), `${icons} icons and the spend of today need ${spend + icons * (size + gap)}px`);
 });
 
 test('the sidebar is as wide as the user left it, within limits, on every screen', async () => {
@@ -2420,7 +2429,7 @@ test('both side panels collapse from a button at the bottom, and remember it', (
   const html = readFileSync(join(REPO, 'desktop/ui/index.html'), 'utf8');
   assert.match(css, /\.details-toggle \{ position: absolute; right: 12px; bottom: 12px; z-index: 2; background: var\(--color-surface-raised\); border: 1px solid var\(--color-border\); \}/, 'the button has its own surface, so it is found over the terminal and the panel');
   assert.ok(!/:root\[data-details="collapsed"\] \.term-column/.test(css), 'a collapsed agent panel leaves no empty rail: the terminal takes the whole width');
-  assert.match(css, /\.footer-icon \{[^}]*width: 32px; height: 32px;/);
+  assert.match(css, /\.footer-icon \{[^}]*width: 30px; height: 30px;/);
   assert.match(css, /\.sidebar-footer \{[^}]*position: sticky; bottom: 0;/, 'a long list of sessions never pushes the button away');
   assert.match(html, /<aside id="details" class="details"><\/aside>\s*<button id="details-toggle"/, 'docked to the panel, outside it, so it is still there to expand it');
   assert.match(css, /:root\[data-details="collapsed"\] \.details, :root\[data-details="collapsed"\] \.details-resize \{ display: none; \}/);
@@ -2439,7 +2448,7 @@ test('both side panels slide closed and open instead of jumping, and reduced mot
   const css = readFileSync(join(REPO, 'desktop/ui/styles.css'), 'utf8');
   assert.match(css, /:root\[data-sidebar="closing"\] \.sidebar, :root\[data-sidebar="opening"\] \.sidebar \{ overflow: hidden; transition: width var\(--motion-slow\) var\(--ease-out\); \}/);
   assert.match(css, /:root\[data-sidebar="closing"\] \.sidebar \{ width: 56px; \}/, 'the same width the collapsed sidebar has');
-  assert.match(css, /:root\[data-sidebar="closing"\] \.sidebar > \*, :root\[data-sidebar="opening"\] \.sidebar > \* \{ width: calc\(var\(--sidebar\) - 24px\); \}/, 'the content keeps its width and is clipped instead of wrapping while it slides');
+  assert.match(css, /:root\[data-sidebar="closing"\] \.sidebar > \*, :root\[data-sidebar="opening"\] \.sidebar > \* \{ width: calc\(var\(--sidebar\) - 1px\); \}/, 'the content keeps its width and is clipped instead of wrapping while it slides');
   assert.match(css, /:root\[data-details="closing"\] \.details \{ width: 0; padding-left: 0; padding-right: 0; border-left-width: 0; opacity: 0; transition: width var\(--motion-slow\)/, 'the padding of the panel closes with it');
   assert.match(css, /:root\[data-details="opening"\] \.details \{ animation: details-in var\(--motion-slow\) var\(--ease-out\); \}/, 'a panel that was not drawn can only grow through an animation');
   assert.match(css, /@keyframes details-in \{ from \{ width: 0; padding-left: 0; padding-right: 0; opacity: 0; \} \}/);
@@ -2615,31 +2624,33 @@ test('a collapsed sidebar keeps every session as a chip, and hovering one lists 
   assert.equal(sessionMark('🚀launch'), '🚀L', 'an emoji is one letter, never half of one');
   assert.equal(sessionMark(''), '');
   const html = readFileSync(join(REPO, 'desktop/ui/index.html'), 'utf8');
-  assert.match(html, /<\/section>\s*<nav id="session-rail" class="session-rail" aria-label="Sessions" data-i18n-label="Sessions"><\/nav>(?:\s*<section id="views-section"[^>]*>[\s\S]*?<\/section>)?\s*<section class="sessions">[\s\S]*?<\/section>\s*<nav id="device-rail"[^>]*><\/nav>(?:\s*<section id="trash-section"[^>]*>[\s\S]*?<\/section>)?\s*<\/div>\s*<button id="open-connectors"[^>]*><\/button>\s*<button id="open-spend"[^>]*><\/button>\s*<section id="usage" class="usage" hidden><\/section>/, 'the list of sessions scrolls in its own area, and the plan usage stays out of it');
-  assert.match(html, /<aside class="sidebar">\s*<div id="sidebar-scroll" class="sidebar-scroll">\s*<div class="brand">/, 'everything above the usage is the scrolling area');
+  assert.match(html, /<\/section>\s*<nav id="session-rail" class="session-rail" aria-label="Sessions" data-i18n-label="Sessions"><\/nav>\s*<section class="side-section sessions">[\s\S]*?<div id="sessions" class="session-list"><\/div>\s*<\/section>(?:\s*<section id="views-section"[^>]*>[\s\S]*?<\/section>)?(?:\s*<section id="trash-section"[^>]*>[\s\S]*?<\/section>)?\s*<\/div>\s*<section id="usage" class="usage" hidden><\/section>/, 'the list of sessions scrolls in its own area, and the plan usage stays out of it');
+  assert.match(html, /<div id="sidebar-scroll" class="sidebar-scroll">\s*<button id="open-octo"[\s\S]*?<\/div>\s*<section id="usage"/, 'everything between the search and the usage is the scrolling area');
+  assert.match(html, /<aside class="sidebar">\s*<div class="brand">[\s\S]*?<\/div>\s*<button id="device-switch"[\s\S]*?<\/button>\s*<div class="sidebar-actions">/, 'the device and the actions stay on top');
   const sidebarJs = readFileSync(join(REPO, 'desktop/ui/js/sidebar.js'), 'utf8');
   assert.match(sidebarJs, /onToggle: \(\) => \{\n\s+\$\('sidebar-scroll'\)\.scrollTop = 0;\n\s+onToggle\(\);\n\s+\},/, 'collapsing or expanding shows the top of the sidebar, where the orchestrator is');
   const css = readFileSync(join(REPO, 'desktop/ui/styles.css'), 'utf8');
   assert.match(css, /\.sidebar \{[^}]*overflow: hidden; \}/, 'the sidebar itself never scrolls');
-  assert.match(css, /\.sidebar-scroll \{ display: flex; flex: 1 1 0; flex-direction: column; gap: 24px; min-height: 0; overflow-y: auto; \}/, 'the sessions scroll with the plan usage and the footer fixed below');
+  assert.match(css, /\.sidebar-scroll \{ display: flex; flex: 1 1 0; flex-direction: column; gap: 18px; min-height: 0; padding: 0 8px 16px; overflow-y: auto; \}/, 'the sessions scroll with the plan usage and the footer fixed below');
   assert.match(css, /\.session-rail \{ display: none; \}\n:root\[data-sidebar="collapsed"\] \.session-rail \{ display: flex; flex-direction: column;/, 'only while the sidebar is collapsed');
   assert.match(css, /\.rail-chip \{[^}]*width: 32px; height: 32px;/, 'as wide as the icons of the footer');
   assert.match(css, /\.rail-chip\.selected \{ background: var\(--color-surface-raised\); color: var\(--color-text\); \}/);
   assert.match(css, /\.rail-chip\.waiting \{ color: var\(--color-waiting\); \}/, 'a session that needs you shows it without opening');
   const sidebar = readFileSync(join(REPO, 'desktop/ui/js/sidebar.js'), 'utf8');
-  assert.match(sidebar, /host\.replaceChildren\(\.\.\.items, create\);\n\s*renderRail\(overview\.sessions, onSelect, onOpen\);/, 'drawn again only when the sessions change');
+  assert.match(sidebar, /host\.replaceChildren\(\.\.\.items\);\n\s*renderRail\(overview\.sessions, onSelect, onOpen\);/, 'drawn again only when the sessions change');
   const rail = sidebar.match(/function renderRail\(sessions, onSelect, onOpen\) \{[\s\S]*?\n\}/)[0];
   assert.match(rail, /keep\(railChips, session\.name, '', \(\) => railChip\(session\.name, onSelect, onOpen\)\)/, 'a chip is never replaced under the pointer, only repainted');
   assert.match(rail, /if \(!names\.has\(name\)\) railChips\.delete\(name\);/, 'a deleted session leaves nothing behind');
   assert.match(rail, /inSession\(session\.name\)\.some\(needsYou\) \? 'waiting' : ''/);
+  assert.match(rail, /if \(state\.expanded\.has\(session\.name\) && list\.length\) return \[bar, \.\.\.list\.map\(\(agent\) => railAgent\(agent, onOpen\)\)\];/, 'an open session shows each agent, a folded one how many it has');
   const chip = sidebar.match(/function railChip\(name, onSelect, onOpen\) \{[\s\S]*?\n\}/)[0];
   assert.match(chip, /onclick: \(\) => onSelect\(name\),/, 'a click selects the session');
-  assert.match(chip, /closeFlyout\(\);\n\s*sessionMenu\(event, name\);/, 'rename and delete stay on the right click');
+  assert.match(chip, /closeFlyout\(\);\n\s*sessionMenu\(event, name, onSelect, onOpen\);/, 'the session menu stays on the right click');
   assert.match(chip, /return hoverFlyout\(chip, \(\) => sessionFlyout\(name, onOpen\)\);/);
   const flyout = sidebar.match(/function sessionFlyout\(name, onOpen\) \{[\s\S]*?\n\}/)[0];
   assert.match(flyout, /if \(!session\) return null;/);
   assert.match(flyout, /plural\(session\.agents, t\('agent'\), t\('agents'\)\)/, 'how many agents the session has');
-  assert.match(flyout, /summaryLine\(agent, open\), \.\.\.\(agent\.subagents \|\| \[\]\)\.map\(\(sub\) => subagentSummary\(sub, agent, open\)\)/, 'the same lines the open sidebar shows');
+  assert.match(flyout, /list\.flatMap\(\(agent\) => agentLines\(agent, open\)\)/, 'the same lines the open sidebar shows');
   assert.match(flyout, /const open = \(agent\) => \{\n\s*closeFlyout\(\);\n\s*onOpen\(agent\);/, 'a click opens the agent and puts the list away');
   assert.match(flyout, /t\('No agents yet'\)/);
   assert.match(flyout, /signature: JSON\.stringify\(\[name, session\.agents, list\.map\(agentSignature\)\]\)/, 'it follows the agents while it is open');
@@ -3515,7 +3526,7 @@ test('Bypass is confirmed in plain words before the default mode or a project go
 
 test('Octo is a pinned tab with its own block in the sidebar, a view of its own and no cost while it is off', async () => {
   const html = readFileSync(join(REPO, 'desktop/ui/index.html'), 'utf8');
-  assert.match(html, /<section class="orchestrator">\s*<button id="open-octo" class="orchestrator-head" type="button"[^>]*>\s*<span class="caps" data-i18n="Orchestrator">Orchestrator<\/span>\s*<span id="octo-mode" class="orchestrator-mode"><\/span>\s*<\/button>\s*<nav id="octo-nav" class="orchestrator-nav"[^>]*><\/nav>\s*<\/section>\s*(?:<section id="bots-section"[^>]*>[\s\S]*?<\/section>\s*)?<section class="sessions">/, 'above the sessions');
+  assert.match(html, /<button id="open-octo" class="orchestrator-entry" type="button"[^>]*>\s*<span class="orchestrator-tile"><span class="orchestrator-ring"><\/span><\/span>\s*<span class="orchestrator-text">\s*<span class="orchestrator-name" data-i18n="Orchestrator">Orchestrator<\/span>\s*<span id="octo-mode" class="orchestrator-mode"><\/span>\s*<\/span>\s*<span id="octo-chevron" class="orchestrator-chevron"><\/span>\s*<\/button>\s*<div id="octo-nav" class="orchestrator-nav" hidden><\/div>\s*<section id="needs-section"[\s\S]*?<section id="bots-section"[\s\S]*?<section class="side-section sessions">/, 'one row above what needs you, the bots and the sessions');
   assert.match(html, /<section id="octo-view" class="octo" hidden><\/section>/);
   const main = readFileSync(join(REPO, 'desktop/ui/js/main.js'), 'utf8');
   assert.match(main, /const VIEWS = \['overview', 'agent-view', 'help-view', 'settings-view', 'octo-view', 'spend-view', 'connectors-view', 'bots-view'\];/);
@@ -3869,12 +3880,15 @@ test('the island wears the theme, stays flat against its edge and moves like one
 
 test('the sidebar lists the devices below the sessions, with a way to add one', async () => {
   const html = readFileSync(join(REPO, 'desktop/ui/index.html'), 'utf8');
-  assert.match(html, /<nav id="session-rail"[^>]*><\/nav>(?:\s*<section id="views-section"[^>]*>[\s\S]*?<\/section>)?\s*<section class="sessions">\s*<span class="caps" data-i18n="Devices">Devices<\/span>\s*<div id="devices" class="session-list"><\/div>\s*<\/section>/, 'right below the sessions');
+  assert.match(html, /<button id="device-switch" class="device-switch" type="button" aria-haspopup="menu" aria-expanded="false">\s*<span id="device-tile" class="device-tile"><\/span>\s*<span class="device-text">\s*<span id="host" class="device-name"><\/span>\s*<span id="device-note" class="device-note"><\/span>\s*<\/span>\s*<span id="device-chevron" class="device-chevron"><\/span>\s*<\/button>/, 'the device on screen heads the sidebar and switches from there');
   const { PT } = await import('../js/i18n.js');
   assert.equal(PT.Devices, 'Dispositivos');
   assert.equal(PT['Add a device'], 'Adicionar dispositivo');
   const devices = readFileSync(join(REPO, 'desktop/ui/js/devices.js'), 'utf8');
-  assert.match(devices, /onclick: \(\) => openAddDevice\(\) \},\s*h\('span', \{ class: 'chevron' \}, svg\(ICON_PLUS\)\)/, 'a plus opens the dialog that takes the link');
+  assert.match(devices, /sideItem\(`\+ \$\{t\('Add a device'\)\}`, \(\) => openAddDevice\(\)\)/, 'the switcher opens the dialog that takes the link');
+  assert.match(devices, /sideItem\(t\('Pair phone'\), \(\) => onPair\(\), \{ hint: '⌃P' \}\)/);
+  assert.match(devices, /\.\.\.entries\(\)\.map\(deviceRow\),/, 'every device, this one first, with a check on the one on screen');
+  assert.match(devices, /oncontextmenu: entry\.device \? \(event\) => deviceMenu\(event, entry\.device\) : null/, 'rename, password, retry and forget stay on the right click');
   assert.match(devices, /invoke\('add_device', \{ pairing \}\)/);
   assert.match(devices, /const device = await adding;\n\s*closeDialog\(\);\n\s*switchDevice\(device\.id\);/, 'an added device always takes the window to it, on its new connection');
   const handlers = rust('desktop/src/link.rs').match(/generate_handler!\[([\s\S]*?)\]/)[1];
@@ -4100,11 +4114,15 @@ test('every second the core samples the computer once and every meter on the pag
   assert.match(rust('desktop/src/link.rs'), /system_usage::on_launch\(app\.handle\(\)\);/, 'sampled once for every window, not once per window');
 });
 
-test('the meters sit right of the Octo name in the sidebar and the island, only for this computer', () => {
-  const html = readFileSync(join(REPO, 'desktop/ui/index.html'), 'utf8');
-  assert.match(html, /<span class="wordmark">Octo<\/span>\s*<span id="host" class="host"><\/span>\s*<\/div>\s*<span id="system-meters" class="brand-meters"><\/span>/, 'right of the name and the computer it runs on');
+test('this computer shows its CPU and memory under its name in the sidebar, and as rings in the island', async () => {
   const main = readFileSync(join(REPO, 'desktop/ui/js/main.js'), 'utf8');
-  assert.match(main, /if \(!REMOTE\) \{\n\s*invoke\('home_dir'\)[\s\S]*?\$\('system-meters'\)\.replaceChildren\(systemMeters\(\)\);\n\s*watchSystemUsage\(\);\n\s*\}/, 'another device shows its own name, so never this computer\'s numbers');
+  assert.match(main, /if \(!REMOTE\) \{\n\s*invoke\('home_dir'\)[\s\S]*?watchSystemUsage\(renderDevices\);\n\s*\}/, 'another device shows its own name, so never this computer\'s numbers');
+  const devices = readFileSync(join(REPO, 'desktop/ui/js/devices.js'), 'utf8');
+  assert.match(devices, /const note = device \? `\$\{kindName\(device\)\} · \$\{deviceNote\(device\)\}` : \[kindName\(null\), systemLine\(\)\]\.filter\(Boolean\)\.join\(' · '\);/);
+  const { systemLine } = await import('../js/usageview.js');
+  assert.equal(systemLine({ cpu: 17.6, memory: 56.2 }), 'CPU 18% · RAM 56%');
+  assert.equal(systemLine({ cpu: 140, memory: -3 }), 'CPU 100% · RAM 0%', 'kept between 0 and 100');
+  assert.equal(systemLine(null), '', 'nothing before the first sample');
   const island = readFileSync(join(REPO, 'desktop/ui/js/island.js'), 'utf8');
   assert.match(island, /h\('span', \{ class: 'island-mark' \}, brand\(mood\)\),\n\s*systemMeters\(\),\n\s*usageRings\(entries\),/, 'the collapsed pill too');
   assert.match(island, /watchSystemUsage\(fit\);/);
@@ -4112,11 +4130,11 @@ test('the meters sit right of the Octo name in the sidebar and the island, only 
   assert.match(css, /\.system-meters:not\(\[hidden\]\) \{ display: flex;/, 'hidden until the first sample');
   assert.match(css, /\.system-pct \{ min-width: 4ch;[^}]*font-variant-numeric: tabular-nums;/, 'the pill keeps its width from 0% to 100%');
   assert.match(css, /\.system-ring \.ring \{ position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate\(-90deg\); \}/, 'a ring that fills clockwise from the top');
-  assert.match(css, /:root\[data-kai\] \.brand, :root\[data-theme="old"\] \.brand \{ flex-wrap: wrap; \}/, 'a large Kai pushes the meters under the name instead of cutting them');
-  assert.match(css, /\.brand-meters \.system-ring \{ width: 26px; height: 26px; \}/, 'large enough to read in the sidebar');
+  assert.doesNotMatch(css, /\.brand-meters/, 'the sidebar says it in words now');
   assert.match(css, /\.island-leading \.system-ring \{ width: 24px; height: 24px; \}/, 'the same size as the plan usage rings of the pill');
   assert.match(css, /\.island-head \.system-ring \{ width: 28px; height: 28px; \}/, 'and of the open island');
 });
+
 
 test('a message to an agent that is busy is queued and one to a free agent is typed now', async () => {
   const { holdsMessages, queueFull, queueMessage, queueable, queued } = await import('../js/queue.js');
@@ -5330,7 +5348,9 @@ test('the sidebar search matches titles at once and conversations of every sessi
   const sidebar = readFileSync(join(REPO, 'desktop/ui/js/sidebar.js'), 'utf8');
   assert.match(sidebar, /paintFlyout\(\);\n\s*renderFind\(\);\n\}/, 'a renamed or new agent shows up in an open search');
   const html = readFileSync(join(REPO, 'desktop/ui/index.html'), 'utf8');
-  assert.match(html, /<div class="sessions-head">\s*<span class="caps" data-i18n="Sessions">Sessions<\/span>\s*<button id="sessions-search" class="icon-button"[^>]*aria-expanded="false"/);
+  assert.match(html, /<div class="sidebar-actions">\s*<button id="sessions-search" class="sidebar-search" type="button" aria-expanded="false"/);
+  assert.match(readFileSync(join(REPO, 'desktop/ui/js/searchview.js'), 'utf8'), /\$\('sessions-search'\)\.replaceChildren\(svg\(ICON_SEARCH\), h\('span', \{ class: 'sidebar-search-text' \}, t\('Find'\)\), h\('span', \{ class: 'kbd' \}, '⌃K'\)\);/, 'a field with its shortcut');
+  assert.match(readFileSync(join(REPO, 'desktop/ui/js/main.js'), 'utf8'), /if \(state\.active !== null\) \{\n\s*if \(event\.ctrlKey && !event\.altKey && !event\.shiftKey && event\.key\.toLowerCase\(\) === 'k'\) \{\n\s*openFind\(\);/, 'ctrl K opens it on every page but the overview, where it filters the cards');
   assert.match(html, /<div id="sessions-find" class="sessions-find" hidden>/);
   const { PT } = await import('../js/i18n.js');
   for (const key of ['Search agents', 'Search agents and what they said', 'Search results', 'Searching…', 'No agents or conversations match']) assert.ok(Object.hasOwn(PT, key), key);
@@ -5864,10 +5884,11 @@ test('the Spend screen draws the empty state with a way to start a session, and 
 });
 
 test('the Spend screen asks for its period on opening, shows a notice when no answer comes, and keeps the sidebar line apart', async (context) => {
-  const { spend, view, line, asked, byClass } = await paintSpend(context, spendReport({ from: '2026-11-09', to: '2026-12-08' }));
+  const { spend, view, line, asked, byClass } = await paintSpend(context, spendReport({ from: '2026-12-08', to: '2026-12-08' }));
   spend.renderSpendLine();
-  assert.equal(line.children[2].text, '$11 · 30d');
-  assert.equal(line.attributes.get('aria-label'), 'Spend · $11.20 at API prices');
+  assert.equal(line.children[1].text, 'Today');
+  assert.equal(line.children[2].text, '$11');
+  assert.equal(line.attributes.get('aria-label'), 'Spend today · $11.20 at API prices');
   spend.forgetSpend();
   spend.renderSpendLine();
   assert.equal(line.children[2].text, '–', 'no figure yet');
@@ -5883,7 +5904,7 @@ test('the Spend screen asks for its period on opening, shows a notice when no an
   assert.equal(byClass('spend-notice')[0].className, 'spend-notice error');
   assert.equal(byClass('spend-retry').length, 1);
   spend.refreshSpendLine();
-  assert.deepEqual(asked.at(-1), { type: 'spend', days: 30 });
+  assert.deepEqual(asked.at(-1), { type: 'spend', days: 1 }, 'the sidebar asks for today');
   assert.ok(view.children.length > 0);
 });
 
@@ -5896,11 +5917,11 @@ test('the Spend screen is a page of the app: a tab, a sidebar line above the pla
   assert.match(main, /send\(viewRequest\(\)\);\n\s*refreshSpendLine\(\);/, 'the sidebar figure is asked for as soon as the core says hello');
   assert.match(main, /setInterval\(\(\) => state\.overview && refreshSpendLine\(\), SPEND_REFRESH_MS\)/);
   const html = readFileSync(join(REPO, 'desktop/ui/index.html'), 'utf8');
-  assert.match(html, /<\/div>\s*<button id="open-connectors"[^>]*><\/button>\s*<button id="open-spend" class="session-row spend-line"[^>]*><\/button>\s*<section id="usage"/, 'the line sits right above the plan usage');
+  assert.match(html, /<footer class="sidebar-footer">\s*<button id="open-spend" class="spend-line" type="button" aria-current="false"><\/button>/, 'the spend of today leads the footer');
   assert.match(html, /<section id="spend-view" class="spend" hidden><\/section>/);
   const { SPEND_REFRESH_MS, SIDEBAR_DAYS, SPEND_PERIODS } = await import('../js/spendview.js');
   assert.ok(SPEND_REFRESH_MS >= 60_000, 'no polling faster than a minute');
-  assert.equal(SIDEBAR_DAYS, 30);
+  assert.equal(SIDEBAR_DAYS, SPEND_PERIODS.today, 'the sidebar shows today');
   assert.deepEqual(SPEND_PERIODS, { today: 1, week: 7, month: 30, all: 400 });
   assert.match(rust('src/spend.rs'), /MAX_PERIOD_DAYS: i64 = 400/, 'the longest period is the one of the core');
   assert.match(rust('src/pwa/protocol.rs'), /Spend \{\n\s*#\[serde\(default\)\]\n\s*from: Option<String>/);
@@ -6310,7 +6331,7 @@ test('the Bots page is wired as a tab, a sidebar section and a view, and Setting
   assert.match(main, /case 'botChat':\n\s*onBotChat\(message\);/);
   assert.match(main, /watchBotAgents\(message\.agents\);/, 'the list is fetched again when the agents change');
   assert.match(html, /<section id="bots-view" class="bots" hidden><\/section>/);
-  assert.match(html, /<section id="bots-section"[^>]*>\s*<button id="open-bots"[^>]*><\/button>\s*<div id="bots-nav"[^>]*><\/div>\s*<\/section>/);
+  assert.match(html, /<section id="bots-section"[^>]*>\s*<div class="side-head">\s*<button id="open-bots" class="side-title"[^>]*>Bots<\/button>\s*<button id="new-bot" class="side-add"[^>]*>[\s\S]*?<\/button>\s*<\/div>\s*<div id="bots-nav"[^>]*><\/div>\s*<\/section>/);
   assert.match(view, /export const BOTS_REFRESH_MS|BOTS_REFRESH_MS/);
   assert.match(view, /Date\.now\(\) - lastAsk > BOTS_REFRESH_MS/, 'the list is polled while the page is open');
   assert.match(view, /destroy\(\)/, 'every mounted mascot is destroyed before a repaint');
@@ -6452,7 +6473,7 @@ test('the Groups sub-list, editor and chat are wired into the Bots page and spea
   assert.match(main, /case 'groups':\n\s*onGroups\(message\);/);
   assert.match(main, /case 'group':\n\s*onGroup\(message\);/);
   assert.match(main, /case 'groupChat':\n\s*if \(onGroupChat\(message\)\) renderBots\(\);/);
-  assert.match(view, /nav\.replaceChildren\(\.\.\.rows, \.\.\.create, \.\.\.groupsNav\(\)\);/);
+  assert.match(view, /nav\.replaceChildren\(\.\.\.rows, \.\.\.groupsNav\(\)\);/);
   assert.match(view, /askGroups\(\);/, 'the groups are fetched with the bots');
   assert.match(groupsView, /chat\.input\.disabled = blocked;/, 'the composer is disabled while sending');
   assert.match(groupsView, /role: 'combobox'/);
@@ -6776,17 +6797,16 @@ test('the Connectors page draws a card per app with the real icon, the auth badg
 test('the sidebar line counts the connectors that work, and leaves out the ones that need login or are off', async (context) => {
   const { connectors, line, state } = await paintConnectors(context);
   connectors.renderConnectorsLine();
-  assert.equal(line.children[2].text, '–', 'nothing is known yet');
+  assert.equal(line.attributes.get('aria-label'), 'Connectors', 'nothing is known yet');
+  assert.equal(line.children.length, 1, 'an icon of the footer');
   connectors.onConnectors(listing([connectionOf('github', 'connected'), connectionOf('linear', 'connected'), connectionOf('sentry', 'needs_login'), connectionOf('notion', 'disabled')]));
   connectors.renderConnectorsLine();
-  assert.equal(line.children[1].text, 'Connectors');
-  assert.equal(line.children[2].text, '2 on');
   assert.equal(line.attributes.get('aria-label'), 'Connectors · 2 connected');
   assert.equal(line.attributes.get('aria-current'), 'true');
   state.active = null;
   connectors.onConnectors(listing([connectionOf('sentry', 'needs_login')]));
   connectors.renderConnectorsLine();
-  assert.equal(line.children[2].text, '–', 'no connector works');
+  assert.equal(line.attributes.get('aria-label'), 'Connectors · 0 connected', 'no connector works');
   connectors.initConnectors({ capable: () => false });
   connectors.renderConnectorsLine();
   assert.equal(line.hidden, true, 'hidden for a computer that is too old');
@@ -7012,7 +7032,7 @@ test('the Connectors page is wired as a tab, a sidebar line above Spend, and the
   assert.match(main, /setInterval\(\(\) => state\.overview && askConnectors\(\), CONNECTORS_REFRESH_MS\)/);
   assert.match(main, /initConnectors\(\{ bots: botsList, openPage, capable: \(\) => connectorsCapable\(state\.version, REMOTE\) \}\)/);
   assert.match(main, /onBotsConnectors\(\);/);
-  assert.match(html, /<button id="open-connectors" class="session-row spend-line connectors-line"[^>]*><\/button>\s*<button id="open-spend"/, 'the line sits right above Spend');
+  assert.match(html, /<button id="pair"[^>]*><\/button>\s*<button id="open-connectors" class="footer-icon" type="button" aria-current="false"><\/button>\s*<button id="open-settings"/, 'an icon of the footer, beside Settings');
   assert.match(html, /<section id="connectors-view" class="spend connectors" hidden><\/section>/);
   const protocol = rust('src/pwa/protocol.rs');
   for (const type of ['connectors', 'connectorLogin', 'connectorTest']) assert.ok(protocol.includes(`"type":"${type}"`) || protocol.includes(`"${type}"`), type);
@@ -7628,4 +7648,102 @@ test('the demo review warning is translated into Portuguese', async () => {
   const text = 'This demo does not send review notes. Use the desktop app to send them to an agent.';
   assert.equal(translateHub('pt-BR', text), 'Esta demonstração não envia notas de revisão. Use o app desktop para enviá-las a um agente.');
   assert.equal(translateHub('en', text), text);
+});
+
+test('an agent line of the sidebar shows its state as a dot and a word, and a session counts the busy ones', async () => {
+  const { agentMeta, sessionTally, shortAge } = await import('../js/format.js');
+  assert.deepEqual([shortAge(48_000), shortAge(252_000), shortAge(7_500_000), shortAge(-5)], ['48s', '4m', '2h', '0s']);
+  assert.deepEqual(agentMeta(agent({ state: 'paused' }), NOW), { dot: 'waiting', text: 'asks', tone: 'waiting', quiet: false, since: 0 });
+  assert.deepEqual(agentMeta(agent({ state: 'done' }), NOW), { dot: 'done', text: 'ready', tone: 'done', quiet: false, since: 0 });
+  assert.deepEqual(agentMeta(agent({ state: 'working', stateSince: NOW - 240_000 }), NOW), { dot: 'working', text: '4m', tone: 'faint', quiet: false, since: NOW - 240_000 });
+  assert.equal(agentMeta(agent({ state: 'idle' }), NOW).dot, 'idle', 'a hollow dot');
+  assert.equal(agentMeta(agent({ state: 'idle' }), NOW).quiet, true, 'an idle name is dimmed');
+  assert.equal(agentMeta(agent({ kind: 'terminal', state: 'idle' }), NOW).dot, 'working', 'a live terminal is running');
+  assert.equal(agentMeta(agent({ state: 'exited' }), NOW).quiet, true);
+  assert.equal(agentMeta(agent({ state: 'idle', starting: true }), NOW).dot, 'working');
+  const list = [agent({ state: 'working' }), agent({ state: 'paused' }), agent({ state: 'idle', starting: true }), agent({ state: 'done' }), agent({ state: 'exited' })];
+  assert.deepEqual(sessionTally(list), { busy: 3, total: 5 });
+  assert.deepEqual(sessionTally([]), { busy: 0, total: 0 });
+  const { PT } = await import('../js/i18n.js');
+  for (const text of ['asks', 'ready']) assert.ok(Object.hasOwn(PT, text), text);
+});
+
+test('what needs you lists each waiting agent once, with the decision of the orchestrator when there is one', async () => {
+  const { needsQueue, wantVerb } = await import('../js/orchestrator.js');
+  assert.equal(wantVerb({ name: 'Edit' }), 'wants to edit');
+  assert.equal(wantVerb({ name: 'Bash' }), 'wants to run');
+  assert.equal(wantVerb({ name: 'Read' }), 'wants to read');
+  assert.equal(wantVerb({ name: 'WebFetch' }), 'wants to open');
+  assert.equal(wantVerb(null), 'is waiting');
+  const paused = agent({ id: 1, name: 'one', state: 'paused', stateSince: NOW - 120_000, activity: 'Allow edit?' });
+  const botRun = agent({ id: 2, name: 'bot run', state: 'paused' });
+  const working = agent({ id: 3, state: 'working' });
+  const decision = { id: 9, agent: 1, status: 'needsYou', question: 'Edit sidebar.js?', tool: { name: 'Edit', detail: 'src/sidebar.js' } };
+  const view = { enabled: true, decisions: [decision] };
+  const bots = [botView({ id: 5, waiting: 2 }), botView({ id: 6, waiting: null })];
+  const queue = needsQueue(view, [paused, botRun, working], bots);
+  assert.deepEqual(queue.map((entry) => entry.key), ['agent:1', 'bot:5'], 'the run of a bot is listed as the bot, never twice');
+  assert.equal(queue[0].decision, decision);
+  assert.equal(queue[0].verb, 'wants to edit');
+  assert.equal(queue[0].detail, 'src/sidebar.js', 'what the tool touches');
+  assert.equal(queue[0].since, NOW - 120_000);
+  assert.equal(queue[1].agent, botRun);
+  assert.equal(queue[1].verb, 'wants your approval');
+  const off = needsQueue({ enabled: false, decisions: [decision] }, [paused], []);
+  assert.equal(off[0].decision, null, 'with the orchestrator off there is nothing to allow from the sidebar');
+  assert.equal(off[0].detail, 'Allow edit?', 'what the agent says instead');
+  assert.deepEqual(needsQueue(null, [working], []), []);
+  const sidebar = readFileSync(join(REPO, 'desktop/ui/js/sidebar.js'), 'utf8');
+  assert.match(sidebar, /entry\.decision \? \(\) => answerAgent\(entry\.decision, 'allow'\) : null/, 'Allow answers the decision');
+  assert.match(sidebar, /entry\.decision \? \(\) => answerAgent\(entry\.decision, 'keys', \{ keys: \['Escape'\] \}\) : null/, 'Deny presses Escape, as octo orchestrator answer does');
+  assert.match(sidebar, /entry\.bot \? \(\) => answerBot\(entry\.bot, approveBotMessage\)/);
+  assert.match(sidebar, /needsItem\(entry, at === 0, onOpen\)/, 'only the first one opens with its buttons');
+  assert.match(sidebar, /section\.hidden = queue\.length === 0;/, 'no section when nothing waits');
+});
+
+test('a bot in the sidebar says what it is doing, and its right click has the actions of the bot', async () => {
+  const { botStatus, copyForm, MAX_BOT_NAME } = await import('../js/bots.js');
+  assert.deepEqual(botStatus(botView({ waiting: 3, running: true }), NOW), { text: 'Waiting for you', tone: 'waiting' });
+  assert.deepEqual(botStatus(botView({ running: true, last: { at: NOW - 180_000, result: 'running', trigger: 'manual' } }), NOW), { text: 'Running · 3m', tone: 'working' });
+  assert.equal(botStatus(botView({ enabled: false }), NOW).text, 'Paused');
+  const evening = new Date(NOW);
+  evening.setHours(23, 59, 0, 0);
+  if (evening.getTime() > NOW) assert.equal(botStatus(botView({ nextDue: evening.getTime() }), NOW).text, 'Next at 23:59');
+  assert.equal(botStatus(botView({ nextDue: null, last: null }), NOW).text, 'Never ran');
+  const copy = copyForm(botView({ name: 'Triage' }));
+  assert.equal(copy.name, 'Triage copy', 'a duplicate starts from every field of the bot');
+  assert.ok(copyForm(botView({ name: 'x'.repeat(MAX_BOT_NAME) })).name.length <= MAX_BOT_NAME);
+  const view = readFileSync(join(REPO, 'desktop/ui/js/botsview.js'), 'utf8');
+  assert.match(view, /oncontextmenu: \(event\) => botMenu\(event, bot\)/);
+  for (const item of ["sideItem\\(t\\('Run now'\\), \\(\\) => runNow\\(bot\\), \\{ disabled: bot\\.running \\}\\)", "sideItem\\(t\\('Run history'\\), \\(\\) => openBot\\(bot\\.id, 'history'\\)\\)", "sideItem\\(t\\('Duplicate'\\), \\(\\) => duplicateBot\\(bot\\)\\)", "\\{ danger: true \\}"]) assert.match(view, new RegExp(item));
+  assert.match(view, /if \(source && source\.kind === 'copy'\) return \{ form: copyForm\(source\.bot\)/, 'the copy opens in the editor and is saved as a new bot');
+  assert.match(view, /source: source && source\.kind === 'copy' \? null : source,/, 'a copy is a plain new bot, not a template or a draft');
+  const { PT } = await import('../js/i18n.js');
+  for (const text of ['Running · {time}', 'Next at {time}', 'Next: {when}', '{name} copy', 'Run history', 'Duplicate', 'Delete bot', 'Resume', 'Pause']) assert.ok(Object.hasOwn(PT, text), text);
+});
+
+test('the sidebar follows the design: device on top, search and new agent, the orchestrator, then what needs you, bots and sessions', async () => {
+  const html = readFileSync(join(REPO, 'desktop/ui/index.html'), 'utf8');
+  const order = ['device-switch', 'sessions-search', 'new-agent', 'sessions-find', 'sidebar-scroll', 'open-octo', 'needs-section', 'bots-section', 'session-rail', 'sessions', 'usage', 'usage-rings', 'open-spend', 'pair', 'open-connectors', 'open-settings', 'sidebar-toggle'];
+  const at = order.map((id) => html.indexOf(`id="${id}"`));
+  assert.ok(at.every((place) => place > 0), 'every part is there');
+  assert.deepEqual([...at].sort((a, b) => a - b), at, 'in the order of the design');
+  const main = readFileSync(join(REPO, 'desktop/ui/js/main.js'), 'utf8');
+  assert.match(main, /\$\('new-agent'\)\.addEventListener\('click', \(\) => \{\n\s*showOverview\(\);\n\s*\$\('task'\)\.focus\(\);/, 'a new agent starts from the task box');
+  assert.match(main, /watchDevices\(onDevices, openPairing\);/);
+  const dialogs = readFileSync(join(REPO, 'desktop/ui/js/dialogs.js'), 'utf8');
+  assert.match(dialogs, /const resized = new ResizeObserver\(settle\);/, 'a menu that grows after opening still fits in the window');
+  assert.match(dialogs, /resized\.disconnect\(\);/);
+  const css = readFileSync(join(REPO, 'desktop/ui/styles.css'), 'utf8');
+  const sidebarCss = css.split('\n').filter((line) => /^(\.device-|\.sidebar-search|\.new-agent|\.orchestrator-entry|\.orchestrator-tile|\.needs-|\.side-|\.bot-row|\.summary|\.agent-dot|\.rail-|\.spend-line)/.test(line)).join('\n');
+  assert.doesNotMatch(sidebarCss, /#[0-9a-f]{3,8}\b/i, 'the colors come from the theme, so every theme works');
+  assert.match(css, /\.needs-item\.open, \.needs-item\.open:hover \{ background: var\(--color-titlebar\); \}/);
+  assert.match(css, /\.orchestrator-tile \{[^}]*background: var\(--color-navy\);/);
+  assert.match(css, /:root:not\(\[data-theme="old"\]\):not\(\[data-kai\]\) \.brand \{ display: none; \}/, 'Kai keeps his place when he is on');
+  const { PT } = await import('../js/i18n.js');
+  for (const file of ['sidebar.js', 'devices.js', 'botsview.js', 'octo.js', 'searchview.js', 'orchestrator.js', 'format.js']) {
+    const source = readFileSync(join(REPO, `desktop/ui/js/${file}`), 'utf8');
+    for (const [, key] of source.matchAll(/\bt\('((?:[^'\\]|\\.)*)'/g)) assert.ok(Object.hasOwn(PT, key), `${file}: no Portuguese for ${key}`);
+  }
+  for (const [, key] of html.matchAll(/data-i18n="([^"]+)"/g)) assert.ok(Object.hasOwn(PT, key.replaceAll('&amp;', '&')), `index.html: no Portuguese for ${key}`);
 });

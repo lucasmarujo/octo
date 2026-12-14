@@ -228,8 +228,14 @@ export function renderOctoNav() {
   if (host.dataset.signature === signature) return;
   host.dataset.signature = signature;
   const mode = $('octo-mode');
-  mode.textContent = counts.mode ? MODE_WORDS[counts.mode] : t('off');
+  mode.replaceChildren(
+    h('span', { class: counts.mode ? 'orchestrator-mode-name' : null }, counts.mode ? MODE_NAMES[counts.mode] : t('Off')),
+    counts.mode ? ` · ${t('{count} decisions today', { count: counts.handled })}` : null,
+  );
   mode.classList.toggle('off', !counts.mode);
+  $('open-octo').setAttribute('aria-current', String(active));
+  $('open-octo').setAttribute('aria-expanded', String(active));
+  host.hidden = !active;
   host.replaceChildren(...NAV.map((entry) => navRow(entry, active, counts)));
 }
 
@@ -1189,5 +1195,6 @@ export function tickOcto() {
 
 export function initOcto(handlers) {
   actions = handlers;
-  $('open-octo').addEventListener('click', () => openOcto('settings'));
+  $('octo-chevron').replaceChildren(svg(ICON_CHEVRON_RIGHT));
+  $('open-octo').addEventListener('click', () => openOcto(state.active === OCTO_TAB ? 'settings' : shownView));
 }

@@ -13,7 +13,7 @@ import { askPrPreview, askToFix } from './prmenu.js';
 import { initComposer, renderComposer, renderPalette, setCommandRunner, toggleWorktree } from './composer.js';
 import { renameSession, runCommand } from './commands.js';
 import { activeDevice, agentToReopen, scopedKey, switchDevice } from './device.js';
-import { currentDevice, linkStopped, renderLinkProblem, watchDevices } from './devices.js';
+import { currentDevice, linkStopped, renderDevices, renderLinkProblem, watchDevices } from './devices.js';
 import { confirm, showCompare, showDiff, showTests } from './dialogs.js';
 import { focusFilterBar, initFilterBar, renderFilterBar } from './filterbar.js';
 import { showFolderMade, showFolderSearch, showFolders } from './folders.js';
@@ -23,7 +23,7 @@ import { OCTO_TAB, OVERVIEW_TAB, SPINNER, alive, keptTabs, tabAfterClosing } fro
 import { deactivateGrid, gridAgents, peekRequest, renderGrid, rowsOnScreen, tickGrid } from './grid.js';
 import { renderHelp } from './help.js';
 import { applyStatic, hubText, language, pageToReopen, t } from './i18n.js';
-import { ICON_BOT, ICON_HELP, ICON_OCTO, ICON_PAIR, ICON_PLUG, ICON_SETTINGS, ICON_SPEND } from './icons.js';
+import { ICON_BOT, ICON_HELP, ICON_OCTO, ICON_PAIR, ICON_PLUG, ICON_PLUS, ICON_SETTINGS, ICON_SPEND } from './icons.js';
 import { glyph as kai, moodOf } from './kai.js';
 import { initTooltips } from './motion.js';
 import { renderList, tickList } from './list.js';
@@ -35,7 +35,7 @@ import { applyTheme, initSound, pickSection, renderSettings, setAgentOpener, set
 import { CONNECTORS_REFRESH_MS, CONNECTORS_TAB, connectorsCapable } from './connectors.js';
 import { askConnectors, connectorNotice, initConnectors, onConnectorLogin, onConnectorTest, onConnectors, renderConnectors, renderConnectorsLine, showConnectors } from './connectorsview.js';
 import { SPEND_REFRESH_MS, SPEND_TAB, initSpend, onSpend, refreshSpendLine, renderSpend, renderSpendLine, showSpend, spendCapable } from './spendview.js';
-import { initSearchView, onSearchResults } from './searchview.js';
+import { initSearchView, onSearchResults, openFind } from './searchview.js';
 import { onModelsHeard, onProfile } from './profilesview.js';
 import { BOTS_TAB } from './bots.js';
 import { onGroup, onGroupChat, onGroups } from './groupsview.js';
@@ -44,7 +44,7 @@ import { onBotWebhook } from './webhookview.js';
 import { botsBadge, botsList, botsTab, initBots, onBot, onBotChat, onBotDraft, onBots, onBotsConnectors, onBotsModels, onBotTemplates, onDraftNotice, openBot, refreshBots, renderBots, renderBotsNav, showBots, watchBotAgents } from './botsview.js';
 import { onTrash, trashShown } from './trashview.js';
 import { trashMessage, trashedNotice } from './trash.js';
-import { initDetailsWidth, initFlyout, initPanelToggles, initSidebarWidth, promptNewSession, renderSidebar, spinSidebar } from './sidebar.js';
+import { initDetailsWidth, initFlyout, initPanelToggles, initSidebarActions, initSidebarWidth, promptNewSession, renderSidebar, spinSidebar } from './sidebar.js';
 import { findAgent, inSession, now, saveTabs, selectSession, setGridSize, setView, state, visible } from './state.js';
 import { initStatusBar, renderStatusBar } from './statusbar.js';
 import { RemoteView } from './remoteterm.js';
@@ -53,7 +53,7 @@ import { Terminal } from './terminal.js';
 import { toast } from './toast.js';
 import { channel, connect, currentWindow, invoke, onFileDrop, receiveCall, send } from './transport.js';
 import { applyUiZoom, initUiZoom, uiZoomRoute } from './uizoom.js';
-import { systemMeters, watchSystemUsage } from './usageview.js';
+import { watchSystemUsage } from './usageview.js';
 
 const SPIN_MS = 100;
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
@@ -193,6 +193,7 @@ function render() {
   delete document.documentElement.dataset.away;
   renderTabs();
   renderMascot();
+  renderDevices();
   renderSidebar(onSelect, openAgent);
   renderOctoNav();
   renderBotsNav();
@@ -694,7 +695,13 @@ function onShortcut(event) {
     event.preventDefault();
     return;
   }
-  if (state.active !== null) return;
+  if (state.active !== null) {
+    if (event.ctrlKey && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k') {
+      openFind();
+      event.preventDefault();
+    }
+    return;
+  }
   if (overviewShortcut(event)) event.preventDefault();
 }
 
@@ -767,6 +774,11 @@ function initWindow() {
   $('open-settings').replaceChildren(svg(ICON_SETTINGS));
   $('pair').replaceChildren(svg(ICON_PAIR));
   $('pair').addEventListener('click', openPairing);
+  $('new-agent').prepend(svg(ICON_PLUS));
+  $('new-agent').addEventListener('click', () => {
+    showOverview();
+    $('task').focus();
+  });
   watchPhone();
   initSound();
   $('open-help').addEventListener('click', () => openPage('help'));
@@ -787,6 +799,7 @@ function spin() {
 
 function tick() {
   if (!state.overview) return;
+  renderDevices();
   renderSidebar(onSelect, openAgent);
   renderStatusBar();
   if (state.active === null) {
@@ -839,6 +852,7 @@ function start() {
   initOcto({ openAgent, openPage });
   initConnectors({ bots: botsList, openPage, capable: () => connectorsCapable(state.version, REMOTE) });
   initSpend({ newSession: () => promptNewSession(onSelect), capable: () => spendCapable(state.version, REMOTE) });
+  initSidebarActions(onSelect);
   $('recover').addEventListener('click', () => send({ type: 'recover', session: state.session }));
   $('session-title').addEventListener('dblclick', () => state.session && renameSession(state.session));
   $('agent-title').addEventListener('dblclick', () => watching() && findAgent(state.active) && rename(findAgent(state.active)));
@@ -869,11 +883,10 @@ function start() {
     invoke('home_dir').then((home) => {
       state.home = home;
     }).catch(() => {});
-    $('system-meters').replaceChildren(systemMeters());
-    watchSystemUsage();
+    watchSystemUsage(renderDevices);
   }
   agentAfterReload = agentToReopen();
-  watchDevices(onDevices);
+  watchDevices(onDevices, openPairing);
   invoke('update_ready').then((version) => version && announceUpdate(version)).catch(() => {});
   if (!REMOTE) invoke('defender_status').then((status) => status.available && !status.offered && offerDefender()).catch(() => {});
   window.__TAURI__.event.listen('update-ready', (event) => announceUpdate(event.payload));

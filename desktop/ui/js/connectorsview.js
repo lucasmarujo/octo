@@ -614,13 +614,12 @@ export function renderConnectorsLine() {
   host.hidden = !actions.capable();
   if (host.hidden) return;
   const working = workingCount(store.connections);
-  const amount = store.loaded && working ? t('{count} on', { count: working }) : '–';
   const title = store.loaded ? `${t('Connectors')} · ${t('{count} connected', { count: working })}` : t('Connectors');
-  const signature = JSON.stringify([amount, title, language(), state.active === CONNECTORS_TAB]);
+  const signature = JSON.stringify([title, language(), state.active === CONNECTORS_TAB]);
   if (host.dataset.signature === signature) return;
   host.dataset.signature = signature;
   host.title = title;
   host.setAttribute('aria-label', title);
   host.setAttribute('aria-current', String(state.active === CONNECTORS_TAB));
-  host.replaceChildren(svg(ICON_PLUG), h('span', { class: 'session-name' }, t('Connectors')), h('span', { class: 'spend-line-amount' }, amount));
+  host.replaceChildren(svg(ICON_PLUG));
 }

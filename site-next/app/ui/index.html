@@ -34,68 +34,83 @@
       </header>
       <div class="body">
         <aside class="sidebar">
+          <div class="brand">
+            <span id="brand-mascot" class="brand-mascot"></span>
+            <span class="wordmark">Octo</span>
+          </div>
+          <button id="device-switch" class="device-switch" type="button" aria-haspopup="menu" aria-expanded="false">
+            <span id="device-tile" class="device-tile"></span>
+            <span class="device-text">
+              <span id="host" class="device-name"></span>
+              <span id="device-note" class="device-note"></span>
+            </span>
+            <span id="device-chevron" class="device-chevron"></span>
+          </button>
+          <div class="sidebar-actions">
+            <button id="sessions-search" class="sidebar-search" type="button" aria-expanded="false" aria-controls="sessions-find" title="Search agents" aria-label="Search agents" data-i18n-title="Search agents" data-i18n-label="Search agents"></button>
+            <button id="new-agent" class="new-agent" type="button"><span data-i18n="New agent">New agent</span></button>
+          </div>
+          <div id="sessions-find" class="sessions-find" hidden>
+            <label class="octo-search">
+              <span id="sessions-find-icon" class="filter-icon"></span>
+              <input id="sessions-find-input" class="octo-search-input" type="text" spellcheck="false" autocomplete="off" placeholder="Search agents and what they said" aria-label="Search agents and what they said" data-i18n-placeholder="Search agents and what they said" data-i18n-label="Search agents and what they said" />
+            </label>
+            <div id="sessions-find-hits" class="find-hits" role="listbox" aria-label="Search results" data-i18n-label="Search results"></div>
+          </div>
           <div id="sidebar-scroll" class="sidebar-scroll">
-            <div class="brand">
-              <span id="brand-mascot" class="brand-mascot"></span>
-              <div class="brand-text">
-                <span class="wordmark">Octo</span>
-                <span id="host" class="host"></span>
-              </div>
-              <span id="system-meters" class="brand-meters"></span>
-            </div>
-            <section class="orchestrator">
-              <button id="open-octo" class="orchestrator-head" type="button" title="Orchestrator settings" data-i18n-title="Orchestrator settings">
-                <span class="caps" data-i18n="Orchestrator">Orchestrator</span>
+            <button id="open-octo" class="orchestrator-entry" type="button" aria-current="false">
+              <span class="orchestrator-tile"><span class="orchestrator-ring"></span></span>
+              <span class="orchestrator-text">
+                <span class="orchestrator-name" data-i18n="Orchestrator">Orchestrator</span>
                 <span id="octo-mode" class="orchestrator-mode"></span>
-              </button>
-              <nav id="octo-nav" class="orchestrator-nav" aria-label="Orchestrator" data-i18n-label="Orchestrator"></nav>
+              </span>
+              <span id="octo-chevron" class="orchestrator-chevron"></span>
+            </button>
+            <div id="octo-nav" class="orchestrator-nav" hidden></div>
+            <section id="needs-section" class="side-section needs-section" hidden>
+              <div class="side-head">
+                <span class="side-title" data-i18n="Needs you">Needs you</span>
+                <span id="needs-count" class="needs-count"></span>
+              </div>
+              <div id="needs-list" class="needs-list"></div>
             </section>
-            <section id="bots-section" class="sessions bots-section" hidden>
-              <button id="open-bots" class="bots-nav-head" type="button" title="Bots" data-i18n-title="Bots"></button>
+            <section id="bots-section" class="side-section bots-section" hidden>
+              <div class="side-head">
+                <button id="open-bots" class="side-title" type="button" data-i18n="Bots">Bots</button>
+                <button id="new-bot" class="side-add" type="button">+ <span data-i18n="New bot">New bot</span></button>
+              </div>
               <div id="bots-nav" class="session-list"></div>
             </section>
-            <section class="sessions">
-              <div class="sessions-head">
-                <span class="caps" data-i18n="Sessions">Sessions</span>
-                <button id="sessions-search" class="icon-button" type="button" aria-expanded="false" aria-controls="sessions-find" title="Search agents" aria-label="Search agents" data-i18n-title="Search agents" data-i18n-label="Search agents"></button>
-              </div>
-              <div id="sessions-find" class="sessions-find" hidden>
-                <label class="octo-search">
-                  <span id="sessions-find-icon" class="filter-icon"></span>
-                  <input id="sessions-find-input" class="octo-search-input" type="text" spellcheck="false" autocomplete="off" placeholder="Search agents and what they said" aria-label="Search agents and what they said" data-i18n-placeholder="Search agents and what they said" data-i18n-label="Search agents and what they said" />
-                </label>
-                <div id="sessions-find-hits" class="find-hits" role="listbox" aria-label="Search results" data-i18n-label="Search results"></div>
+            <nav id="session-rail" class="session-rail" aria-label="Sessions" data-i18n-label="Sessions"></nav>
+            <section class="side-section sessions">
+              <div class="side-head">
+                <span class="side-title" data-i18n="Sessions">Sessions</span>
+                <button id="new-session" class="side-add" type="button">+ <span data-i18n="New session">New session</span></button>
               </div>
               <div id="sessions" class="session-list"></div>
             </section>
-            <nav id="session-rail" class="session-rail" aria-label="Sessions" data-i18n-label="Sessions"></nav>
-            <section id="views-section" class="sessions" hidden>
-              <span class="caps" data-i18n="Views">Views</span>
+            <section id="views-section" class="side-section sessions" hidden>
+              <span class="side-title" data-i18n="Views">Views</span>
               <div id="saved-views" class="session-list"></div>
             </section>
-            <section class="sessions">
-              <span class="caps" data-i18n="Devices">Devices</span>
-              <div id="devices" class="session-list"></div>
-            </section>
-            <nav id="device-rail" class="session-rail device-rail" aria-label="Devices" data-i18n-label="Devices" hidden></nav>
-            <section id="trash-section" class="sessions" hidden>
+            <section id="trash-section" class="side-section sessions" hidden>
               <div id="trash-entry" class="session-list"></div>
             </section>
           </div>
-          <button id="open-connectors" class="session-row spend-line connectors-line" type="button" aria-current="false"></button>
-          <button id="open-spend" class="session-row spend-line" type="button" aria-current="false"></button>
           <section id="usage" class="usage" hidden></section>
           <section id="usage-rings" class="usage-rings" hidden></section>
           <footer class="sidebar-footer">
-            <button id="open-help" class="footer-icon" type="button" aria-label="How to use" title="How to use (F1)" data-i18n-label="How to use" data-i18n-title="How to use (F1)"></button>
-            <button id="open-settings" class="footer-icon" type="button" aria-label="Settings" title="Settings" data-i18n-label="Settings" data-i18n-title="Settings"></button>
-            <button id="pair" class="footer-icon phone-status" type="button" aria-label="Pair phone" title="Pair your phone (ctrl P)" data-i18n-label="Pair phone" data-i18n-title="Pair your phone (ctrl P)"></button>
-            <button id="sound" class="footer-icon" type="button" aria-pressed="true" aria-label="Sound on" title="Sound on"></button>
+            <button id="open-spend" class="spend-line" type="button" aria-current="false"></button>
+            <button id="open-help" class="footer-icon" type="button" aria-label="How to use" title="How to use (F1)" data-i18n-label="How to use" data-i18n-title="How to use (F1)" hidden></button>
+            <button id="sound" class="footer-icon" type="button" aria-pressed="true" aria-label="Sound on" title="Sound on" hidden></button>
             <div id="sound-popover" class="sound-popover" role="group" aria-label="Alert volume" data-i18n-label="Alert volume" hidden>
               <input id="sound-volume" class="volume-slider" type="range" min="0" max="100" step="1" value="100" aria-label="Volume" data-i18n-label="Volume">
               <span class="volume-value">100%</span>
             </div>
             <button id="whats-new" class="footer-icon whats-new" type="button" aria-label="What's new" title="What's new" data-i18n-label="What's new" data-i18n-title="What's new"></button>
+            <button id="pair" class="footer-icon phone-status" type="button" aria-label="Pair phone" title="Pair your phone (ctrl P)" data-i18n-label="Pair phone" data-i18n-title="Pair your phone (ctrl P)"></button>
+            <button id="open-connectors" class="footer-icon" type="button" aria-current="false"></button>
+            <button id="open-settings" class="footer-icon" type="button" aria-label="Settings" title="Settings" data-i18n-label="Settings" data-i18n-title="Settings"></button>
             <button id="sidebar-toggle" class="footer-icon sidebar-toggle" type="button"></button>
           </footer>
         </aside>

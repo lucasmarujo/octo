@@ -4,7 +4,7 @@ export const SPINNER = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', 
 export const USAGE_WARN = 70;
 export const USAGE_ALERT = 90;
 export const USAGE_FOLDED = 2;
-export const SIDEBAR_DEFAULT = 248;
+export const SIDEBAR_DEFAULT = 264;
 export const SIDEBAR_MIN = 240;
 export const SIDEBAR_MAX = 480;
 export const DETAILS_DEFAULT = 320;
@@ -399,6 +399,28 @@ export function usageOrder(entries, kinds) {
 
 export function usageShown(entries, open) {
   return open ? entries : entries.slice(0, USAGE_FOLDED);
+}
+
+export function shortAge(ms) {
+  return duration(ms).match(/^\d+\D/)[0];
+}
+
+export function agentMeta(agent, now) {
+  const since = agent.stateSince || agent.startedAt || 0;
+  const age = since ? shortAge(now - since) : '';
+  const tick = (dot, quiet) => ({ dot, text: age, tone: 'faint', quiet, since });
+  if (agent.starting) return tick('working', false);
+  if (agent.state === 'paused') return { dot: 'waiting', text: t('asks'), tone: 'waiting', quiet: false, since: 0 };
+  if (agent.state === 'done') return { dot: 'done', text: t('ready'), tone: 'done', quiet: false, since: 0 };
+  if (agent.state === 'working') return tick('working', false);
+  if (agent.state === 'lost') return tick('lost', true);
+  if (agent.kind === 'terminal' && alive(agent)) return tick('working', false);
+  return tick('idle', true);
+}
+
+export function sessionTally(list) {
+  const busy = list.filter((agent) => agent.starting || agent.state === 'working' || agent.state === 'paused').length;
+  return { busy, total: list.length };
 }
 
 export function sessionMark(name) {

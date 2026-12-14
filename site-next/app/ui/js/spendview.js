@@ -7,7 +7,7 @@ import { send } from './transport.js';
 
 export const SPEND_TAB = 'spend';
 export const SPEND_PERIODS = { today: 1, week: 7, month: 30, all: 400 };
-export const SIDEBAR_DAYS = 30;
+export const SIDEBAR_DAYS = SPEND_PERIODS.today;
 export const SPEND_REFRESH_MS = 60_000;
 export const SPEND_WAIT_MS = 8_000;
 export const SPEND_ROWS = { models: 5, agents: 6, projects: 5, devices: 5 };
@@ -284,14 +284,14 @@ export function renderSpendLine() {
   host.hidden = !actions.capable();
   if (host.hidden) return;
   const report = spendReport(SIDEBAR_DAYS);
-  const amount = report && report.totals.lines ? `${sidebarMoney(report.totals.cost)} · ${SIDEBAR_DAYS}d` : '–';
-  const title = report && report.totals.lines ? `${t('Spend')} · ${money(report.totals.cost)} ${t('at API prices')}` : t('Spend');
+  const amount = report ? sidebarMoney(report.totals.cost) : '–';
+  const title = report && report.totals.lines ? `${t('Spend today')} · ${money(report.totals.cost)} ${t('at API prices')}` : t('Spend today');
   const signature = JSON.stringify([amount, title, language()]);
   if (host.dataset.signature === signature) return;
   host.dataset.signature = signature;
   host.title = title;
   host.setAttribute('aria-label', title);
-  host.replaceChildren(svg(ICON_SPEND), h('span', { class: 'session-name' }, t('Spend')), h('span', { class: 'spend-line-amount' }, amount));
+  host.replaceChildren(svg(ICON_SPEND), h('span', { class: 'session-name' }, t('Today')), h('span', { class: 'spend-line-amount' }, amount));
 }
 
 function stat(label, value, note, modifier) {
