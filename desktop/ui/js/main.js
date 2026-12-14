@@ -894,6 +894,10 @@ function start() {
     if (REMOTE) switchDevice(null, event.payload);
     else openAgent(findAgent(event.payload));
   });
+  window.__TAURI__.event.listen('island-open-bot', (event) => {
+    if (REMOTE) switchDevice(null);
+    else openBot(event.payload.id, event.payload.screen);
+  });
   connect(onMessage, REMOTE).catch((err) => {
     if (REMOTE) switchDevice(null);
     else toast(t('could not reach Octo: {error}', { error: err }), 'error');

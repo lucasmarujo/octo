@@ -9,11 +9,20 @@
     <script type="module" src="js/island.js"></script>
   </head>
   <body>
-    <div id="island" class="island" data-open="false">
+    <div id="island" class="island" data-open="false" data-panel="activity">
       <div id="island-pill" class="island-pill"></div>
       <div id="island-panel" class="island-panel">
-        <button id="island-head" class="island-head" type="button" aria-label="Open Octo" data-i18n-label="Open Octo"></button>
-        <div id="island-list" class="island-list"></div>
+        <div id="island-head" class="island-head"></div>
+        <div id="island-activity" class="island-body island-activity">
+          <div id="island-scroll" class="island-scroll">
+            <section id="island-bots" class="island-bots"></section>
+            <div id="island-list" class="island-list"></div>
+          </div>
+          <div id="island-mini-host" class="island-mini-host"></div>
+        </div>
+        <div id="island-music" class="island-body island-music"></div>
+        <div id="island-sources" class="island-body island-sources"></div>
+        <div id="island-request" class="island-body island-request"></div>
       </div>
     </div>
   </body>

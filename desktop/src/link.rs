@@ -22,7 +22,7 @@ use crate::term::{self, Console};
 use crate::transcribe::Transcribe;
 use crate::updates::{self, Updates};
 use crate::{
-    agent_updates, alerts, defender, dictate, island, pair, paste, recover, settings, system_usage, transcribe,
+    agent_updates, alerts, defender, dictate, island, media, pair, paste, recover, settings, system_usage, transcribe,
 };
 use orkai::devices::Devices;
 use tauri::ipc::{Channel, InvokeResponseBody};
@@ -267,7 +267,11 @@ pub fn run() -> io::Result<()> {
             island::island_layout,
             island::island_shape,
             island::island_notch,
-            island::island_open
+            island::island_open,
+            island::island_bots,
+            media::media_status,
+            media::media_select,
+            media::media_action
         ])
         .build(tauri::generate_context!())
         .map_err(io::Error::other)?

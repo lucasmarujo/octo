@@ -91,6 +91,16 @@ export const ICON_BOT = lucide('bot', 14, 2, '<path d="M12 8V4H8"/><rect width="
 export const ICON_PLAY = lucideStatic(12, 2.2, '<polygon points="6 3 20 12 6 21 6 3"/>');
 export const ICON_ARROW_UP = lucideStatic(16, 2.4, '<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>');
 export const ICON_ARROW_UP_RIGHT = lucideStatic(12, 2.2, '<path d="M7 7h10v10"/><path d="M7 17 17 7"/>');
+export const ICON_SKIP_BACK = lucideStatic(16, 2, '<polygon points="19 20 9 12 19 4 19 20" fill="currentColor"/><line x1="5" x2="5" y1="19" y2="5"/>');
+export const ICON_SKIP_FORWARD = lucideStatic(16, 2, '<polygon points="5 4 15 12 5 20 5 4" fill="currentColor"/><line x1="19" x2="19" y1="5" y2="19"/>');
+export const ICON_PAUSE = lucideStatic(16, 2, '<rect x="14" y="4" width="4" height="16" rx="1" fill="currentColor"/><rect x="6" y="4" width="4" height="16" rx="1" fill="currentColor"/>');
+export const ICON_PLAY_SOLID = lucideStatic(16, 2, '<polygon points="6 3 20 12 6 21 6 3" fill="currentColor"/>');
+export const ICON_VOLUME = lucideStatic(16, 2, '<path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z" fill="currentColor"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.364 18.364a9 9 0 0 0 0-12.728"/>');
+export const ICON_VOLUME_DOWN = lucideStatic(14, 2.4, '<path d="M5 12h14"/>');
+export const ICON_VOLUME_UP = lucideStatic(14, 2.4, '<path d="M5 12h14"/><path d="M12 5v14"/>');
+export const ICON_EQUALIZER = lucideStatic(16, 2.6, '<path class="eq0" d="M3 9v6"/><path class="eq1" d="M7.5 5v14"/><path class="eq2" d="M12 3v18"/><path class="eq3" d="M16.5 7v10"/><path class="eq4" d="M21 5v14"/>');
+export const ICON_MUSIC = lucideStatic(16, 2, '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>');
+export const ICON_GLOBE = lucideStatic(16, 2, '<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>');
 export const ICON_PLUG = lucideStatic(14, 2, '<path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/>');
 export const ICON_LINK = lucideStatic(14, 2, '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>');
 export const ICON_LOCK = lucideStatic(14, 2, '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>');

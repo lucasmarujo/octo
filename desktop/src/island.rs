@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use orkai::fsutil;
 use orkai::model::AgentId;
+use orkai::pwa::protocol::BotView;
 use orkai::util::lock;
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
@@ -23,6 +24,7 @@ const TITLE: &str = "Octo";
 const HOVER_EVENT: &str = "island-hover";
 const LAYOUT_EVENT: &str = "island-layout";
 const OPEN_EVENT: &str = "island-open";
+const OPEN_BOT_EVENT: &str = "island-open-bot";
 const CANVAS: Extent = Extent { width: 440.0, height: 480.0 };
 const POLL: Duration = Duration::from_millis(40);
 const DRAG_POLL: Duration = Duration::from_millis(16);
@@ -116,6 +118,20 @@ impl Default for Layout {
     fn default() -> Self {
         Self { edge: Edge::Top, offset: CANVAS.width / 2.0, notch: true }
     }
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum BotScreen {
+    Chat,
+    History,
+    List,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BotPage {
+    id: Option<u64>,
+    screen: BotScreen,
 }
 
 #[derive(Deserialize)]
@@ -451,6 +467,8 @@ fn open(app: &AppHandle) -> tauri::Result<()> {
     mac::raise(&window);
     window.show()?;
     let epoch = island.epoch.fetch_add(1, Ordering::SeqCst) + 1;
+    let watcher = app.clone();
+    crate::media::watch(app.clone(), move || watcher.state::<Island>().epoch.load(Ordering::SeqCst) == epoch);
     let app = app.clone();
     thread::Builder::new().name("orkai-desktop-island".into()).spawn(move || track(app, epoch, path, dock, canvas))?;
     Ok(())
@@ -540,13 +558,19 @@ pub fn island_notch() -> Option<Extent> {
 }
 
 #[tauri::command]
-pub fn island_open(app: AppHandle, agent: Option<AgentId>) -> Result<(), String> {
+pub fn island_open(app: AppHandle, agent: Option<AgentId>, bot: Option<BotPage>) -> Result<(), String> {
     let main = app.get_webview_window(MAIN_WINDOW).ok_or_else(|| "the Octo window is gone".to_string())?;
     main.unminimize().and_then(|()| main.show()).and_then(|()| main.set_focus()).map_err(|err| err.to_string())?;
-    match agent {
-        Some(agent) => app.emit_to(MAIN_WINDOW, OPEN_EVENT, agent).map_err(|err| err.to_string()),
-        None => Ok(()),
+    match (agent, bot) {
+        (Some(agent), _) => app.emit_to(MAIN_WINDOW, OPEN_EVENT, agent).map_err(|err| err.to_string()),
+        (None, Some(bot)) => app.emit_to(MAIN_WINDOW, OPEN_BOT_EVENT, bot).map_err(|err| err.to_string()),
+        (None, None) => Ok(()),
     }
+}
+
+#[tauri::command(async)]
+pub fn island_bots(link: State<'_, Link>) -> Vec<BotView> {
+    link.hub().bot_views()
 }
 
 #[cfg(target_os = "macos")]
@@ -802,5 +826,17 @@ mod tests {
             serde_json::from_str(r#"{"collapsed":{"x":160,"y":0,"width":120,"height":28},"expanded":{"x":50,"y":0,"width":340,"height":300}}"#)
                 .unwrap();
         assert_eq!(shape, Shape { collapsed: PILL, expanded: PANEL });
+    }
+
+    #[test]
+    fn a_bot_the_island_shows_opens_on_the_screen_the_page_asks_for() {
+        let chat: BotPage = serde_json::from_str(r#"{"id":7,"screen":"chat"}"#).unwrap();
+        assert_eq!(chat, BotPage { id: Some(7), screen: BotScreen::Chat });
+        let list: BotPage = serde_json::from_str(r#"{"id":null,"screen":"list"}"#).unwrap();
+        assert_eq!(serde_json::to_string(&list).unwrap(), r#"{"id":null,"screen":"list"}"#);
+        assert!(
+            serde_json::from_str::<BotPage>(r#"{"id":7,"screen":"settings"}"#).is_err(),
+            "only the bot screens the app has"
+        );
     }
 }

@@ -7,6 +7,7 @@ mod devices;
 mod dictate;
 mod island;
 mod link;
+mod media;
 mod pair;
 #[cfg(test)]
 mod parity;

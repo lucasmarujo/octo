@@ -61,6 +61,10 @@ const PARITY: &[(&str, Parity)] = &[
     ("island_shape", Parity::Ui("island window")),
     ("island_notch", Parity::Ui("island window")),
     ("island_open", Parity::Ui("island window")),
+    ("island_bots", Parity::Command(&["bot", "list"])),
+    ("media_status", Parity::Command(&["media", "status"])),
+    ("media_select", Parity::Command(&["media", "select"])),
+    ("media_action", Parity::Command(&["media", "toggle"])),
 ];
 
 fn registered() -> Vec<String> {

@@ -3674,7 +3674,7 @@ test('the island counts what is done the way the window title does, leaving out 
   const muted = [{ target: { kind: 'project', value: 'acme/web' } }];
   assert.equal(islandCounts(agents, (one) => quietHere(muted, one, NOW)).done, 1, 'a muted project is left out too');
   const island = readFileSync(join(REPO, 'desktop/ui/js/island.js'), 'utf8');
-  assert.match(island, /islandCounts\(agents, \(agent\) => quietHere\(rulesOf\(view\.overview\), agent, now\(\)\) \|\| outsideFocus\(scope, agent\)\)/);
+  assert.match(island, /islandCounts\(agents, \(agent\) => quietHere\(rulesOf\(view\.overview\), agent, now\(\)\) \|\| outsideFocus\(scope, agent\), heldByBots\(view\.bots\)\)/);
 });
 
 test('the island grows from the pill to the panel, and under a notch it keeps the pill on top', async () => {
@@ -3737,7 +3737,8 @@ test('the island receives plan usage without replacing its fleet or polling anot
   const page = readFileSync(join(REPO, 'desktop/ui/js/island.js'), 'utf8');
   const view = { overview: { agents: [agent({})] }, skew: 0, usage: [] };
   let renders = 0;
-  const handler = runInNewContext(`${page.slice(page.indexOf('function onMessage('), page.indexOf('function onStorage('))}\nonMessage;`, { view, render: () => { renders += 1; }, Date });
+  const watched = [];
+  const handler = runInNewContext(`${page.slice(page.indexOf('function onMessage('), page.indexOf('function onStorage('))}\nonMessage;`, { view, render: () => { renders += 1; }, watchBots: (agents) => watched.push(agents.length), Date });
   const entries = [{ kind: 'claude', windows: [{ label: 'session', used: 42, resetsAt: NOW }] }];
   handler({ type: 'usage', entries });
   assert.equal(view.usage, entries);
@@ -3754,30 +3755,28 @@ test('the island receives plan usage without replacing its fleet or polling anot
 
 test('the expanded island keeps only compact usage rings beside its title', () => {
   const page = readFileSync(join(REPO, 'desktop/ui/js/island.js'), 'utf8');
-  let children;
   const ring = { class: 'island-usage-rings' };
-  const render = runInNewContext(`${page.slice(page.indexOf('function renderHead('), page.indexOf('function icon('))}\nrenderHead;`, {
-    $: () => ({}),
-    paint: (_, signature, build) => { children = build(); },
-    h: (tag, props, ...children) => ({ tag, props, children }),
-    brand: () => 'O',
-    summary: () => 'No agents yet',
+  const meters = { class: 'system-meters' };
+  const badge = { class: 'island-bot-chip' };
+  const activityHead = runInNewContext(`${page.slice(page.indexOf('function activityHead('), page.indexOf('function musicHead('))}\nactivityHead;`, {
+    h: (tag, props, ...children) => ({ tag, props, children: children.flat() }),
+    home: () => 'home',
     chips: () => [],
     focusPill: () => null,
+    botBadge: (bots) => (bots.waiting.length ? badge : null),
     usageRings: (entries) => entries.length ? ring : null,
     systemMeters: () => meters,
   });
-  const meters = { class: 'system-meters' };
   const entry = { kind: 'codex', windows: [] };
-  render({}, 'idle', ['octo'], 0, [entry]);
-  const title = children[1].children[0];
+  const children = activityHead({}, 'idle', 0, [entry], null, { waiting: [{ id: 1 }] });
+  assert.equal(children[0], 'home', 'the mark and the name open Octo');
+  const title = children[1];
   assert.equal(title.props.class, 'island-title-line');
-  assert.equal(title.children[0].children[0], 'Octo');
-  assert.equal(title.children[1], meters, 'the CPU and the memory right after the name');
-  assert.equal(title.children[2], ring);
+  assert.equal(title.children[0], meters, 'the CPU and the memory right after the name');
+  assert.equal(title.children[1], ring);
+  assert.deepEqual(children[2].children, [badge], 'a waiting bot shows beside the counts');
   assert.doesNotMatch(page, /usageCard|island-usage-cards/);
-  render({}, 'idle', ['octo'], 0, []);
-  assert.equal(children[1].children[0].children[2], null);
+  assert.equal(activityHead({}, 'idle', 0, [], null, { waiting: [] })[1].children[1], null);
   const css = readFileSync(join(REPO, 'desktop/ui/styles.css'), 'utf8');
   assert.match(css, /\.island-head \.island-mark, \.island-head \.usage-ring \{ width: 28px; height: 28px; \}/);
   for (const root of [':root[data-kai]', ':root[data-theme="old"]']) {
@@ -3785,6 +3784,86 @@ test('the expanded island keeps only compact usage rings beside its title', () =
   }
   assert.match(css, /\.island-head \.usage-ring-icon \{ width: 50%; height: 50%; \}/);
   assert.match(css, /\.island-usage-rings \.usage-ring \{ width: 24px; height: 24px; \}/, 'the collapsed pill keeps its compact size');
+});
+
+test('the island lists waiting bots first and stops calling for one it was told to remind later', async () => {
+  const { ISLAND_BOT_ROWS, REMIND_AFTER_MS, botPlace, heldByBots, islandBots, islandCounts, pendingCount } = await import('../js/islandview.js');
+  const now = 1_000_000;
+  const bot = (id, extra) => ({ id, name: `bot ${id}`, waiting: null, running: false, enabled: true, pausedUntil: null, nextDue: null, last: null, ...extra });
+  const bots = [
+    bot(1, { nextDue: now + 60_000 }),
+    bot(2, { running: true }),
+    bot(3, { waiting: 41 }),
+    bot(4, { enabled: false }),
+    bot(5, { waiting: 42 }),
+  ];
+  assert.deepEqual(bots.map((one) => botPlace(one, now)), ['next', 'running', 'waiting', 'other', 'waiting']);
+  assert.equal(botPlace(bot(6, { nextDue: now + 1, pausedUntil: now + 5 }), now), 'other', 'a paused bot has no next run');
+  const listed = islandBots(bots, now);
+  assert.equal(ISLAND_BOT_ROWS, 3);
+  assert.equal(listed.total, 5);
+  assert.deepEqual(listed.rows.map((one) => one.id), [3, 5, 2], 'the bots that wait for you come first, then the one running');
+  assert.deepEqual(listed.calling.map((one) => one.id), [3, 5]);
+  const snoozed = new Map([[3, now + REMIND_AFTER_MS]]);
+  assert.deepEqual(islandBots(bots, now, snoozed).calling.map((one) => one.id), [5], 'remind me in 5 min quiets that bot');
+  assert.deepEqual(islandBots(bots, now, snoozed).waiting.map((one) => one.id), [3, 5], 'and keeps it in the list');
+  assert.deepEqual(islandBots(bots, now + REMIND_AFTER_MS + 1, snoozed).calling.map((one) => one.id), [3, 5], 'until the five minutes are over');
+  assert.deepEqual(islandBots([], now), { total: 0, waiting: [], calling: [], rows: [] });
+
+  const held = heldByBots(bots);
+  assert.deepEqual([...held], [41, 42]);
+  const agents = [{ id: 41, state: 'paused' }, { id: 42, state: 'paused' }, { id: 7, state: 'paused' }, { id: 8, state: 'paused', starting: true }, { id: 9, state: 'working' }];
+  assert.equal(islandCounts(agents, () => false, held).needs, 1, 'an agent held by a bot is counted by the bot, not twice');
+  assert.equal(islandCounts(agents).needs, 3, 'an agent still starting is not waiting yet');
+  assert.equal(pendingCount(agents, bots), 3, 'one paused agent and two waiting bots');
+});
+
+test('the island player follows the playing track and only reads the cover when the track changes', async () => {
+  const { clock, mediaArt, pillMode, selectedSource, trackAt, trackKey } = await import('../js/islandview.js');
+  const song = { id: 'Spotify.exe', app: 'Spotify', browser: false, title: 'Eclipse', artist: 'Luna Vale', album: 'After Hours', playback: 'playing', positionMs: 60_000, durationMs: 200_000, selected: true };
+  const tab = { ...song, id: 'chrome.exe', app: 'Chrome', browser: true, playback: 'paused', selected: false };
+  const status = { available: true, sampledAt: 0, sources: [tab, song], art: null };
+  assert.equal(selectedSource(status), song);
+  assert.equal(selectedSource({ sources: [tab] }), null);
+  assert.equal(selectedSource(null), null);
+
+  assert.equal(pillMode(song, []), 'music', 'a playing track takes the pill');
+  assert.equal(pillMode(song, [{ id: 1 }]), 'music', 'and keeps it while a bot waits, with the bot as a badge');
+  assert.equal(pillMode({ ...song, playback: 'paused' }, [{ id: 1 }]), 'signal');
+  assert.equal(pillMode(null, []), 'calm');
+
+  assert.equal(trackAt(song, 1_000, 6_000), 65_000, 'a playing track moves between two readings');
+  assert.equal(trackAt({ ...song, playback: 'paused' }, 1_000, 6_000), 60_000, 'a paused one stays');
+  assert.equal(trackAt(song, 0, 1_000_000), 200_000, 'never past the end');
+  assert.equal(trackAt({ ...song, positionMs: null }, 0, 1), null, 'a browser without a timeline has no position');
+  assert.equal(trackAt(null, 0, 1), null);
+
+  assert.deepEqual([clock(0), clock(5_400), clock(75_000), clock(3_725_000), clock(-1)], ['0:00', '0:05', '1:15', '1:02:05', '0:00']);
+
+  const key = trackKey(song);
+  assert.equal(trackKey(null), '');
+  assert.notEqual(trackKey({ ...song, title: 'Dawn' }), key);
+  const first = mediaArt({ key: '', art: null }, { ...status, art: 'data:image/jpeg;base64,AAA' });
+  assert.deepEqual(first, { key, art: 'data:image/jpeg;base64,AAA' });
+  assert.equal(mediaArt(first, status), first, 'the next reading without a cover keeps the one already shown');
+  assert.deepEqual(mediaArt(first, { ...status, sources: [tab, { ...song, title: 'Dawn' }] }), { key: trackKey({ ...song, title: 'Dawn' }), art: null }, 'a new track drops the old cover');
+});
+
+test('the island player draws its controls from what the source lets Octo do', async () => {
+  const page = readFileSync(join(REPO, 'desktop/ui/js/islandplayer.js'), 'utf8');
+  assert.match(page, /button\(t\('Previous track'\), ICON_SKIP_BACK, source\.can\.previous,/);
+  assert.match(page, /button\(t\('Next track'\), ICON_SKIP_FORWARD, source\.can\.next,/);
+  assert.match(page, /on \? source\.can\.pause : source\.can\.play/);
+  assert.match(page, /disabled: !source\.can\.seek \|\| !end/);
+  assert.match(page, /const enabled = source\.can\.volume;/);
+  assert.match(page, /t\('The volume applies to every \{app\} tab', \{ app: source\.app \}\)/, 'a browser volume says it covers the whole browser');
+  const island = readFileSync(join(REPO, 'desktop/ui/js/island.js'), 'utf8');
+  assert.match(island, /invoke\('media_action', \{ action: request, source: null \}\)/);
+  assert.match(island, /invoke\('media_select', \{ source: id \}\)/);
+  assert.match(island, /invoke\('island_open', \{ agent: null, bot: \{ id, screen \} \}\)/);
+  const css = readFileSync(join(REPO, 'desktop/ui/styles.css'), 'utf8');
+  assert.match(css, /\.island\[data-calling\]::after \{ animation: island-needs/, 'a waiting bot makes the pill pulse');
+  assert.match(css, /\.island-eq path \{ animation: none !important; \}/, 'the equalizer stops with reduced motion');
 });
 
 test('the island is a page of its own that only asks the core for what the core offers', () => {
@@ -3796,11 +3875,18 @@ test('the island is a page of its own that only asks the core for what the core 
   const core = rust('desktop/src/island.rs');
   const handlers = rust('desktop/src/link.rs').match(/generate_handler!\[([\s\S]*?)\]/)[1];
   const invoked = [...new Set([...page.matchAll(/invoke\('(\w+)'/g)].map(([, name]) => name))].sort();
-  assert.deepEqual(invoked, ['island_attach', 'island_drag', 'island_layout', 'island_notch', 'island_open', 'island_shape']);
+  assert.deepEqual(invoked, ['island_attach', 'island_bots', 'island_drag', 'island_layout', 'island_notch', 'island_open', 'island_shape', 'media_action', 'media_select', 'media_status']);
+  const media = rust('desktop/src/media.rs');
   for (const name of invoked) {
-    assert.match(core, new RegExp(`pub fn ${name}\\(`), name);
-    assert.ok(handlers.includes(`island::${name}`), `${name} is registered`);
+    const [file, module] = name.startsWith('media_') ? [media, 'media'] : [core, 'island'];
+    assert.match(file, new RegExp(`pub fn ${name}\\(`), name);
+    assert.ok(handlers.includes(`${module}::${name}`), `${name} is registered`);
   }
+  assert.match(media, /const EVENT: &str = "island-media";/);
+  assert.match(page, /const MEDIA_EVENT = 'island-media';/);
+  assert.match(media, /app\.emit_to\(ISLAND, EVENT, &status\)/, 'the track only goes to the island');
+  assert.match(core, /const OPEN_BOT_EVENT: &str = "island-open-bot";/);
+  assert.match(readFileSync(join(REPO, 'desktop/ui/js/main.js'), 'utf8'), /listen\('island-open-bot', \(event\) => \{\n\s*if \(REMOTE\) switchDevice\(null\);\n\s*else openBot\(event\.payload\.id, event\.payload\.screen\);\n\s*\}\);/, 'a waiting bot opens in its chat in the app');
   assert.match(core, /const HOVER_EVENT: &str = "island-hover";/);
   assert.match(page, /const HOVER_EVENT = 'island-hover';/);
   assert.match(core, /const OPEN_EVENT: &str = "island-open";/);
@@ -3830,7 +3916,7 @@ test('the island is turned on in Appearance, saved with the settings, and only o
   assert.equal(PT['Open Octo'], 'Abrir o Octo');
   assert.equal(PT['{count} idle'], '{count} ociosos');
   assert.equal(PT['and {count} more'], 'e mais {count}');
-  const page = readFileSync(join(REPO, 'desktop/ui/js/island.js'), 'utf8');
+  const page = ['island.js', 'islandplayer.js'].map((file) => readFileSync(join(REPO, 'desktop/ui/js', file), 'utf8')).join('\n');
   for (const [, text] of [...page.matchAll(/\bt\('((?:[^'\\]|\\.)+)'/g), ...settings.match(/function islandRow\(\) \{[\s\S]*?\n\}/)[0].matchAll(/\bt\('((?:[^'\\]|\\.)+)'/g)]) {
     assert.ok(Object.hasOwn(PT, text), `in Portuguese: ${text}`);
   }
@@ -3841,7 +3927,8 @@ test('the island still attaches and fits when its initial layout request fails',
   const calls = [];
   let layout;
   const context = {
-    applyStatic() {}, applyTheme() {}, onStorage() {}, render() {}, open() {}, initDrag() {}, fit() {}, tickTimes() {}, onMessage() {},
+    applyStatic() {}, applyTheme() {}, onStorage() {}, render() {}, open() {}, initDrag() {}, fit() {}, tickTimes() {}, tickMedia() {}, onMessage() {}, onMedia() {},
+    askBots: () => calls.push('bots'),
     watchSystemUsage: () => calls.push('system'),
     MutationObserver: class { observe() {} },
     document: { documentElement: {}, addEventListener() {} },
@@ -3859,12 +3946,12 @@ test('the island still attaches and fits when its initial layout request fails',
       calls.push(command);
       if (command !== 'island_attach') throw new Error('IPC unavailable');
     },
-    HOVER_EVENT: 'island-hover', LAYOUT_EVENT: 'island-layout', TICK_MS: 1000,
+    HOVER_EVENT: 'island-hover', LAYOUT_EVENT: 'island-layout', MEDIA_EVENT: 'island-media', TICK_MS: 1000, BOTS_REFRESH_MS: 30_000,
     primaryNotch: null,
   };
   await runInNewContext(page.slice(page.indexOf('async function start()')), context);
   assert.deepEqual(JSON.parse(JSON.stringify(layout)), { edge: 'top', offset: 220, notch: true });
-  assert.deepEqual(calls, ['island_notch', 'island_layout', 'tick', 'system', 'island_attach']);
+  assert.deepEqual(calls, ['island_notch', 'island_layout', 'tick', 'tick', 'tick', 'system', 'island_attach', 'media_status', 'bots']);
 });
 
 test('every layout update reports the shape again even if its rectangles have not changed', () => {
@@ -3902,7 +3989,7 @@ test('the island wears the theme, stays flat against its edge and moves like one
   assert.match(css, /\.island\[data-ready\]\[data-open="true"\] \{[^}]*transition: width 460ms var\(--ease-island\), height 460ms var\(--ease-island\)/, 'it springs open');
   assert.match(css, /\.island\[data-ready\] \{[^}]*transition: width 320ms var\(--ease-out\), height 320ms var\(--ease-out\)/, 'and settles back');
   assert.match(css, /\.island\[data-mood="needs"\]::after \{ animation: island-needs 1\.8s ease-in-out infinite; \}/, 'the edge glows while someone waits for you');
-  assert.match(css, /\.island-panel \{[^}]*width: min\(360px, 100vw\); max-height: min\(400px, 100vh\);/, 'a small panel, never a second app');
+  assert.match(css, /\.island-panel \{[^}]*width: min\(400px, 100vw\); max-height: min\(460px, 100vh\);/, 'a small panel, never a second app');
   const rules = css.split('\n').filter((line) => /^(\.island|:root\[data-(island|notch)\])/.test(line));
   assert.ok(rules.length > 35, `only ${rules.length} rules found`);
   for (const rule of rules) assert.doesNotMatch(rule.replace(/box-shadow: [^;]+;/g, ''), /#[0-9a-fA-F]{3,8}\b|rgba?\(/, `only theme tokens, so every theme works: ${rule.slice(0, 60)}`);
@@ -4803,7 +4890,7 @@ test('the island shows a Focus pill with the count in its tooltip, and the core 
   const island = rust('desktop/ui/js/island.js');
   assert.match(island, /focusScope\(view\.overview, agents, view\.usage, now\(\)\)/);
   assert.match(island, /h\('span', \{ class: 'island-focus', title: focus\.title \}, svg\(ICON_EYE\), t\('Focus'\)\)/);
-  assert.match(island, /\[focusPill\(focus\), \.\.\.chips\(counts\)\]/, 'both the pill and the head carry it');
+  assert.equal(island.match(/\[focusPill\(focus\), \.\.\.chips\(counts\), botBadge\(bots\)/g).length, 2, 'both the pill and the head carry it');
   assert.match(rust('desktop/ui/styles.css'), /\.island-focus \{/);
   const protocol = rust('src/pwa/protocol.rs');
   assert.match(protocol, /SetFocus \{\n\s+on: FocusOn,/);
