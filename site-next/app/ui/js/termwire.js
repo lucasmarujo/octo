@@ -89,6 +89,12 @@ export function keyRoute(event, hasSelection, mac = false) {
   return 'terminal';
 }
 
+export function unzoomedPoint(event, rect, width, height) {
+  const scaleX = width > 0 && rect.width > 0 ? rect.width / width : 1;
+  const scaleY = height > 0 && rect.height > 0 ? rect.height / height : 1;
+  return { clientX: rect.left + (event.clientX - rect.left) / scaleX, clientY: rect.top + (event.clientY - rect.top) / scaleY };
+}
+
 export function terminalTheme(read) {
   const theme = {
     background: read('--term-bg'),

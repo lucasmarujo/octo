@@ -283,12 +283,12 @@ function renderBots(bots) {
 const mediaSignature = (playing) => JSON.stringify([trackKey(playing), playing && [playing.playback, playing.can, playing.volume, playing.durationMs, playing.browser], view.art.art ? view.art.key : '', language()]);
 
 function renderMini(playing) {
-  paint($('island-mini-host'), mediaSignature(playing), () => (playing ? [miniPlayer(playing, view.art.art, act, () => setPanel('music'))] : []));
+  paint($('island-mini-host'), mediaSignature(playing), () => (playing ? [miniPlayer(playing, view.art.art, control, () => setPanel('music'))] : []));
   $('island-mini-host').hidden = !playing;
 }
 
 function renderMusic(playing) {
-  paint($('island-music'), mediaSignature(playing), () => (playing ? [player(playing, view.art.art, view.media.sampledAt, Date.now(), { act, seek, volume })] : [h('span', { class: 'island-empty' }, t('Nothing is playing'))]));
+  paint($('island-music'), mediaSignature(playing), () => (playing ? [player(playing, view.art.art, view.media.sampledAt, Date.now(), { act: control, seek, volume })] : [h('span', { class: 'island-empty' }, t('Nothing is playing'))]));
 }
 
 function renderSources() {
@@ -420,13 +420,13 @@ function onMedia(status) {
   render();
 }
 
-function act(action, value) {
+function control(action, value) {
   const request = value === undefined ? { action } : { action, value };
   invoke('media_action', { action: request, source: null }).then(onMedia).catch(() => {});
 }
 
-const seek = (at) => act('seek', { kind: 'to', value: at });
-const volume = (level) => act('volume', level);
+const seek = (at) => control('seek', { kind: 'to', value: at });
+const volume = (level) => control('volume', level);
 
 function pick(id) {
   invoke('media_select', { source: id }).then((status) => {

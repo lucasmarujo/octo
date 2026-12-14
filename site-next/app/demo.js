@@ -259,7 +259,7 @@ function seedAgent(seed, id, now) {
 }
 
 function handledEntry(seq, at, agent, question, summary, by, report = '', reason = '') {
-  return { seq, at, agent: agent.id, name: agent.name, kind: agent.kind, project: agent.project, question, summary, by, outcome: 'answered', mode: 'moderate', report, reason };
+  return { seq, at, agent: agent.id, name: agent.name, kind: agent.kind, project: agent.project, question, summary, by, outcome: 'answered', mode: 'moderate', report, reason, replied: false };
 }
 
 function initialOrchestrator(agents, now) {
@@ -301,6 +301,7 @@ function initialOrchestrator(agents, now) {
       handledEntry(1, now - 14 * MINUTE, named('folder-icon-update'), 'Replace both folder icons?', 'Yes, that is the task', 'octo', 'It drew the new folder icon and asks to swap it in for both sizes.', 'Replacing the icons is exactly what it was asked to do.'),
     ],
     handledToday: 3,
+    today: { all: 3, allowed: 3, replied: 0, denied: 0, asked: 0, byRule: 1, byOcto: 2 },
     handledByProject: [
       { path: 'dev/shop', count: 2 },
       { path: 'dev/engine', count: 1 },
@@ -601,6 +602,8 @@ export function stateMessage(state, now) {
     worktree: true,
     kinds: KINDS,
     mutes: [],
+    quiet: [],
+    follows: [],
     focus: null,
     views: [],
     routines: [],
@@ -909,6 +912,10 @@ export function createHub({ now = Date.now, later = setTimeout, version = FALLBA
     island_notch: nothing,
     island_open: nothing,
     island_shape: nothing,
+    island_bots: () => [],
+    media_status: () => null,
+    media_select: nothing,
+    media_action: nothing,
     transcribe_status: () => ({ available: true, installed: false, running: false }),
     transcribe_install: nothing,
     transcribe_mics: () => [],

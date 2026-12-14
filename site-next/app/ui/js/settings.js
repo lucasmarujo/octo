@@ -17,8 +17,8 @@ import { BARS, ENGINES, COMPUTES, LANGS, DEFAULT_MODEL, MODIFIERS, barHeights, c
 const CHANNELS = ['R', 'G', 'B'];
 const CHANNEL_MAX = 255;
 const THEMES = [
-  ['octo', t('Octo')],
   ['gray', t('Gray')],
+  ['octo', t('Octo')],
   ['light', t('Light')],
   ['old', t('Old')],
   ['system', t('System')],

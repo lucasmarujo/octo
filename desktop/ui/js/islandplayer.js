@@ -29,15 +29,15 @@ function button(label, icon, enabled, onclick, extra = '') {
   return h('button', { class: `island-control${extra}`, type: 'button', title: label, 'aria-label': label, disabled: !enabled, onclick }, svg(icon));
 }
 
-function controls(source, act, big) {
+function controls(source, press, big) {
   const on = playing(source);
   const toggle = on ? t('Pause') : t('Play');
   return h(
     'span',
     { class: `island-controls${big ? ' big' : ''}` },
-    button(t('Previous track'), ICON_SKIP_BACK, source.can.previous, () => act('previous')),
-    button(toggle, on ? ICON_PAUSE : ICON_PLAY_SOLID, on ? source.can.pause : source.can.play, () => act('toggle'), big ? ' island-toggle' : ''),
-    button(t('Next track'), ICON_SKIP_FORWARD, source.can.next, () => act('next')),
+    button(t('Previous track'), ICON_SKIP_BACK, source.can.previous, () => press('previous')),
+    button(toggle, on ? ICON_PAUSE : ICON_PLAY_SOLID, on ? source.can.pause : source.can.play, () => press('toggle'), big ? ' island-toggle' : ''),
+    button(t('Next track'), ICON_SKIP_FORWARD, source.can.next, () => press('next')),
   );
 }
 
