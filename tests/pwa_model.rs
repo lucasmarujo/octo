@@ -69,9 +69,12 @@ assert.strictEqual(M.arc(140, 10), '62.8 62.8', 'a ring never overflows');
 assert.strictEqual(M.arc(-5, 10), '0.0 62.8');
 
 assert.strictEqual(M.resolveTheme('system', true), 'light');
-assert.strictEqual(M.resolveTheme('system', false), 'dark');
+assert.strictEqual(M.resolveTheme('system', false), 'gray');
+assert.strictEqual(M.DEFAULT_THEME, 'gray');
+assert.strictEqual(M.resolveTheme(null, false), 'gray', 'nothing chosen is Gray');
 assert.strictEqual(M.resolveTheme('gray', true), 'gray');
-assert.strictEqual(M.resolveTheme('neon', true), 'dark', 'an unknown choice falls back to dark');
+assert.strictEqual(M.resolveTheme('neon', true), 'gray', 'an unknown choice falls back to gray');
+assert.strictEqual(M.resolveTheme('dark', true), 'dark', 'dark stays one tap away');
 for (const theme of ['dark', 'gray', 'light']) assert.ok(/^#[0-9a-f]{6}$/.test(M.THEME_INK[theme]), theme);
 
 assert.strictEqual(M.duration(59000), '59s');

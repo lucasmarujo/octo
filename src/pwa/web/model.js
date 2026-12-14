@@ -4,7 +4,8 @@
   const SPINNER = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
   const USAGE_WARN = 70;
   const USAGE_ALERT = 90;
-  const THEMES = ['dark', 'gray', 'light', 'system'];
+  const THEMES = ['gray', 'dark', 'light', 'system'];
+  const DEFAULT_THEME = 'gray';
   const THEME_INK = { dark: '#0e0e13', gray: '#282828', light: '#ffffff' };
   const COLUMNS = [
     { key: 'needs', title: 'Needs you', empty: 'No agent is waiting for you.' },
@@ -62,8 +63,8 @@
   }
 
   function resolveTheme(choice, prefersLight) {
-    const theme = THEMES.includes(choice) ? choice : 'dark';
-    if (theme === 'system') return prefersLight ? 'light' : 'dark';
+    const theme = THEMES.includes(choice) ? choice : DEFAULT_THEME;
+    if (theme === 'system') return prefersLight ? 'light' : DEFAULT_THEME;
     return theme;
   }
 
@@ -182,6 +183,7 @@
     USAGE_WARN,
     USAGE_ALERT,
     THEMES,
+    DEFAULT_THEME,
     THEME_INK,
     COLUMNS,
     duration,

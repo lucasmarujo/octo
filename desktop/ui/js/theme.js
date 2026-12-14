@@ -6,9 +6,9 @@ export const THEME_KEY = 'orkai.theme';
 export const ACCENT_KEY = 'octo.accent';
 export const KAI_KEY = 'octo.kai';
 export const KAI_ON = 'on';
-export const DEFAULT_THEME = 'octo';
+export const DEFAULT_THEME = 'gray';
 export const OLD_THEME = 'old';
-export const THEME_CHOICES = ['octo', 'gray', 'light', 'old', 'system'];
+export const THEME_CHOICES = ['gray', 'octo', 'light', 'old', 'system'];
 
 const LIGHT_THEME = 'light';
 const LIGHT_ACCENT = '#12b8a0';

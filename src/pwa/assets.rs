@@ -306,7 +306,7 @@ mod tests {
             assert!(css.contains(&format!(":root[data-theme=\"{theme}\"]")), "{theme}");
         }
         assert!(text("/app.js").contains("const THEME_KEY = 'orkai.theme';"), "the same key as the desktop theme");
-        assert!(text("/model.js").contains("const THEMES = ['dark', 'gray', 'light', 'system'];"));
+        assert!(text("/model.js").contains("const THEMES = ['gray', 'dark', 'light', 'system'];"));
         for index in 0..16 {
             assert!(css.contains(&format!("--ansi-{index}:")), "the terminal palette follows the theme: {index}");
         }

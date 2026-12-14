@@ -108,10 +108,10 @@ test('the red of the gray theme stays readable on its background and its surface
   assert.ok(contrast('#f04e5c', tokens['--color-surface']) < 4.5, 'the red of the dark theme is the reason gray has its own');
 });
 
-test('the theme picker offers octo, gray, light, old and system, and only those reach the page', async (context) => {
+test('the theme picker offers gray, octo, light, old and system, and only those reach the page', async (context) => {
   const settings = readFileSync(join(REPO, 'desktop/ui/js/settings.js'), 'utf8');
   const offered = [...settings.match(/const THEMES = \[([\s\S]*?)\];/)[1].matchAll(/\['(\w+)', t\('(\w+)'\)\]/g)].map(([, value, text]) => [value, text]);
-  assert.deepEqual(offered, [['octo', 'Octo'], ['gray', 'Gray'], ['light', 'Light'], ['old', 'Old'], ['system', 'System']]);
+  assert.deepEqual(offered, [['gray', 'Gray'], ['octo', 'Octo'], ['light', 'Light'], ['old', 'Old'], ['system', 'System']]);
   const stored = new Map();
   let systemIsLight = false;
   const inline = new Map();
@@ -135,13 +135,14 @@ test('the theme picker offers octo, gray, light, old and system, and only those 
   assert.equal(applied('gray'), 'gray');
   assert.equal(themeChoice(), 'gray');
   assert.equal(applied('gray', true), 'gray', 'gray does not follow the system');
-  assert.equal(applied(null), 'octo', 'nothing stored is the Octo theme');
+  assert.equal(applied(null), 'gray', 'nothing stored is the Gray theme');
+  assert.equal(applied('octo'), 'octo', 'the black Octo theme stays one click away');
   assert.equal(applied('light'), 'light');
   assert.equal(applied('old', true), 'old', 'the look of older versions is one click away');
-  assert.equal(applied('system', false), 'octo', 'the system resolves to Octo');
+  assert.equal(applied('system', false), 'gray', 'the system resolves to Gray');
   assert.equal(applied('system', true), 'light', 'the system resolves to light');
-  assert.equal(applied('sepia'), 'octo', 'an unknown choice falls back to Octo');
-  assert.equal(applied('dark'), 'octo', 'the dark theme of older versions was never stored by name, so the name means nothing');
+  assert.equal(applied('sepia'), 'gray', 'an unknown choice falls back to Gray');
+  assert.equal(applied('dark'), 'gray', 'the dark theme of older versions was never stored by name, so the name means nothing');
   const theme = readFileSync(join(REPO, 'desktop/ui/js/theme.js'), 'utf8');
   assert.match(theme, /const THEME_KEY = 'orkai\.theme';/, 'the choice of older versions keeps working');
   const { THEME_CHOICES } = await import('../js/theme.js');

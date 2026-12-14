@@ -13,9 +13,9 @@ const { join } = jest.requireActual<{ join(...segments: string[]): string }>('pa
 jest.mock('../src/core/storage', () => ({ load: jest.fn(async () => null), save: jest.fn(async () => {}) }));
 
 describe('the themes of the phone', () => {
-  it('open in Octo, black with the aqua accent, and keep the look of before as Old', () => {
-    expect(THEME_CHOICES).toEqual(['octo', 'gray', 'light', 'old', 'system']);
-    expect(DEFAULT_THEME).toBe('octo');
+  it('open in Gray, keep Octo black with the aqua accent, and keep the look of before as Old', () => {
+    expect(THEME_CHOICES).toEqual(['gray', 'octo', 'light', 'old', 'system']);
+    expect(DEFAULT_THEME).toBe('gray');
     expect(THEMES.octo).toMatchObject({ bg: '#000000', surface: '#0a0b0c', surfaceRaised: '#141718', border: '#1a1d1f', accent: '#35fddc', accentInk: '#04201c', link: '#7dfee8', termBg: '#000000' });
     expect(THEMES.old).toMatchObject({ bg: '#0e0e13', accent: '#e85eb6', link: '#6e96ff' });
     expect(THEMES.gray.accent).toBe(THEMES.octo.accent);
@@ -30,17 +30,17 @@ describe('the themes of the phone', () => {
     expect(ACCENT_DEFAULT).toBe(THEMES.octo.accent);
   });
 
-  it('follow the system between Octo and Light', () => {
-    expect(resolveTheme('system', false)).toBe('octo');
+  it('follow the system between Gray and Light', () => {
+    expect(resolveTheme('system', false)).toBe('gray');
     expect(resolveTheme('system', true)).toBe('light');
     expect(resolveTheme('old', true)).toBe('old');
   });
 
-  it('move everyone who had the dark theme of before to Octo, and forget a color that is not one', () => {
-    expect(readSettings({ theme: 'dark' as never })).toMatchObject({ theme: 'octo', accent: null });
+  it('move everyone who had the dark theme of before to Gray, and forget a color that is not one', () => {
+    expect(readSettings({ theme: 'dark' as never })).toMatchObject({ theme: 'gray', accent: null });
     expect(readSettings({ theme: 'old', accent: '#FF8A4C' })).toMatchObject({ theme: 'old', accent: '#ff8a4c' });
     expect(readSettings({ accent: 'orange' })).toMatchObject({ accent: null });
-    expect(readSettings(null)).toMatchObject({ theme: 'octo', accent: null, layout: 'list', haptics: true, reduced: false });
+    expect(readSettings(null)).toMatchObject({ theme: 'gray', accent: null, layout: 'list', haptics: true, reduced: false });
   });
 });
 

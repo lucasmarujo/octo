@@ -129,7 +129,7 @@
     where: null,
     worktree: false,
     bypass: false,
-    theme: 'dark',
+    theme: M.DEFAULT_THEME,
     layout: 'list',
     haptics: true,
     reduced: false,
@@ -1761,7 +1761,7 @@
 
   function setTheme(theme) {
     state.theme = theme;
-    storage.set(THEME_KEY, theme === 'dark' ? null : theme);
+    storage.set(THEME_KEY, theme === M.DEFAULT_THEME ? null : theme);
     applyTheme();
   }
 
@@ -1904,7 +1904,7 @@
   }
 
   function boot() {
-    state.theme = storage.get(THEME_KEY) || 'dark';
+    state.theme = storage.get(THEME_KEY) || M.DEFAULT_THEME;
     state.layout = storage.get(LAYOUT_KEY) === 'board' ? 'board' : 'list';
     state.haptics = storage.get(HAPTICS_KEY) !== '0';
     state.reduced = storage.get(MOTION_KEY) === 'reduce';

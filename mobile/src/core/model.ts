@@ -75,8 +75,8 @@ type Model = {
 
 const model: Model = require('../../../src/pwa/web/model.js');
 
-export const THEME_CHOICES: ThemeChoice[] = ['octo', 'gray', 'light', 'old', 'system'];
-export const DEFAULT_THEME: ThemeName = 'octo';
+export const THEME_CHOICES: ThemeChoice[] = ['gray', 'octo', 'light', 'old', 'system'];
+export const DEFAULT_THEME: ThemeName = 'gray';
 const SYSTEM_LIGHT: ThemeName = 'light';
 
 export function resolveTheme(choice: ThemeChoice, prefersLight: boolean): ThemeName {
