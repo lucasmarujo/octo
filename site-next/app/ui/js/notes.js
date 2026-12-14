@@ -7,6 +7,26 @@ const SEEN_KEY = 'octo.notesSeen';
 
 export const NOTES = [
   {
+    version: '0.2.71',
+    date: '2026-12-14',
+    en: [
+      'A new sidebar: switch devices from the top, see what needs you, and right-click bots and sessions for their menus.',
+      'The Octo page is now a hub with Overview, Chat, Decisions, Activity, Projects and Settings.',
+      'The island plays your music: track, seek, volume and the audio source, next to the bots that wait for you.',
+      'Cancel or send a dictation from the pill, or press Esc. A lock shows when it keeps listening.',
+      'Follow a session on your iPhone in a Live Activity, and use Octo on Apple Watch and Wear OS.',
+      'Gray is the default theme. Selecting text in an agent now lands on the rows under the pointer at any zoom.',
+    ],
+    'pt-BR': [
+      'Sidebar nova: troque de dispositivo no topo, veja o que precisa de você e use o clique direito em bots e sessões.',
+      'A página do Octo virou um hub com Visão geral, Conversa, Decisões, Atividade, Projetos e Ajustes.',
+      'A ilha toca sua música: faixa, avanço, volume e a fonte de áudio, ao lado dos bots que esperam você.',
+      'Cancele ou envie um ditado pela pílula, ou aperte Esc. Um cadeado aparece quando ela fica ouvindo.',
+      'Acompanhe uma sessão no iPhone numa Atividade ao Vivo, e use o Octo no Apple Watch e no Wear OS.',
+      'O Gray virou o tema padrão. Selecionar texto num agente agora pega as linhas sob o mouse em qualquer zoom.',
+    ],
+  },
+  {
     version: '0.2.70',
     date: '2026-12-14',
     en: [
