@@ -5,6 +5,7 @@ use clap::Subcommand;
 
 use super::agent_kind;
 use super::device::DeviceCommand;
+use super::media::MediaCommand;
 use crate::agent_updates;
 use crate::cli::print_json;
 use crate::connectors::Category;
@@ -81,6 +82,7 @@ pub enum Local {
     DefenderSkip,
     CommitInfo { agent: AgentId, hash: String },
     Device(DeviceCommand),
+    Media(MediaCommand),
     ConnectorCatalog { query: String, category: Option<Category> },
     ConnectorLogin { id: Option<String>, url: Option<String>, name: Option<String>, no_browser: bool },
 }
@@ -197,6 +199,7 @@ impl Local {
             Local::Device(_) => {
                 return refused("device commands manage the devices of this computer; leave out --device".into());
             }
+            Local::Media(_) => "media control",
         };
         refused(format!("{name} cannot run on a device yet"))
     }
@@ -259,6 +262,7 @@ impl Local {
                 done("the Windows Defender exclusion will not be offered again", json)
             }
             Local::Device(command) => command.run(hub, json),
+            Local::Media(command) => command.run(hub.store().home(), json),
             Local::ConnectorCatalog { query, category } => super::connector::catalog(&query, category, json),
             Local::ConnectorLogin { id, url, name, no_browser } => super::connector::login(
                 hub.store().home(),

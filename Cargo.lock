@@ -3077,6 +3077,7 @@ dependencies = [
  "vt100",
  "webpki-roots",
  "which",
+ "windows",
 ]
 
 [[package]]

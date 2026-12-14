@@ -27,6 +27,7 @@ pub mod install;
 pub mod launch;
 pub mod login_path;
 pub mod mcp;
+pub mod media;
 pub mod migrate;
 pub mod model;
 pub mod models;

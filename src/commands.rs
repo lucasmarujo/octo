@@ -23,6 +23,7 @@ mod draft;
 mod group;
 mod local;
 pub(crate) mod manage;
+mod media;
 mod orchestrate;
 #[cfg(test)]
 mod parity;
@@ -35,6 +36,7 @@ use draft::Drafting;
 use group::GroupCommand;
 use local::{AgentsCommand, DefenderCommand, Local, SettingsCommand};
 use manage::{FocusCommand, Listing, MuteCommand, Patch, ProfileCommand, RoutineCommand, ViewCommand};
+use media::MediaCommand;
 use orchestrate::OrchestratorCommand;
 
 const DEFAULT_PEEK_ROWS: u16 = 8;
@@ -601,6 +603,11 @@ pub enum Remote {
         #[command(subcommand)]
         command: DeviceCommand,
     },
+    #[command(about = "Control what is playing on this computer: the island's player")]
+    Media {
+        #[command(subcommand)]
+        command: MediaCommand,
+    },
     #[command(about = "List the files a commit of an agent changed")]
     Commit { id: AgentId, hash: String },
     #[command(about = "Show token consumption per agent, project and kind")]
@@ -696,6 +703,7 @@ impl Remote {
             Remote::Agents { command } => return Ok(Request::Local(command.local())),
             Remote::Defender { command } => return Ok(Request::Local(command.local())),
             Remote::Device { command } => return Ok(Request::Local(Local::Device(command))),
+            Remote::Media { command } => return Ok(Request::Local(Local::Media(command))),
             Remote::Commit { id, hash } => return Ok(Request::Local(Local::CommitInfo { agent: id, hash })),
             Remote::Consumption => PhoneMsg::Consumption,
             Remote::Spend { today, days, from, to, all } => {
@@ -1001,6 +1009,7 @@ mod tests {
         assert_eq!(local(&["defender", "exclude"]), Local::DefenderExclude);
         assert_eq!(local(&["defender", "skip"]), Local::DefenderSkip);
         assert_eq!(local(&["commit", "3", "abc1234"]), Local::CommitInfo { agent: 3, hash: "abc1234".into() });
+        assert_eq!(local(&["media", "toggle"]), Local::Media(MediaCommand::Toggle { source: None }));
         assert_eq!(local(&["device", "list"]), Local::Device(DeviceCommand::List { wait: 8 }));
         assert_eq!(
             local(&["device", "add-server", "build.example", "--user", "deploy", "--password-stdin"]),
