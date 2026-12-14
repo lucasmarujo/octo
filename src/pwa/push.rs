@@ -26,6 +26,7 @@ const MAX_ID: usize = 64;
 const MAX_TOKEN: usize = 128;
 const TOKEN_PREFIXES: [&str; 2] = ["ExponentPushToken[", "ExpoPushToken["];
 const TOKEN_END: char = ']';
+const TITLE: &str = "Octo";
 const CHANNEL: &str = "agents";
 const SOUND: &str = "default";
 const PRIORITY: &str = "high";
@@ -65,6 +66,7 @@ pub enum Payload {
 #[serde(rename_all = "camelCase")]
 pub struct Message {
     pub to: String,
+    pub title: &'static str,
     pub body: String,
     pub data: Payload,
     pub sound: &'static str,
@@ -76,6 +78,14 @@ pub struct Message {
 struct Answer {
     #[serde(default)]
     data: Vec<Ticket>,
+    #[serde(default)]
+    errors: Vec<ApiError>,
+}
+
+#[derive(Deserialize)]
+struct ApiError {
+    #[serde(default)]
+    code: String,
 }
 
 #[derive(Deserialize, Default)]
@@ -90,6 +100,13 @@ struct Ticket {
 struct Details {
     #[serde(default)]
     error: Option<String>,
+}
+
+impl Ticket {
+    fn error_code(&self) -> Option<&str> {
+        (self.status == FAILED)
+            .then(|| self.details.as_ref().and_then(|details| details.error.as_deref()).unwrap_or("unknown"))
+    }
 }
 
 pub fn path(home: &Home) -> PathBuf {
@@ -156,6 +173,7 @@ pub fn messages(phones: &[Phone], alerts: &[Alert]) -> Vec<Message> {
         .flat_map(|phone| {
             alerts.iter().map(move |alert| Message {
                 to: phone.token.clone(),
+                title: TITLE,
                 body: alert.message(),
                 data: Payload::Agent(Target { device: phone.device.clone(), agent: alert.id }),
                 sound: SOUND,
@@ -172,6 +190,7 @@ pub fn moved(phones: &[Phone], address: &str) -> Vec<Message> {
         .filter(|phone| phone.address.as_deref() != Some(address))
         .map(|phone| Message {
             to: phone.token.clone(),
+            title: TITLE,
             body: MOVED_BODY.to_string(),
             data: Payload::Moved(Moved { device: phone.device.clone(), moved: address.to_string() }),
             sound: SOUND,
@@ -181,22 +200,19 @@ pub fn moved(phones: &[Phone], address: &str) -> Vec<Message> {
         .collect()
 }
 
-pub fn unregistered(batch: &[Message], answer: &[u8]) -> Vec<String> {
-    let Ok(answer) = serde_json::from_slice::<Answer>(answer) else { return Vec::new() };
+fn unregistered(batch: &[Message], tickets: &[Ticket]) -> Vec<String> {
     batch
         .iter()
-        .zip(answer.data)
-        .filter(|(_, ticket)| {
-            ticket.status == FAILED
-                && ticket.details.as_ref().and_then(|details| details.error.as_deref()) == Some(UNREGISTERED)
-        })
+        .zip(tickets)
+        .filter(|(_, ticket)| ticket.error_code() == Some(UNREGISTERED))
         .map(|(message, _)| message.to.clone())
         .collect()
 }
 
-fn post(url: &str, batch: &[Message]) -> io::Result<Vec<u8>> {
+fn post(url: &str, batch: &[Message]) -> io::Result<Answer> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(TIMEOUT))
+        .http_status_as_error(false)
         .https_only(url.starts_with("https://"))
         .user_agent(format!("orkai/{}", env!("CARGO_PKG_VERSION")))
         .build()
@@ -208,19 +224,42 @@ fn post(url: &str, batch: &[Message]) -> io::Result<Vec<u8>> {
         .header("Content-Type", "application/json")
         .send(body)
         .map_err(|e| io::Error::other(format!("{url}: {e}")))?;
-    response
+    let status = response.status();
+    let body = response
         .body_mut()
         .with_config()
         .limit(MAX_ANSWER_BYTES)
         .read_to_vec()
-        .map_err(|e| io::Error::other(format!("{url}: {e}")))
+        .map_err(|e| io::Error::other(format!("{url}: {e}")))?;
+    let answer = serde_json::from_slice::<Answer>(&body);
+    if !status.is_success() {
+        let code = answer
+            .ok()
+            .and_then(|answer| answer.errors.into_iter().next())
+            .map(|error| error.code)
+            .filter(|code| plain_id(code));
+        let code = code.as_deref().unwrap_or("unknown");
+        return Err(io::Error::other(format!("Expo HTTP {} ({code})", status.as_u16())));
+    }
+    answer.map_err(|_| io::Error::other("invalid Expo push response"))
 }
 
 fn send(home: &Home, url: &str, outgoing: &[Message]) {
     let mut gone = HashSet::new();
     for batch in outgoing.chunks(BATCH) {
         match post(url, batch) {
-            Ok(answer) => gone.extend(unregistered(batch, &answer)),
+            Ok(answer) => {
+                let codes: HashSet<_> = answer.data.iter().filter_map(Ticket::error_code).collect();
+                for code in codes {
+                    let code = if plain_id(code) { code } else { "unknown" };
+                    bridge::diag(home, &format!("Expo rejected a phone notification: {code}"));
+                }
+                if answer.data.len() == batch.len() {
+                    gone.extend(unregistered(batch, &answer.data));
+                } else {
+                    bridge::diag(home, "Expo returned an unexpected number of push tickets");
+                }
+            }
             Err(error) => bridge::diag(home, &format!("could not notify the phones: {error}")),
         }
     }
@@ -432,12 +471,11 @@ mod tests {
         let list = [phone("c1", TOKEN, "d1"), phone("c2", OTHER, "d2"), phone("c3", "ExponentPushToken[zz]", "d3")];
         let batch = messages(&list, &[alert(1, "a", AgentState::Done)]);
         let answer = br#"{"data":[{"status":"ok","id":"1"},{"status":"error","message":"gone","details":{"error":"DeviceNotRegistered"}},{"status":"error","details":{"error":"MessageRateExceeded"}}]}"#;
-        assert_eq!(unregistered(&batch, answer), [OTHER]);
-        assert!(unregistered(&batch, b"not json").is_empty());
-        assert!(unregistered(&batch, br#"{"errors":[{"code":"PUSH_TOO_MANY_EXPERIENCE_IDS"}]}"#).is_empty());
+        let answer: Answer = serde_json::from_slice(answer).unwrap();
+        assert_eq!(unregistered(&batch, &answer.data), [OTHER]);
     }
 
-    fn push_service(answer: &'static str) -> (String, mpsc::Receiver<String>) {
+    fn push_service_with_status(status: &'static str, answer: &'static str) -> (String, mpsc::Receiver<String>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/--/api/v2/push/send", listener.local_addr().unwrap());
         let (tx, rx) = mpsc::channel();
@@ -463,10 +501,26 @@ mod tests {
                     }
                 }
             }
-            write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}", answer.len()).unwrap();
+            write!(stream, "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}", answer.len()).unwrap();
             tx.send(String::from_utf8(request).unwrap()).unwrap();
         });
         (url, rx)
+    }
+
+    fn push_service(answer: &'static str) -> (String, mpsc::Receiver<String>) {
+        push_service_with_status("200 OK", answer)
+    }
+
+    #[test]
+    fn expo_http_errors_preserve_only_the_status_and_error_code() {
+        let (url, rx) = push_service_with_status(
+            "400 Bad Request",
+            r#"{"errors":[{"code":"PUSH_TOO_MANY_EXPERIENCE_IDS","message":"private ExponentPushToken[xxxxxxxxxxxxxxxxxxxxxx]"}]}"#,
+        );
+        let batch = messages(&[phone("c1", TOKEN, "d1")], &[alert(3, "fix-login", AgentState::Done)]);
+        let error = post(&url, &batch).err().unwrap();
+        rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert_eq!(error.to_string(), "Expo HTTP 400 (PUSH_TOO_MANY_EXPERIENCE_IDS)");
     }
 
     #[test]
@@ -484,7 +538,27 @@ mod tests {
         assert_eq!(body[0]["to"], TOKEN);
         assert_eq!(body[1]["to"], OTHER);
         assert_eq!(body[0]["body"], "fix-login finished");
+        assert_eq!(body[0]["title"], "Octo");
+        assert_eq!(body[0]["channelId"], "agents");
+        assert_eq!(body[0]["sound"], "default");
         assert_eq!(phones(&home), [phone("c1", TOKEN, "d1")], "the uninstalled phone gets no more pushes");
+        std::fs::remove_dir_all(home.root()).unwrap();
+    }
+
+    #[test]
+    fn push_credential_errors_are_logged_without_tokens_or_messages() {
+        let home = home();
+        register(&home, Some("c1"), Some(&push(TOKEN, "d1")));
+        let (url, rx) = push_service(
+            r#"{"data":[{"status":"error","message":"private ExponentPushToken[xxxxxxxxxxxxxxxxxxxxxx]","details":{"error":"InvalidCredentials"}}]}"#,
+        );
+        deliver_to(&home, &url, &[alert(3, "fix-login", AgentState::Done)]);
+        rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        let log = std::fs::read_to_string(home.root().join("pwa.log")).unwrap();
+        assert!(log.contains("InvalidCredentials"));
+        assert!(!log.contains(TOKEN));
+        assert!(!log.contains("private"));
+        assert_eq!(phones(&home).len(), 1);
         std::fs::remove_dir_all(home.root()).unwrap();
     }
 
@@ -497,6 +571,7 @@ mod tests {
             serde_json::json!([
                 {
                     "to": TOKEN,
+                    "title": "Octo",
                     "body": MOVED_BODY,
                     "data": { "device": "d1", "moved": "https://new.trycloudflare.com" },
                     "sound": "default",
@@ -505,6 +580,7 @@ mod tests {
                 },
                 {
                     "to": OTHER,
+                    "title": "Octo",
                     "body": MOVED_BODY,
                     "data": { "device": "d2", "moved": "https://new.trycloudflare.com" },
                     "sound": "default",

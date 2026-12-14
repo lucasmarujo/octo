@@ -3,13 +3,15 @@ const GOOGLE_SERVICES = process.env.GOOGLE_SERVICES_JSON;
 const STORE = process.env.EAS_BUILD_PROFILE === 'production';
 const NOTIFICATIONS = 'expo-notifications';
 
-function storePush(plugin) {
-  if (!STORE || !Array.isArray(plugin) || plugin[0] !== NOTIFICATIONS) return plugin;
-  return [NOTIFICATIONS, { ...plugin[1], mode: 'production' }];
+function configurePush(plugin, channel) {
+  if (!Array.isArray(plugin) || plugin[0] !== NOTIFICATIONS) return plugin;
+  const options = { ...plugin[1], defaultChannel: channel };
+  if (STORE) options.mode = 'production';
+  return [NOTIFICATIONS, options];
 }
 
 module.exports = ({ config }) => {
-  const plugins = config.plugins.map(storePush);
+  const plugins = config.plugins.map(plugin => configurePush(plugin, config.extra.notifications.channel));
   return {
     ...config,
     android: GOOGLE_SERVICES ? { ...config.android, googleServicesFile: GOOGLE_SERVICES } : config.android,

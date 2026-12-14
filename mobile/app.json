@@ -2,7 +2,7 @@
   "expo": {
     "name": "Octo",
     "slug": "octo",
-    "version": "1.0.4",
+    "version": "1.0.5",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "scheme": "octo",
@@ -121,6 +121,9 @@
     ],
     "owner": "lucasdevmj",
     "extra": {
+      "notifications": {
+        "channel": "agents"
+      },
       "eas": {
         "projectId": "e9e00bc4-1375-462d-b167-2a094db3076e"
       }

@@ -7,9 +7,11 @@ import type { Links } from './links';
 import { openDevice } from './nav';
 import { latestMoves, movedTarget, push, pushTarget, shown } from './push';
 
-const CHANNEL = 'agents';
 const CHANNEL_NAME = 'Agents';
+const PUSH_RETRY_DELAYS = [1000, 3000];
+const PUSH_PROJECT = app.expo.extra.eas.projectId;
 let asked = false;
+let registration: Promise<void> | null = null;
 
 function open(links: Links, data: unknown): void {
   const moved = movedTarget(data);
@@ -33,9 +35,14 @@ async function followDelivered(links: Links): Promise<void> {
   }
 }
 
-export async function syncPush(ask: boolean): Promise<void> {
+async function registerPush(ask: boolean): Promise<void> {
   try {
-    if (Platform.OS === 'android') await Notifications.setNotificationChannelAsync(CHANNEL, { name: CHANNEL_NAME, importance: Notifications.AndroidImportance.HIGH });
+    if (Platform.OS === 'android') {
+      await Notifications.setNotificationChannelAsync(app.expo.extra.notifications.channel, {
+        name: CHANNEL_NAME,
+        importance: Notifications.AndroidImportance.HIGH,
+      });
+    }
     let status = await Notifications.getPermissionsAsync();
     if (!status.granted && ask && status.canAskAgain && !asked) {
       asked = true;
@@ -46,11 +53,27 @@ export async function syncPush(ask: boolean): Promise<void> {
       return;
     }
     if (push.get().token) return;
-    const token = await Notifications.getExpoPushTokenAsync({ projectId: app.expo.extra.eas.projectId });
-    push.set({ known: true, token: token.data });
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        const token = await Notifications.getExpoPushTokenAsync({ projectId: PUSH_PROJECT });
+        push.set({ known: true, token: token.data });
+        return;
+      } catch {
+        const delay = PUSH_RETRY_DELAYS[attempt];
+        if (delay === undefined) throw new Error('Expo push registration failed');
+        await new Promise(resolve => setTimeout(resolve, delay));
+      }
+    }
   } catch {
-    return;
+    console.warn('Octo could not register for system push notifications');
   }
+}
+
+export function syncPush(ask: boolean): Promise<void> {
+  registration ??= registerPush(ask).finally(() => {
+    registration = null;
+  });
+  return registration;
 }
 
 export function startNotifications(links: Links): void {

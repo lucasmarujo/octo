@@ -7,6 +7,16 @@ const SEEN_KEY = 'octo.notesSeen';
 
 export const NOTES = [
   {
+    version: '0.2.70',
+    date: '2026-12-14',
+    en: [
+      'Receive agent alerts in your phone’s notification center, including when Octo is closed.',
+    ],
+    'pt-BR': [
+      'Receba os alertas dos agentes na central de notificações do celular, inclusive com o Octo fechado.',
+    ],
+  },
+  {
     version: '0.2.69',
     date: '2026-12-14',
     en: [

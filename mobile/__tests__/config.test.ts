@@ -31,10 +31,10 @@ describe('the store builds', () => {
     };
     const local = config({});
     expect(local.android.googleServicesFile).toBeUndefined();
-    expect(local.plugins).toContainEqual(['expo-notifications', { icon: './assets/notification-icon.png', color: '#35fddc' }]);
+    expect(local.plugins).toContainEqual(['expo-notifications', { icon: './assets/notification-icon.png', color: '#35fddc', defaultChannel: app.expo.extra.notifications.channel }]);
     const store = config({ GOOGLE_SERVICES_JSON: '/eas/google-services.json', EAS_BUILD_PROFILE: 'production' });
     expect(store.android.googleServicesFile).toBe('/eas/google-services.json');
-    expect(store.plugins).toContainEqual(['expo-notifications', { icon: './assets/notification-icon.png', color: '#35fddc', mode: 'production' }]);
+    expect(store.plugins).toContainEqual(['expo-notifications', { icon: './assets/notification-icon.png', color: '#35fddc', defaultChannel: 'agents', mode: 'production' }]);
   });
 
   it('say what the camera and the library are for when a file is attached to a task, and never ask for the microphone or the storage', () => {
