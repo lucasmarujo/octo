@@ -1,5 +1,5 @@
 [
-  {"id": "github", "name": "GitHub", "category": "developer", "url": "https://api.githubcopilot.com/mcp/", "transport": "streamable_http", "auth": "oauth", "docs": "https://github.com/github/github-mcp-server/blob/main/docs/remote-server.md"},
+  {"id": "github", "name": "GitHub", "category": "developer", "url": "https://api.githubcopilot.com/mcp/", "transport": "streamable_http", "auth": "api_key", "docs": "https://github.com/github/github-mcp-server/blob/main/docs/remote-server.md"},
   {"id": "gitlab", "name": "GitLab", "category": "developer", "url": "https://gitlab.com/api/v4/mcp", "transport": "streamable_http", "auth": "oauth", "docs": "https://docs.gitlab.com/user/gitlab_duo/model_context_protocol/mcp_server/"},
   {"id": "notion", "name": "Notion", "category": "productivity", "url": "https://mcp.notion.com/mcp", "transport": "streamable_http", "auth": "oauth", "docs": "https://developers.notion.com/guides/mcp/get-started-with-mcp"},
   {"id": "linear", "name": "Linear", "category": "project_management", "url": "https://mcp.linear.app/mcp", "transport": "streamable_http", "auth": "oauth", "docs": "https://linear.app/docs/mcp"},

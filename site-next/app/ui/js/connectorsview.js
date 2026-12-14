@@ -7,7 +7,7 @@ import { ICON_ARROW_UP_RIGHT, ICON_CHECK, ICON_COPY, ICON_LINK, ICON_LOCK, ICON_
 import { segmented, toggle } from './settings.js';
 import { state } from './state.js';
 import { toast } from './toast.js';
-import { send } from './transport.js';
+import { invoke, send } from './transport.js';
 import {
   ALL_CATEGORIES, AUTH_API_KEY, AUTH_NONE, AUTH_OAUTH, CONNECTORS_TAB, LOGIN_POLL_MS, MAX_CONNECTOR_NAME, SEARCH_DEBOUNCE_MS, TEST_WAIT_MS,
   agoText, authLabel, categoriesOf, categoryLabel, clockText, connectMessage, connectedRows, connectionByUrl, connectionFor, connectorState, connectorsMessage, connectorsOf, disconnectMessage,
@@ -15,6 +15,8 @@ import {
 } from './connectors.js';
 
 const CUSTOM_MARK = 'custom-';
+const GITHUB = 'github';
+const GITHUB_TOKEN_DOCS = 'https://docs.github.com/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens';
 
 const store = { catalog: [], connections: [], loaded: false };
 const checks = new Map();
@@ -265,17 +267,22 @@ function keyTitle() {
 function drawKey() {
   const { target } = flow;
   const values = flow.values;
+  const github = target.id === GITHUB;
+  const keyLabel = github ? t('GitHub personal access token') : t('Key');
   const name = h('input', { class: 'field', type: 'text', spellcheck: 'false', autocomplete: 'off', maxlength: String(MAX_CONNECTOR_NAME), value: values.name, placeholder: t('Internal wiki'), oninput: (event) => { values.name = event.target.value; } });
   const url = h('input', { class: 'field', type: 'text', spellcheck: 'false', autocomplete: 'off', inputmode: 'url', value: values.url, placeholder: 'https://wiki.example.com/mcp', oninput: (event) => { values.url = event.target.value; } });
   const header = h('input', { class: 'field', type: 'text', spellcheck: 'false', autocomplete: 'off', value: values.header, placeholder: 'Authorization', oninput: (event) => { values.header = event.target.value; } });
-  const key = h('input', { class: 'field connector-key', type: 'password', spellcheck: 'false', autocomplete: 'off', 'aria-label': t('API key') });
+  const key = h('input', { class: 'field connector-key', type: 'password', spellcheck: 'false', autocomplete: 'off', 'aria-label': github ? keyLabel : t('API key') });
   const reveal = h('button', { class: 'link-button connector-reveal', type: 'button', 'aria-pressed': 'false', onclick: () => {
     const shown = key.type === 'password';
     key.type = shown ? 'text' : 'password';
     reveal.textContent = shown ? t('Hide') : t('Show');
     reveal.setAttribute('aria-pressed', String(shown));
   } }, t('Show'));
-  const keyFields = h('div', { class: 'connector-fields', hidden: values.auth !== AUTH_API_KEY }, labeled(t('Header name'), header, t('Empty sends Authorization: Bearer with the key')), h('div', { class: 'connector-field' }, h('span', { class: 'bots-label' }, t('Key')), h('div', { class: 'connector-key-row' }, key, reveal)));
+  const keyHelp = github
+    ? h('button', { class: 'link-button', type: 'button', onclick: () => invoke('open_link', { url: GITHUB_TOKEN_DOCS }).catch((err) => toast(String(err), 'warn')) }, t('How to create a GitHub token'))
+    : labeled(t('Header name'), header, t('Empty sends Authorization: Bearer with the key'));
+  const keyFields = h('div', { class: 'connector-fields', hidden: values.auth !== AUTH_API_KEY }, keyHelp, h('div', { class: 'connector-field' }, h('span', { class: 'bots-label' }, keyLabel), h('div', { class: 'connector-key-row' }, key, reveal)));
   const kind = target.custom ? segmented(KEY_AUTHS.map(([auth, text]) => [auth, t(text)]), values.auth, (auth) => { values.auth = auth; keyFields.hidden = auth !== AUTH_API_KEY; flow.refs.note.hidden = auth !== AUTH_API_KEY; }, t('Sign-in')) : null;
   const problem = h('p', { class: 'connector-problem', role: 'alert' }, flow.problem || '');
   const result = h('div', { class: 'connector-result', role: 'status', hidden: true });
@@ -369,7 +376,7 @@ function submitKey() {
 }
 
 function openKey(target) {
-  flow = { kind: 'key', target: { ...target }, step: 'form', awaiting: false, created: false, problem: '', refs: null, values: { name: target.custom ? '' : target.name, url: target.url || '', header: target.header || '', auth: target.custom ? AUTH_API_KEY : target.auth } };
+  flow = { kind: 'key', target: { ...target }, step: 'form', awaiting: false, created: false, problem: '', refs: null, values: { name: target.custom ? '' : target.name, url: target.url || '', header: target.id === GITHUB ? '' : target.header || '', auth: target.custom ? AUTH_API_KEY : target.auth } };
   drawKey();
 }
 
@@ -400,7 +407,11 @@ export function connectEntry(id) {
 }
 
 function signInAgain(connection) {
-  connectTarget(targetOfConnection(connection));
+  const target = targetOfConnection(connection);
+  if (target.id === GITHUB && store.catalog.some((entry) => entry.id === GITHUB && entry.auth === AUTH_API_KEY)) {
+    target.auth = AUTH_API_KEY;
+  }
+  connectTarget(target);
 }
 
 async function disconnect(connection) {

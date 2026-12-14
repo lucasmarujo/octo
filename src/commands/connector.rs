@@ -296,10 +296,10 @@ mod tests {
 
     #[test]
     fn an_oauth_connector_signs_in_here_and_never_reads_a_key() {
-        let Request::Local(local) = request(&["add", "github", "--no-browser"], "must-not-be-read").unwrap() else {
+        let Request::Local(local) = request(&["add", "linear", "--no-browser"], "must-not-be-read").unwrap() else {
             panic!("not local")
         };
-        assert_eq!(local, Local::ConnectorLogin { id: Some("github".into()), url: None, name: None, no_browser: true });
+        assert_eq!(local, Local::ConnectorLogin { id: Some("linear".into()), url: None, name: None, no_browser: true });
         let Request::Local(local) = request(&["add", "https://mcp.example.com/mcp", "--name", "Mine"], "").unwrap()
         else {
             panic!("not local")
@@ -332,11 +332,11 @@ mod tests {
     }
 
     #[test]
-    fn a_catalog_entry_that_uses_a_key_asks_for_one() {
-        let keyed = connectors::load().unwrap().into_iter().find(|entry| entry.auth == Auth::ApiKey);
-        if let Some(entry) = keyed {
-            let PhoneMsg::ConnectConnector { auth, api_key, .. } = message(&["add", &entry.id]) else { panic!() };
-            assert_eq!((auth, api_key), (Some(Auth::ApiKey), Some(ApiKey::new("typed-key"))));
+    fn github_asks_for_a_personal_access_token_by_id_or_url() {
+        let github = connectors::load().unwrap().into_iter().find(|entry| entry.id == "github").unwrap();
+        for target in [github.id.as_str(), github.url.as_str()] {
+            let PhoneMsg::ConnectConnector { auth, api_key, header, .. } = message(&["add", target]) else { panic!() };
+            assert_eq!((auth, api_key, header), (Some(Auth::ApiKey), Some(ApiKey::new("typed-key")), None));
         }
     }
 
@@ -360,7 +360,7 @@ mod tests {
         for line in [
             ["add", "github", "--auth", "oauth", "--api-key-stdin"].as_slice(),
             ["add", "github", "--auth", "none", "--api-key-stdin"].as_slice(),
-            ["add", "github", "--header", "X-Key"].as_slice(),
+            ["add", "linear", "--header", "X-Key"].as_slice(),
             ["add", "github", "--auth", "none", "--header", "X-Key"].as_slice(),
         ] {
             assert!(request(line, "k").is_err(), "{line:?}");

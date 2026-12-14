@@ -6719,7 +6719,7 @@ test('the Connectors page draws a card per app with the real icon, the auth badg
   assert.equal(card('supabase').dataset.state, 'needsLogin');
   assert.equal(card('notion').dataset.state, 'off');
   assert.equal(card('linear').dataset.state, 'available');
-  assert.equal(badgeOf(card('github')), 'OAuth');
+  assert.equal(badgeOf(card('github')), 'API key');
   assert.equal(badgeOf(card('exa')), 'No login');
   assert.equal(badgeOf(card('context7')), 'API key');
   const github = tileOf(card('github'));
@@ -6794,13 +6794,13 @@ test('the OAuth dialog goes from start to waiting with a link to copy, and ends 
 test('the OAuth dialog fails when the core refuses, when the link expires, and can be tried again', async (context) => {
   const { connectors, dialog, asked, press } = await paintConnectors(context);
   connectors.onConnectors(listing([]));
-  connectors.connectEntry('github');
+  connectors.connectEntry('linear');
   press(dialog, 'Continue in your browser');
-  assert.equal(connectors.connectorNotice({ type: 'notice', tone: 'warn', text: 'could not find how to sign in to api.githubcopilot.com' }), true, 'the notice is shown in the dialog');
+  assert.equal(connectors.connectorNotice({ type: 'notice', tone: 'warn', text: 'could not find how to sign in to mcp.linear.app' }), true, 'the notice is shown in the dialog');
   assert.match(dialog.text, /could not find how to sign in/);
   press(dialog, 'Try again');
   assert.equal(asked.filter((message) => message.type === 'connectConnector').length, 2);
-  connectors.onConnectorLogin({ type: 'connectorLogin', id: 'github', url: 'https://github.com/login/oauth' });
+  connectors.onConnectorLogin({ type: 'connectorLogin', id: 'linear', url: 'https://linear.app/oauth/authorize' });
   assert.equal(connectors.connectorNotice({ type: 'notice', tone: 'warn', text: 'unrelated' }), false, 'once the browser is open an unrelated notice is not ours');
   const { LOGIN_WAIT_MS } = await import('../js/connectors.js');
   const realNow = Date.now;
@@ -6813,6 +6813,26 @@ test('the OAuth dialog fails when the core refuses, when the link expires, and c
 });
 
 const textInputs = (dialog) => dialog.all((node) => node.tag === 'input' && node.attributes.get('type') === 'text');
+
+test('GitHub asks for a masked personal access token, including when reconnecting an old OAuth connection', async (context) => {
+  const { connectors, dialog, asked, byClass, press } = await paintConnectors(context);
+  connectors.onConnectors(listing([]));
+  connectors.connectEntry('github');
+  assert.match(dialog.text, /GitHub personal access token/);
+  assert.equal(byClass('connector-key', dialog)[0].attributes.get('type'), 'password');
+  press(dialog, 'Cancel');
+
+  const github = connectorCatalog().find((entry) => entry.id === 'github');
+  connectors.onConnectors(listing([connectionOf(github.id, 'needs_login', { name: github.name, url: github.url })]));
+  connectors.renderConnectors();
+  press(byClass('connector-card').find((card) => card.dataset.id === github.id), 'Sign in');
+  const [key] = byClass('connector-key', dialog);
+  assert.equal(key.attributes.get('aria-label'), 'GitHub personal access token');
+  key.value = 'fake-github-token';
+  press(dialog, 'Test & save');
+  assert.deepEqual(asked.at(-1), { type: 'connectConnector', id: 'github', auth: 'api_key', apiKey: 'fake-github-token' });
+  assert.equal(key.value, '');
+});
 
 test('the API key dialog validates, sends the key once, clears it, tests the server and shows the tools', async (context) => {
   const { connectors, dialog, asked, byClass, press } = await paintConnectors(context);

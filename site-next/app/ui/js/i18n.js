@@ -1315,6 +1315,8 @@ export const PT = {
   Analytics: 'Análise de dados',
   Search: 'Busca',
   'API key': 'Chave de API',
+  'GitHub personal access token': 'Token de acesso pessoal do GitHub',
+  'How to create a GitHub token': 'Como criar um token no GitHub',
   'No login': 'Sem login',
   OAuth: 'OAuth',
   'turn it on in a bot': 'ligue num bot',

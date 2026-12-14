@@ -7,6 +7,16 @@ const SEEN_KEY = 'octo.notesSeen';
 
 export const NOTES = [
   {
+    version: '0.2.69',
+    date: '2026-12-14',
+    en: [
+      'Connect GitHub with a personal access token. Octo stores it in your system keychain.',
+    ],
+    'pt-BR': [
+      'Conecte o GitHub com um token de acesso pessoal. O Octo guarda o token no chaveiro do sistema.',
+    ],
+  },
+  {
     version: '0.2.68',
     date: '2026-12-13',
     en: [
