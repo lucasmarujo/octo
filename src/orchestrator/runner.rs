@@ -29,7 +29,7 @@ use crate::orchestrator::verdict::{
     self, ChatAction, ChatAnswer, Judged, Opinion, Review, Ruling, Verdict, encode_keys, usable_input,
 };
 use crate::orchestrator::{
-    By, ChatEntry, ChatRole, Decision, DecisionStatus, ENGINES, EngineView, How, Input, MAX_DECISIONS,
+    ActivityFilter, By, ChatEntry, ChatRole, Decision, DecisionStatus, ENGINES, EngineView, How, Input, MAX_DECISIONS,
     MAX_ENGINE_PROCESSES, MAX_QUESTION_CHARS, Mode, OrchestratorView, Outcome, Sight, Sighting, Suggestion, UserAnswer,
     cut, instructions, one_line,
 };
@@ -128,6 +128,7 @@ impl Open {
             mode,
             report: self.decision.report.clone(),
             reason: self.octo_reason(credit.by),
+            replied: false,
         }
     }
 
@@ -264,6 +265,7 @@ impl State {
             handled: self.activity.handled(),
             handled_today,
             handled_by_project,
+            today: self.activity.counts(now, local_offset_ms(now)),
             chat: self.talk.entries(),
             thinking: self.thinking,
             problem: self.problem.clone(),
@@ -1148,7 +1150,10 @@ impl Orchestrator {
                     stops.push(id);
                 }
                 open.stage = Stage::Settled;
-                let handled = open.handled(credit, settings.mode_for(&open.decision.project));
+                let handled = Handled {
+                    replied: matches!(input, Input::Text(_)),
+                    ..open.handled(credit, settings.mode_for(&open.decision.project))
+                };
                 let target = Target {
                     agent: open.decision.agent,
                     kind: open.decision.kind,
@@ -1565,11 +1570,11 @@ pub fn save_instructions(hub: &Hub, project: Option<String>, text: String, reply
     });
 }
 
-pub fn activity(hub: &Hub, before: Option<u64>, reply: &Sender<Event>) {
+pub fn activity(hub: &Hub, before: Option<u64>, filter: ActivityFilter, reply: &Sender<Event>) {
     let (journal, job_reply) = (Journal::activity(hub.store().home()), reply.clone());
     hub.jobs().run(ACTIVITY_THREAD, reply, move || {
-        let (items, next) = logs::page(&journal, before);
-        let _ = job_reply.send(Event::Reply(BridgeMsg::OrchestratorActivity { items, next }));
+        let (items, next) = logs::page(&journal, before, &filter);
+        let _ = job_reply.send(Event::Reply(BridgeMsg::OrchestratorActivity { items, next, filter }));
     });
 }
 

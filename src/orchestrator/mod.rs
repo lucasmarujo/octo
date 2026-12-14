@@ -171,6 +171,66 @@ pub struct ActivityEntry {
     pub report: String,
     #[serde(default)]
     pub reason: String,
+    #[serde(default)]
+    pub replied: bool,
+}
+
+impl ActivityEntry {
+    pub fn kind_of(&self) -> Option<ActivityKind> {
+        match self.outcome {
+            Outcome::Answered if self.replied => Some(ActivityKind::Replied),
+            Outcome::Answered => Some(ActivityKind::Allowed),
+            Outcome::Denied => Some(ActivityKind::Denied),
+            Outcome::Escalated => Some(ActivityKind::Asked),
+            Outcome::Failed | Outcome::Finished => None,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum ActivityKind {
+    Allowed,
+    Replied,
+    Denied,
+    Asked,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ActivityFilter {
+    #[serde(default)]
+    pub kind: Option<ActivityKind>,
+    #[serde(default)]
+    pub project: Option<String>,
+    #[serde(default)]
+    pub search: Option<String>,
+}
+
+impl ActivityFilter {
+    pub fn matches(&self, entry: &ActivityEntry) -> bool {
+        let kind = self.kind.is_none_or(|kind| entry.kind_of() == Some(kind));
+        let project = self.project.as_deref().is_none_or(|project| entry.project == project);
+        let search = self.search.as_deref().map(str::trim).filter(|search| !search.is_empty()).is_none_or(|search| {
+            let search = search.to_lowercase();
+            [&entry.name, &entry.project, &entry.summary, &entry.question]
+                .iter()
+                .any(|field| field.to_lowercase().contains(&search))
+        });
+        kind && project && search
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct TodayCounts {
+    pub all: u32,
+    pub allowed: u32,
+    pub replied: u32,
+    pub denied: u32,
+    pub asked: u32,
+    pub by_rule: u32,
+    pub by_octo: u32,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -223,6 +283,8 @@ pub struct OrchestratorView {
     pub handled: Vec<ActivityEntry>,
     pub handled_today: u32,
     pub handled_by_project: Vec<ProjectCount>,
+    #[serde(default)]
+    pub today: TodayCounts,
     pub chat: Vec<ChatEntry>,
     pub thinking: bool,
     pub problem: Option<String>,
@@ -349,6 +411,17 @@ mod tests {
         assert_eq!(value["engines"], serde_json::json!([{ "kind": "codex", "installed": false }]));
         assert_eq!(value["handledToday"], 3);
         assert_eq!(value["handledByProject"], serde_json::json!([{ "path": "dev/octo", "count": 3 }]));
+        assert_eq!(
+            value["today"],
+            serde_json::json!({ "all": 0, "allowed": 0, "replied": 0, "denied": 0, "asked": 0, "byRule": 0, "byOcto": 0 })
+        );
+        let mut before_counts = value.clone();
+        before_counts.as_object_mut().unwrap().remove("today");
+        assert_eq!(
+            serde_json::from_value::<OrchestratorView>(before_counts).unwrap(),
+            view,
+            "a view from a hub without the counts still reads"
+        );
         for field in ["projects", "decisions", "handled", "chat"] {
             assert_eq!(value[field], serde_json::json!([]), "{field}");
         }
@@ -398,14 +471,16 @@ mod tests {
             mode: Mode::Bypass,
             report: "It wants to run the suite.".into(),
             reason: "the task asks for it".into(),
+            replied: false,
         };
         assert_eq!(
             serde_json::to_string(&entry).unwrap(),
-            r#"{"seq":1,"at":2,"agent":3,"name":"api","kind":"codex","project":"dev/octo","question":"Run it?","summary":"Allowed npm test","by":"rule","outcome":"answered","mode":"bypass","report":"It wants to run the suite.","reason":"the task asks for it"}"#
+            r#"{"seq":1,"at":2,"agent":3,"name":"api","kind":"codex","project":"dev/octo","question":"Run it?","summary":"Allowed npm test","by":"rule","outcome":"answered","mode":"bypass","report":"It wants to run the suite.","reason":"the task asks for it","replied":false}"#
         );
         let journaled = r#"{"seq":1,"at":2,"agent":3,"name":"api","kind":"codex","project":"dev/octo","question":"Run it?","summary":"Allowed npm test","by":"rule","outcome":"answered","mode":"bypass"}"#;
         let read = serde_json::from_str::<ActivityEntry>(journaled).unwrap();
         assert_eq!((read.report.as_str(), read.reason.as_str()), ("", ""), "the journal written before still reads");
+        assert!(!read.replied, "and reads as allowed, not replied");
         let said = ChatEntry {
             at: 5,
             role: ChatRole::Octo,
@@ -416,6 +491,75 @@ mod tests {
         assert_eq!(
             serde_json::to_string(&said).unwrap(),
             r#"{"at":5,"role":"octo","text":"done","actions":["Stopping api"],"failed":false}"#
+        );
+    }
+
+    fn logged(outcome: Outcome, replied: bool) -> ActivityEntry {
+        ActivityEntry {
+            seq: 1,
+            at: 2,
+            agent: 3,
+            name: "checkout-redesign".into(),
+            kind: AgentKind::Claude,
+            project: "acme/web".into(),
+            question: "Drop orders_v1?".into(),
+            summary: "Allowed npm test".into(),
+            by: By::Octo,
+            outcome,
+            mode: Mode::Moderate,
+            report: String::new(),
+            reason: String::new(),
+            replied,
+        }
+    }
+
+    #[test]
+    fn each_entry_of_the_log_is_allowed_replied_denied_or_asked_and_the_rest_is_none() {
+        assert_eq!(logged(Outcome::Answered, false).kind_of(), Some(ActivityKind::Allowed));
+        assert_eq!(logged(Outcome::Answered, true).kind_of(), Some(ActivityKind::Replied));
+        assert_eq!(logged(Outcome::Denied, false).kind_of(), Some(ActivityKind::Denied));
+        assert_eq!(logged(Outcome::Escalated, false).kind_of(), Some(ActivityKind::Asked));
+        assert_eq!(logged(Outcome::Failed, false).kind_of(), None);
+        assert_eq!(logged(Outcome::Finished, true).kind_of(), None);
+        assert_eq!(
+            serde_json::to_value([
+                ActivityKind::Allowed,
+                ActivityKind::Replied,
+                ActivityKind::Denied,
+                ActivityKind::Asked
+            ])
+            .unwrap(),
+            serde_json::json!(["allowed", "replied", "denied", "asked"])
+        );
+    }
+
+    #[test]
+    fn the_activity_filter_narrows_by_kind_project_and_words_in_any_case() {
+        let entry = logged(Outcome::Answered, false);
+        let filter = |kind: Option<ActivityKind>, project: Option<&str>, search: Option<&str>| ActivityFilter {
+            kind,
+            project: project.map(str::to_string),
+            search: search.map(str::to_string),
+        };
+        assert!(ActivityFilter::default().matches(&entry), "no filter keeps everything");
+        assert!(filter(Some(ActivityKind::Allowed), None, None).matches(&entry));
+        assert!(!filter(Some(ActivityKind::Replied), None, None).matches(&entry));
+        assert!(!filter(Some(ActivityKind::Allowed), None, None).matches(&logged(Outcome::Failed, false)));
+        assert!(filter(None, Some("acme/web"), None).matches(&entry));
+        assert!(!filter(None, Some("acme"), None).matches(&entry), "a project is matched whole");
+        for words in ["CHECKOUT", "npm test", "orders_v1", "acme", "  "] {
+            assert!(filter(None, None, Some(words)).matches(&entry), "{words}");
+        }
+        assert!(!filter(None, None, Some("cargo")).matches(&entry));
+        assert!(
+            !filter(Some(ActivityKind::Denied), Some("acme/web"), Some("npm")).matches(&entry),
+            "every part must match"
+        );
+        let read: ActivityFilter = serde_json::from_str("{}").unwrap();
+        assert_eq!(read, ActivityFilter::default());
+        assert_eq!(
+            serde_json::to_value(filter(Some(ActivityKind::Asked), Some("p"), Some("x"))).unwrap(),
+            serde_json::json!({ "kind": "asked", "project": "p", "search": "x" })
         );
     }
 

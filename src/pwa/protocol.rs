@@ -17,7 +17,7 @@ use crate::groups;
 use crate::model::{AgentId, AgentKind, AgentState, TestState};
 use crate::mute::{Focus, FocusOn, Rule, Target};
 use crate::notify::{Alert, Cause, Facts};
-use crate::orchestrator::{ActivityEntry, OrchestratorView, SettingsChange, UserAnswer};
+use crate::orchestrator::{ActivityEntry, ActivityFilter, OrchestratorView, SettingsChange, UserAnswer};
 use crate::profiles::{self, Profile};
 use crate::pullrequest::{CheckState, PendingFile, PrState};
 use crate::queue::Queued;
@@ -500,6 +500,8 @@ pub enum PhoneMsg {
     },
     OrchestratorActivity {
         before: Option<u64>,
+        #[serde(default)]
+        filter: ActivityFilter,
     },
     Connectors,
     ConnectConnector {
@@ -758,6 +760,8 @@ pub enum BridgeMsg {
     OrchestratorActivity {
         items: Vec<ActivityEntry>,
         next: Option<u64>,
+        #[serde(default)]
+        filter: ActivityFilter,
     },
     Connectors {
         catalog: Vec<CatalogEntry>,
@@ -1750,7 +1754,7 @@ mod tests {
 
     #[test]
     fn the_messages_to_the_orchestrator_read_the_way_the_window_writes_them() {
-        use crate::orchestrator::{How, Mode, ProjectChange};
+        use crate::orchestrator::{ActivityKind, How, Mode, ProjectChange};
         let answer = |how, text: Option<&str>, keys: Option<&[&str]>, remember: Option<&str>| {
             PhoneMsg::OrchestratorAnswer(UserAnswer {
                 decision: 7,
@@ -1820,8 +1824,25 @@ mod tests {
                 r#"{"type":"orchestratorSaveInstructions","project":null,"text":"- be brief"}"#,
                 PhoneMsg::OrchestratorSaveInstructions { project: None, text: "- be brief".into() },
             ),
-            (r#"{"type":"orchestratorActivity","before":null}"#, PhoneMsg::OrchestratorActivity { before: None }),
-            (r#"{"type":"orchestratorActivity","before":51}"#, PhoneMsg::OrchestratorActivity { before: Some(51) }),
+            (
+                r#"{"type":"orchestratorActivity","before":null}"#,
+                PhoneMsg::OrchestratorActivity { before: None, filter: ActivityFilter::default() },
+            ),
+            (
+                r#"{"type":"orchestratorActivity","before":51}"#,
+                PhoneMsg::OrchestratorActivity { before: Some(51), filter: ActivityFilter::default() },
+            ),
+            (
+                r#"{"type":"orchestratorActivity","before":null,"filter":{"kind":"denied","project":"dev/octo","search":"rm"}}"#,
+                PhoneMsg::OrchestratorActivity {
+                    before: None,
+                    filter: ActivityFilter {
+                        kind: Some(ActivityKind::Denied),
+                        project: Some("dev/octo".into()),
+                        search: Some("rm".into()),
+                    },
+                },
+            ),
         ];
         for (text, expected) in cases {
             assert_eq!(serde_json::from_str::<PhoneMsg>(text).unwrap(), expected, "{text}");
@@ -1840,7 +1861,7 @@ mod tests {
 
     #[test]
     fn the_orchestrator_view_flattens_into_its_message_and_the_replies_are_plain_camel_case() {
-        use crate::orchestrator::{By, Mode, Outcome};
+        use crate::orchestrator::{ActivityKind, By, Mode, Outcome};
         let view =
             OrchestratorView { enabled: true, mode: Mode::Moderate, thinking: true, ..OrchestratorView::default() };
         let value = serde_json::to_value(BridgeMsg::Orchestrator(view.clone())).unwrap();
@@ -1873,14 +1894,21 @@ mod tests {
             mode: Mode::Moderate,
             report: String::new(),
             reason: String::new(),
+            replied: true,
         };
-        let page = BridgeMsg::OrchestratorActivity { items: vec![entry], next: Some(51) };
+        let page =
+            BridgeMsg::OrchestratorActivity { items: vec![entry], next: Some(51), filter: ActivityFilter::default() };
         assert_eq!(
             serde_json::to_string(&page).unwrap(),
-            r#"{"type":"orchestratorActivity","items":[{"seq":51,"at":9,"agent":3,"name":"api","kind":"claude","project":"dev/octo","question":"npm test","summary":"Allowed npm test","by":"octo","outcome":"answered","mode":"moderate","report":"","reason":""}],"next":51}"#
+            r#"{"type":"orchestratorActivity","items":[{"seq":51,"at":9,"agent":3,"name":"api","kind":"claude","project":"dev/octo","question":"npm test","summary":"Allowed npm test","by":"octo","outcome":"answered","mode":"moderate","report":"","reason":"","replied":true}],"next":51,"filter":{"kind":null,"project":null,"search":null}}"#
         );
-        let last = BridgeMsg::OrchestratorActivity { items: Vec::new(), next: None };
-        assert_eq!(serde_json::to_string(&last).unwrap(), r#"{"type":"orchestratorActivity","items":[],"next":null}"#);
+        let filter = ActivityFilter { kind: Some(ActivityKind::Asked), ..ActivityFilter::default() };
+        let last = BridgeMsg::OrchestratorActivity { items: Vec::new(), next: None, filter };
+        assert_eq!(
+            serde_json::to_string(&last).unwrap(),
+            r#"{"type":"orchestratorActivity","items":[],"next":null,"filter":{"kind":"asked","project":null,"search":null}}"#,
+            "the page says which filter it answers, so a late page for another filter is dropped"
+        );
     }
 
     #[test]

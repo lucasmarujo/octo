@@ -8,7 +8,8 @@ use serde::de::DeserializeOwned;
 
 use crate::model::{AgentId, AgentKind};
 use crate::orchestrator::{
-    ACTIVITY_PAGE, ActivityEntry, By, ChatEntry, MAX_ACTIVITY, MAX_CHAT, Mode, Outcome, ProjectCount, cut,
+    ACTIVITY_PAGE, ActivityEntry, ActivityFilter, ActivityKind, By, ChatEntry, MAX_ACTIVITY, MAX_CHAT, Mode, Outcome,
+    ProjectCount, TodayCounts, cut,
 };
 use crate::paths::{Home, create_private_dir};
 use crate::util::day_of;
@@ -124,10 +125,28 @@ pub struct Handled {
     pub mode: Mode,
     pub report: String,
     pub reason: String,
+    pub replied: bool,
 }
 
 fn settled_by_octo(entry: &ActivityEntry) -> bool {
     matches!(entry.by, By::Octo | By::Rule) && matches!(entry.outcome, Outcome::Answered | Outcome::Denied)
+}
+
+fn tally(counts: &mut TodayCounts, entry: &ActivityEntry) {
+    let add = |count: &mut u32| *count = count.saturating_add(1);
+    add(&mut counts.all);
+    match entry.kind_of() {
+        Some(ActivityKind::Allowed) => add(&mut counts.allowed),
+        Some(ActivityKind::Replied) => add(&mut counts.replied),
+        Some(ActivityKind::Denied) => add(&mut counts.denied),
+        Some(ActivityKind::Asked) => add(&mut counts.asked),
+        None => {}
+    }
+    match entry.by {
+        By::Rule if settled_by_octo(entry) => add(&mut counts.by_rule),
+        By::Octo if settled_by_octo(entry) => add(&mut counts.by_octo),
+        By::Rule | By::Octo | By::You => {}
+    }
 }
 
 pub struct Activity {
@@ -138,6 +157,7 @@ pub struct Activity {
     offset_ms: i64,
     day: i64,
     today: u32,
+    counts: TodayCounts,
     by_project: BTreeMap<String, u32>,
 }
 
@@ -151,6 +171,7 @@ impl Activity {
             offset_ms: 0,
             day: 0,
             today: 0,
+            counts: TodayCounts::default(),
             by_project: BTreeMap::new(),
         }
     }
@@ -174,11 +195,16 @@ impl Activity {
         self.offset_ms = offset_ms;
         self.day = day_of(now, offset_ms);
         self.today = 0;
+        self.counts = TodayCounts::default();
         self.by_project.clear();
     }
 
     fn count(&mut self, entry: &ActivityEntry) {
-        if day_of(entry.at, self.offset_ms) != self.day || !settled_by_octo(entry) {
+        if day_of(entry.at, self.offset_ms) != self.day {
+            return;
+        }
+        tally(&mut self.counts, entry);
+        if !settled_by_octo(entry) {
             return;
         }
         self.today = self.today.saturating_add(1);
@@ -206,6 +232,7 @@ impl Activity {
             mode: handled.mode,
             report: cut(handled.report.trim(), MAX_ENTRY_REPORT_CHARS),
             reason: handled.reason,
+            replied: handled.replied,
         };
         self.next_seq += 1;
         self.count(&entry);
@@ -233,6 +260,10 @@ impl Activity {
             self.by_project.iter().map(|(path, count)| ProjectCount { path: path.clone(), count: *count }).collect();
         (self.today, projects)
     }
+
+    pub fn counts(&self, now: u64, offset_ms: i64) -> TodayCounts {
+        if day_of(now, offset_ms) == self.day { self.counts } else { TodayCounts::default() }
+    }
 }
 
 pub fn save(journal: &Journal, entries: &[ActivityEntry]) {
@@ -241,8 +272,9 @@ pub fn save(journal: &Journal, entries: &[ActivityEntry]) {
     }
 }
 
-pub fn page(journal: &Journal, before: Option<u64>) -> (Vec<ActivityEntry>, Option<u64>) {
+pub fn page(journal: &Journal, before: Option<u64>, filter: &ActivityFilter) -> (Vec<ActivityEntry>, Option<u64>) {
     let mut entries: Vec<ActivityEntry> = journal.read();
+    entries.retain(|entry| filter.matches(entry));
     entries.sort_by_key(|entry| entry.seq);
     page_of(&entries, before, ACTIVITY_PAGE)
 }
@@ -346,6 +378,7 @@ mod tests {
             mode: Mode::Moderate,
             report: "It asked to run the suite.".into(),
             reason: "the task asks for it".into(),
+            replied: false,
         }
     }
 
@@ -364,6 +397,7 @@ mod tests {
             mode: Mode::Bypass,
             report: String::new(),
             reason: String::new(),
+            replied: false,
         }
     }
 
@@ -471,9 +505,9 @@ mod tests {
         let shown = activity.handled();
         assert_eq!(shown.len(), MAX_ACTIVITY);
         assert_eq!((shown[0].seq, shown[MAX_ACTIVITY - 1].seq), (55, 6), "newest first, the oldest dropped");
-        let (first, next) = page(activity.journal(), None);
+        let (first, next) = page(activity.journal(), None, &ActivityFilter::default());
         assert_eq!((first.len(), first[0].seq, next), (ACTIVITY_PAGE, 55, Some(6)));
-        let (rest, next) = page(activity.journal(), next);
+        let (rest, next) = page(activity.journal(), next, &ActivityFilter::default());
         assert_eq!((rest.iter().map(|item| item.seq).collect::<Vec<_>>(), next), (vec![5, 4, 3, 2, 1], None));
 
         let mut reopened = Activity::new(Journal::new(dir.join("activity.jsonl")));
@@ -512,6 +546,66 @@ mod tests {
         noted(&mut activity, handled("a", By::Octo, Outcome::Answered), tomorrow);
         assert_eq!(activity.today(tomorrow, 0), (1, vec![count("a", 1)]));
         assert_eq!(activity.handled().len(), 7, "the list still shows yesterday");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn today_counts_each_kind_of_entry_and_what_a_rule_or_octo_settled() {
+        let dir = temp_dir("counts");
+        let mut activity = Activity::new(Journal::new(dir.join("activity.jsonl")));
+        let morning = 3 * DAY_MS + 5;
+        activity.load(morning, 0);
+        noted(&mut activity, handled("a", By::Rule, Outcome::Answered), morning);
+        noted(&mut activity, Handled { replied: true, ..handled("a", By::Octo, Outcome::Answered) }, morning);
+        noted(&mut activity, handled("b", By::Octo, Outcome::Denied), morning);
+        noted(&mut activity, handled("b", By::Octo, Outcome::Escalated), morning);
+        noted(&mut activity, handled("b", By::Octo, Outcome::Failed), morning);
+        noted(&mut activity, handled("b", By::You, Outcome::Answered), morning);
+        let expected = TodayCounts { all: 6, allowed: 2, replied: 1, denied: 1, asked: 1, by_rule: 1, by_octo: 2 };
+        assert_eq!(activity.counts(morning, 0), expected);
+        assert_eq!(
+            activity.today(morning, 0).0,
+            expected.by_rule + expected.by_octo,
+            "the same settled count as before"
+        );
+        assert!(activity.handled()[4].replied, "a written answer is kept on the entry");
+
+        let mut reopened = Activity::new(Journal::new(dir.join("activity.jsonl")));
+        reopened.load(morning + 1, 0);
+        assert_eq!(reopened.counts(morning + 1, 0), expected, "counted again from the log");
+        let tomorrow = 4 * DAY_MS + 1;
+        assert_eq!(activity.counts(tomorrow, 0), TodayCounts::default(), "a new day starts at zero");
+        noted(&mut activity, handled("a", By::Rule, Outcome::Answered), tomorrow);
+        assert_eq!(
+            activity.counts(tomorrow, 0),
+            TodayCounts { all: 1, allowed: 1, by_rule: 1, ..TodayCounts::default() }
+        );
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_filtered_page_skips_what_does_not_match_before_it_counts_the_page() {
+        let dir = temp_dir("filtered");
+        let mut activity = Activity::new(Journal::new(dir.join("activity.jsonl")));
+        activity.load(1_000, 0);
+        for index in 0..ACTIVITY_PAGE + 10 {
+            let project = if index % 2 == 0 { "even" } else { "odd" };
+            noted(&mut activity, handled(project, By::Octo, Outcome::Answered), 1_000);
+        }
+        noted(&mut activity, handled("odd", By::Octo, Outcome::Denied), 1_000);
+        let even = ActivityFilter { project: Some("even".into()), ..ActivityFilter::default() };
+        let (first, next) = page(activity.journal(), None, &even);
+        assert_eq!(first.len(), (ACTIVITY_PAGE + 10) / 2, "every match fits in one page");
+        assert!(first.iter().all(|entry| entry.project == "even"));
+        assert_eq!(next, None);
+        let denied = ActivityFilter { kind: Some(ActivityKind::Denied), ..ActivityFilter::default() };
+        let (only, next) = page(activity.journal(), None, &denied);
+        assert_eq!((only.len(), only[0].seq, next), (1, ACTIVITY_PAGE as u64 + 11, None));
+        let words = ActivityFilter { search: Some("NPM".into()), ..ActivityFilter::default() };
+        let (all, next) = page(activity.journal(), None, &words);
+        assert_eq!((all.len(), next.is_some()), (ACTIVITY_PAGE, true), "a page is still bounded");
+        let (none, next) = page(activity.journal(), None, &ActivityFilter { search: Some("cargo".into()), ..even });
+        assert_eq!((none.len(), next), (0, None));
         fs::remove_dir_all(dir).unwrap();
     }
 

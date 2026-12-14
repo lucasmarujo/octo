@@ -424,7 +424,7 @@ pub fn handle_from(hub: &Arc<Hub>, message: PhoneMsg, reply: &Sender<Event>, ori
         PhoneMsg::OrchestratorSaveInstructions { project, text } => {
             runner::save_instructions(hub, project, text, reply);
         }
-        PhoneMsg::OrchestratorActivity { before } => runner::activity(hub, before, reply),
+        PhoneMsg::OrchestratorActivity { before, filter } => runner::activity(hub, before, filter, reply),
         command @ (PhoneMsg::OrchestratorSet(_)
         | PhoneMsg::OrchestratorAnswer(_)
         | PhoneMsg::OrchestratorChat { .. }

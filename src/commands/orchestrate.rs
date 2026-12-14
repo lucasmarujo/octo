@@ -6,7 +6,7 @@ use clap::{Args, Subcommand};
 use super::{Request, agent_kind, text_file};
 use crate::model::AgentKind;
 use crate::orchestrator::settings::{ProjectChange, SettingsChange};
-use crate::orchestrator::{How, Mode, UserAnswer};
+use crate::orchestrator::{ActivityFilter, ActivityKind, How, Mode, UserAnswer};
 use crate::pwa::protocol::PhoneMsg;
 
 const NONE: &str = "none";
@@ -32,6 +32,16 @@ fn how(text: &str) -> Result<How, String> {
         "allow" => Ok(How::Allow),
         "dismiss" => Ok(How::Dismiss),
         _ => Err("use suggestion, text, keys, allow or dismiss".to_string()),
+    }
+}
+
+fn activity_kind(text: &str) -> Result<ActivityKind, String> {
+    match text {
+        "allowed" => Ok(ActivityKind::Allowed),
+        "replied" => Ok(ActivityKind::Replied),
+        "denied" => Ok(ActivityKind::Denied),
+        "asked" => Ok(ActivityKind::Asked),
+        _ => Err("use allowed, replied, denied or asked".to_string()),
     }
 }
 
@@ -147,6 +157,12 @@ pub enum OrchestratorCommand {
     Activity {
         #[arg(long, help = "Page cursor the previous page returned")]
         before: Option<u64>,
+        #[arg(long, value_parser = activity_kind, help = "Only allowed, replied, denied or asked")]
+        kind: Option<ActivityKind>,
+        #[arg(long, value_name = "PROJECT", help = "Only what happened in this project")]
+        project: Option<String>,
+        #[arg(long, value_name = "WORDS", help = "Only entries whose agent, project or text has these words")]
+        search: Option<String>,
     },
 }
 
@@ -173,7 +189,9 @@ impl OrchestratorCommand {
                 };
                 PhoneMsg::OrchestratorSaveInstructions { project, text }
             }
-            OrchestratorCommand::Activity { before } => PhoneMsg::OrchestratorActivity { before },
+            OrchestratorCommand::Activity { before, kind, project, search } => {
+                PhoneMsg::OrchestratorActivity { before, filter: ActivityFilter { kind, project, search } }
+            }
         };
         Ok(Request::Message(message))
     }

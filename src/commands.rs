@@ -1810,8 +1810,20 @@ mod tests {
         );
         assert_eq!(
             message(&["orchestrator", "activity", "--before", "9"]),
-            PhoneMsg::OrchestratorActivity { before: Some(9) }
+            PhoneMsg::OrchestratorActivity { before: Some(9), filter: crate::orchestrator::ActivityFilter::default() }
         );
+        assert_eq!(
+            message(&["orchestrator", "activity", "--kind", "denied", "--project", "acme/web", "--search", "rm -rf"]),
+            PhoneMsg::OrchestratorActivity {
+                before: None,
+                filter: crate::orchestrator::ActivityFilter {
+                    kind: Some(crate::orchestrator::ActivityKind::Denied),
+                    project: Some("acme/web".into()),
+                    search: Some("rm -rf".into()),
+                },
+            }
+        );
+        assert!(parsed(&["orchestrator", "activity", "--kind", "maybe"]).is_err(), "only the four kinds");
         assert_eq!(
             message(&["orchestrator", "instructions", "show", "--project", "/work"]),
             PhoneMsg::OrchestratorInstructions { project: Some("/work".into()) }

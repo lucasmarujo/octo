@@ -4528,9 +4528,13 @@ mod tests {
                 fx.waits_for_you(*agent);
             }
             let page = |before| {
-                actions::handle(&fx.hub, PhoneMsg::OrchestratorActivity { before }, &fx.reply);
+                actions::handle(
+                    &fx.hub,
+                    PhoneMsg::OrchestratorActivity { before, filter: crate::orchestrator::ActivityFilter::default() },
+                    &fx.reply,
+                );
                 fx.reply_where(|message| match message {
-                    BridgeMsg::OrchestratorActivity { items, next } => Some((items, next)),
+                    BridgeMsg::OrchestratorActivity { items, next, .. } => Some((items, next)),
                     _ => None,
                 })
             };
@@ -4863,7 +4867,14 @@ mod tests {
                 "and writes the file the desktop reads before each judgement"
             );
             until("the activity is on disk", || {
-                peer.handle(PhoneMsg::OrchestratorActivity { before: None }, &mut phone).unwrap();
+                peer.handle(
+                    PhoneMsg::OrchestratorActivity {
+                        before: None,
+                        filter: crate::orchestrator::ActivityFilter::default(),
+                    },
+                    &mut phone,
+                )
+                .unwrap();
                 thread::sleep(Duration::from_millis(50));
                 peer.pump(&mut phone).unwrap();
                 phone.0.iter().find_map(|message| match message {
@@ -4911,9 +4922,13 @@ mod tests {
                 _ => None,
             });
             assert_eq!(rules, instructions::DEFAULT, "the files can be read without the desktop");
-            peer.handle(PhoneMsg::OrchestratorActivity { before: None }, &mut phone).unwrap();
+            peer.handle(
+                PhoneMsg::OrchestratorActivity { before: None, filter: crate::orchestrator::ActivityFilter::default() },
+                &mut phone,
+            )
+            .unwrap();
             let page = phone_sees(&mut peer, &mut phone, |message| match message {
-                BridgeMsg::OrchestratorActivity { items, next } => Some((items.len(), *next)),
+                BridgeMsg::OrchestratorActivity { items, next, .. } => Some((items.len(), *next)),
                 _ => None,
             });
             assert_eq!(page, (0, None));
