@@ -425,6 +425,7 @@ mod tests {
             serde_json::to_value(&sent[0]).unwrap(),
             serde_json::json!({
                 "to": TOKEN,
+                "title": "Octo",
                 "body": "fix-login is waiting for you",
                 "data": { "device": "d1", "agent": 4 },
                 "sound": "default",
