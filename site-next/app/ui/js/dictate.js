@@ -16,6 +16,7 @@ const COMPACT = 28;
 const MORPH_MS = 220;
 
 let state = 'ready';
+let latched = false;
 let levels = [];
 let shrinking = null;
 let sizing = Promise.resolve();
@@ -63,13 +64,16 @@ function paint() {
   const pill = $('pill');
   const wasWide = pill.dataset.wide === 'true';
   const wasTone = pill.dataset.state;
+  const wasLatched = pill.dataset.latched === 'true';
+  const locked = info.tone === 'listening' && latched;
   pill.dataset.state = info.tone;
   pill.dataset.wide = String(info.wide);
-  pill.title = info.text();
+  pill.dataset.latched = String(locked);
+  pill.title = locked ? t('Locked: tap the shortcut again to send') : info.text();
   $('pill-text').textContent = info.text();
   if (info.tone !== 'listening') levels = [];
   paintBars();
-  if (info.wide !== wasWide || (info.wide && info.tone !== wasTone)) morph(info.wide);
+  if (info.wide !== wasWide || (info.wide && (info.tone !== wasTone || locked !== wasLatched))) morph(info.wide);
 }
 
 function onMessage(message) {
@@ -83,15 +87,43 @@ function onMessage(message) {
     state = 'ready';
   } else if (typeof message.status === 'string') {
     state = message.status;
+    latched = message.latched === true;
   } else if (message.text !== undefined) {
     state = 'ready';
   }
   paint();
 }
 
-function toggle() {
-  const action = state === 'listening' ? 'stop' : 'start';
+function command(action) {
   invoke('transcribe_command', { action }).catch(() => {});
+}
+
+function toggle() {
+  command(state === 'listening' ? 'stop' : 'start');
+}
+
+function cancel() {
+  command('cancel');
+  state = 'ready';
+  paint();
+}
+
+function send() {
+  command('stop');
+}
+
+function initButton(button, label, run) {
+  button.title = label;
+  button.setAttribute('aria-label', label);
+  button.addEventListener('pointerdown', (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+  });
+  button.addEventListener('click', (event) => {
+    event.stopPropagation();
+    run();
+  });
+  button.addEventListener('dblclick', (event) => event.stopPropagation());
 }
 
 function initDrag(pill) {
@@ -130,6 +162,8 @@ function start() {
   paint();
   fit(COMPACT);
   pill.addEventListener('dblclick', toggle);
+  initButton($('pill-cancel'), t('Cancel'), cancel);
+  initButton($('pill-send'), t('Send'), send);
   document.addEventListener('contextmenu', (event) => event.preventDefault());
   initDrag(pill);
   window.__TAURI__.event.listen('transcribe', (event) => onMessage(event.payload || {}));

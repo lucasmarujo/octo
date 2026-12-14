@@ -5481,7 +5481,31 @@ test('the dictation pill is dragged by Octo and every command it calls exists', 
   assert.match(script, /invoke\('transcribe_pill_fit'/);
   assert.match(link, /dictate::transcribe_pill_fit/);
   assert.match(page, /class="octo-mark pill-mark"/, 'the idle pill is the Octo mark in the accent color');
-  assert.match(script, /if \(info\.wide !== wasWide \|\| \(info\.wide && info\.tone !== wasTone\)\) morph\(info\.wide\);/, 'a wide pill is measured again when listening turns into transcribing, so the spinning mark and the longer text are never cut');
+  assert.match(script, /if \(info\.wide !== wasWide \|\| \(info\.wide && \(info\.tone !== wasTone \|\| locked !== wasLatched\)\)\) morph\(info\.wide\);/, 'a wide pill is measured again when listening turns into transcribing or the lock comes and goes, so nothing is ever cut');
+});
+
+test('the dictation pill cancels and sends with its own buttons, without stealing focus or starting a drag', () => {
+  const page = rust('desktop/ui/dictate.html');
+  const script = rust('desktop/ui/js/dictate.js');
+  const css = rust('desktop/ui/styles.css');
+  const dictate = rust('desktop/src/dictate.rs');
+  const transcribe = rust('desktop/src/transcribe.rs');
+  const sidecar = rust('desktop/src/transcribe_sidecar.py');
+  assert.match(page, /<svg id="pill-lock" class="pill-lock" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2.5"\/><path d="M8 11V8a4 4 0 0 1 8 0v3"\/><\/svg>\s*<span id="pill-bars"/, 'the lock sits before the bars');
+  assert.match(page, /<span id="pill-text" class="pill-text"><\/span>\s*<button id="pill-cancel" class="pill-button pill-cancel" type="button" tabindex="-1">[\s\S]*?<\/button>\s*<button id="pill-send" class="pill-button pill-send" type="button" tabindex="-1">/, 'cancel, then send, after the text');
+  assert.match(script, /initButton\(\$\('pill-cancel'\), t\('Cancel'\), cancel\);/);
+  assert.match(script, /initButton\(\$\('pill-send'\), t\('Send'\), send\);/);
+  assert.match(script, /function cancel\(\) \{\n\s*command\('cancel'\);\n\s*state = 'ready';\n\s*paint\(\);/, 'cancel turns the pill back into the dot at once');
+  assert.match(script, /function send\(\) \{\n\s*command\('stop'\);/, 'send is the same as releasing the shortcut');
+  assert.match(script, /addEventListener\('pointerdown', \(event\) => \{\n\s*event\.preventDefault\(\);\n\s*event\.stopPropagation\(\);/, 'a press on a button neither focuses it nor reaches the drag');
+  assert.match(script, /addEventListener\('dblclick', \(event\) => event\.stopPropagation\(\)\)/, 'a double click on a button never toggles dictation');
+  assert.match(script, /latched = message\.latched === true;/);
+  assert.match(css, /\.pill\[data-state="listening"\] \.pill-button, \.pill\[data-state="transcribing"\] \.pill-cancel \{ display: flex; \}/, 'both buttons while listening, only cancel while transcribing');
+  assert.match(css, /\.pill\[data-latched="true"\] \.pill-lock \{ display: block; \}/);
+  assert.match(css, /\.pill\[data-wide="true"\] \{ padding: 0 4px 0 10px;/, 'the right side hugs the round buttons');
+  assert.match(dictate, /\.focused\(false\)\n\s*\.focusable\(false\)\n\s*\.accept_first_mouse\(true\)/, 'the pill window never takes the focus from the app being typed into');
+  assert.match(transcribe, /matches!\(action, "start" \| "stop" \| "cancel" \| "pause" \| "resume"\)/);
+  assert.match(sidecar, /elif command == "cancel":\n\s*cancel\(\)/, 'the sidecar takes cancel from the pill');
 });
 
 test('the transcription settings show the microphone level, keycaps and copy buttons', () => {

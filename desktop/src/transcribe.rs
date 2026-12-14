@@ -457,10 +457,11 @@ pub fn transcribe_set_enabled(app: AppHandle, link: State<'_, Link>, on: bool) -
 
 #[tauri::command]
 pub fn transcribe_command(app: AppHandle, action: String) -> Result<(), String> {
-    match action.as_str() {
-        "start" | "stop" | "pause" | "resume" => send_command(&app, &action),
-        _ => Err("unknown transcription command".to_string()),
-    }
+    if known_command(&action) { send_command(&app, &action) } else { Err("unknown transcription command".to_string()) }
+}
+
+fn known_command(action: &str) -> bool {
+    matches!(action, "start" | "stop" | "cancel" | "pause" | "resume")
 }
 
 // Settings calls this every second or two while the microphone row is on
@@ -613,13 +614,13 @@ def run(steps, delayed=False):
     return sent
 
 assert run(["press", 1.0, "release"]) == ["start", "stop"], "a hold dictates only while held"
-assert run(["press", 0.1, "release", 0.1, "press", 0.1, "release", 9.0]) == ["start"], "a double tap latches"
+assert run(["press", 0.1, "release", 0.1, "press", 0.1, "release", 9.0]) == ["start", "latch"], "a double tap latches"
 latched_then_tap = ["press", 0.1, "release", 0.1, "press", 0.1, "release", 9.0, "press", 0.1, "release"]
-assert run(latched_then_tap) == ["start", "stop"], "the next tap ends a latch"
+assert run(latched_then_tap) == ["start", "latch", "stop"], "the next tap ends a latch"
 assert run(["press", 0.1, "release", "lapse"]) == ["start", "stop"], "a lone tap ends like a short hold"
 assert run(["press", 0.2, "cancel", 0.2, "release"]) == ["start", "cancel"], "another key during a one-key shortcut drops the recording"
 assert run(["press", "cancel", "release", 1.0, "press", 1.0, "release"]) == ["start", "cancel", "start", "stop"], "the shortcut works again after a cancel"
-assert run(["press", 0.1, "release", 0.1, "press", "cancel", "release", 1.0]) == ["start", "cancel"], "a cancel also ends a latch"
+assert run(["press", 0.1, "release", 0.1, "press", "cancel", "release", 1.0]) == ["start", "latch", "cancel"], "a cancel also ends a latch"
 assert run(["press", 0.1, "release", "lapse"]) == ["start", "stop"], "an immediate gesture is not delayed"
 assert run(["press", "cancel", "arm", "release"], delayed=True) == [], "another key first: the mic never starts"
 assert run(["press", "cancel", "release", 1.0, "press", "arm", 1.0, "release"], delayed=True) == ["start", "stop"], "and the key works again"
@@ -627,11 +628,13 @@ assert run(["press", 0.05, "release", "lapse"], delayed=True) == [], "a lone tap
 assert run(["press", "arm", 1.0, "release"], delayed=True) == ["start", "stop"], "a hold starts after the delay and stops on release"
 assert run(["press", "arm", 0.1, "release", "lapse"], delayed=True) == ["start", "stop"], "a short hold ends like a tap"
 assert run(["press", "arm", "cancel", 0.2, "release"], delayed=True) == ["start", "cancel"], "another key after the start drops the recording"
-assert run(["press", 0.05, "release", 0.1, "press", 0.05, "release", 9.0], delayed=True) == ["start"], "a double tap latches and starts then"
-assert run(["press", 0.05, "release", 0.1, "press", "arm", 0.1, "release", 9.0], delayed=True) == ["start"], "a start already sent is not sent again"
+assert run(["press", 0.05, "release", 0.1, "press", 0.05, "release", 9.0], delayed=True) == ["start", "latch"], "a double tap latches and starts then"
+assert run(["press", 0.05, "release", 0.1, "press", "arm", 0.1, "release", 9.0], delayed=True) == ["start", "latch"], "a start already sent is not sent again"
 latched = ["press", 0.05, "release", 0.1, "press", 0.05, "release", 9.0]
-assert run(latched + ["press", 0.05, "release"], delayed=True) == ["start", "stop"], "the next tap ends a latch"
-assert run(["press", 0.05, "release", 0.1, "press", "cancel", "release", 1.0], delayed=True) == ["start", "cancel"], "a cancel also ends a latch"
+assert run(latched + ["press", 0.05, "release"], delayed=True) == ["start", "latch", "stop"], "the next tap ends a latch"
+assert run(["press", 0.05, "release", 0.1, "press", "cancel", "release", 1.0], delayed=True) == ["start", "latch", "cancel"], "a cancel also ends a latch"
+assert run(["press", 0.1, "release", 0.1, "press", 0.1, "release", "reset", "press", 1.0, "release"]) == ["start", "latch", "start", "stop"], "after the pill or Esc ended a latch, the next press starts again"
+assert run(["press", 0.1, "release", "reset", "lapse"]) == ["start"], "a reset tap never stops on its own later"
 assert sidecar.is_single_modifier("<shift>") and sidecar.is_single_modifier("ctrl_l") and sidecar.is_single_modifier("<cmd>")
 assert not sidecar.is_single_modifier("<f9>") and not sidecar.is_single_modifier("<ctrl>+<shift>")
 assert not sidecar.is_single_modifier("<ctrl>+d") and not sidecar.is_single_modifier("d") and not sidecar.is_single_modifier("")
@@ -647,6 +650,149 @@ assert sidecar.loudness(0.0) == 0.0 and sidecar.loudness(10.0) == 1.0
 print("ok")
 "#;
 
+    const SESSION_CHECK: &str = r#"
+import importlib.util, sys, threading, types
+spec = importlib.util.spec_from_file_location("sidecar", sys.argv[1])
+sidecar = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(sidecar)
+
+emitted = []
+sidecar.emit = lambda **message: emitted.append(message)
+sidecar.heard = lambda audio: bool(audio)
+
+class Recorder:
+    def __init__(self):
+        self.discarded = 0
+    def start(self):
+        pass
+    def stop(self, discard=False):
+        if discard:
+            self.discarded += 1
+            return None
+        return [0.5]
+    def level(self):
+        return 0.0
+
+class Engine:
+    def __init__(self):
+        self.calls = 0
+        self.during = None
+    def transcribe(self, audio, languages):
+        self.calls += 1
+        if self.during:
+            self.during()
+        return "hello"
+
+class Typist:
+    def __init__(self):
+        self.typed = []
+    def type(self, text):
+        self.typed.append(text)
+
+def session():
+    emitted.clear()
+    made = sidecar.Session(Engine(), Recorder(), [])
+    made._typist = Typist()
+    made._meter = lambda: None
+    return made
+
+sent = session()
+sent.start()
+assert emitted[-1] == {"status": "listening", "latched": False}, emitted
+assert sent.active.is_set()
+sent.latch()
+assert emitted[-1] == {"status": "listening", "latched": True}, "a double tap shows the lock"
+sent.stop()
+assert sent._typist.typed == ["hello"], "send stops listening and types at once"
+assert {"text": "hello"} in emitted and emitted[-1] == {"status": "ready"}
+assert not sent.active.is_set()
+
+dropped = session()
+dropped.start()
+assert dropped.abort(), "cancel while listening"
+assert emitted[-1] == {"status": "ready"}, "the pill turns back into the dot at once"
+dropped.cancel()
+assert dropped._recorder.discarded == 1 and dropped._engine.calls == 0, "the audio is thrown away"
+assert dropped._typist.typed == [] and not any("text" in message for message in emitted), "nothing is typed"
+assert not dropped.active.is_set()
+assert not dropped.abort(), "nothing to cancel once it is over"
+
+late = session()
+late.start()
+late._engine.during = late.abort
+late.stop()
+assert late._typist.typed == [], "a cancel while transcribing types nothing"
+assert not any("text" in message for message in emitted), "and reports no text"
+assert emitted[-1] == {"status": "ready"}
+
+raced = session()
+raced.start()
+raced.abort()
+raced.stop()
+assert raced._engine.calls == 0 and raced._typist.typed == [], "send then cancel before the worker ran: nothing"
+assert {"status": "transcribing"} not in emitted, "the pill does not flash Transcribing after a cancel"
+
+again = session()
+again.start()
+again.abort()
+again.cancel()
+again.start()
+again.stop()
+assert again._typist.typed == ["hello"], "the next dictation after a cancel types again"
+
+keyboard = types.ModuleType("pynput.keyboard")
+class Key:
+    esc = "<esc>"
+    a = "a"
+class HotKey:
+    @staticmethod
+    def parse(spec):
+        return spec.split("+")
+class Listener:
+    def __init__(self, on_press, on_release):
+        self.on_press, self.on_release = on_press, on_release
+        self.daemon = False
+    def canonical(self, key):
+        return key
+    def start(self):
+        pass
+keyboard.Key, keyboard.HotKey, keyboard.Listener = Key, HotKey, Listener
+pynput = types.ModuleType("pynput")
+pynput.keyboard = keyboard
+sys.modules["pynput"], sys.modules["pynput.keyboard"] = pynput, keyboard
+
+class Gesture:
+    def __init__(self):
+        self.calls = []
+    def press(self):
+        self.calls.append("press")
+    def release(self):
+        self.calls.append("release")
+    def cancel(self):
+        self.calls.append("cancel")
+
+escapes = []
+active, paused = threading.Event(), threading.Event()
+gesture = Gesture()
+shortcut = sidecar.Shortcut("<f9>", gesture, paused, active, lambda: escapes.append(1))
+shortcut.start()
+shortcut._listener.on_press(Key.esc)
+assert escapes == [], "Esc does nothing while dictation is idle"
+active.set()
+shortcut._listener.on_press(Key.a)
+assert escapes == [], "other keys never cancel"
+shortcut._listener.on_press(Key.esc)
+assert escapes == [1], "Esc cancels while dictation is under way"
+paused.set()
+shortcut._listener.on_press(Key.esc)
+assert escapes == [1], "a paused shortcut ignores Esc too"
+paused.clear()
+shortcut._listener.on_press("<f9>")
+shortcut._listener.on_press(Key.esc)
+assert gesture.calls == ["press", "cancel"] and escapes == [1], "Esc while holding a one-key shortcut is the usual other-key cancel"
+print("ok")
+"#;
+
     fn system_python() -> Option<&'static str> {
         let candidates: &[&'static str] = if cfg!(windows) { &["python", "py"] } else { &["python3", "python"] };
         candidates
@@ -655,22 +801,41 @@ print("ok")
             .find(|program| Command::new(program).arg("--version").output().is_ok_and(|output| output.status.success()))
     }
 
-    #[test]
-    fn the_shortcut_holds_to_dictate_and_a_double_tap_latches_until_the_next_tap() {
+    fn check_sidecar(name: &str, script: &str) {
         let Some(python) = system_python() else {
-            eprintln!("no Python on this machine; the shortcut gestures are not checked here");
+            eprintln!("no Python on this machine; the sidecar {name} is not checked here");
             return;
         };
-        let base = std::env::temp_dir().join(format!("octo-gesture-{}-{}", std::process::id(), orkai::util::now_ms()));
+        let base = std::env::temp_dir().join(format!("octo-{name}-{}-{}", std::process::id(), orkai::util::now_ms()));
         std::fs::create_dir_all(&base).unwrap();
         let sidecar = base.join("sidecar.py");
         let check = base.join("check.py");
         std::fs::write(&sidecar, SIDECAR).unwrap();
-        std::fs::write(&check, GESTURE_CHECK).unwrap();
+        std::fs::write(&check, script).unwrap();
         let output = Command::new(python).arg(&check).arg(&sidecar).output().unwrap();
         std::fs::remove_dir_all(&base).ok();
         assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
         assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "ok");
+    }
+
+    #[test]
+    fn the_shortcut_holds_to_dictate_and_a_double_tap_latches_until_the_next_tap() {
+        check_sidecar("gesture", GESTURE_CHECK);
+    }
+
+    #[test]
+    fn the_pill_cancels_without_typing_sends_at_once_and_esc_cancels_only_while_dictating() {
+        check_sidecar("session", SESSION_CHECK);
+    }
+
+    #[test]
+    fn the_pill_can_cancel_send_and_drive_the_sidecar_but_nothing_else() {
+        for action in ["start", "stop", "cancel", "pause", "resume"] {
+            assert!(known_command(action), "{action}");
+        }
+        for action in ["quit", "toggle", "", "cancel\nquit"] {
+            assert!(!known_command(action), "{action}");
+        }
     }
 
     #[test]

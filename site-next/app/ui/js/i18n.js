@@ -487,6 +487,8 @@ export const PT = {
   Ready: 'Pronto',
   'Listening…': 'Ouvindo…',
   'Transcribing…': 'Transcrevendo…',
+  Send: 'Enviar',
+  'Locked: tap the shortcut again to send': 'Travada: toque o atalho de novo para enviar',
   'Not set': 'Não definido',
   'Hold it to dictate while held, or tap it twice to keep dictating until the next tap. Click to change it.':
     'Segure para ditar enquanto segura, ou toque duas vezes para continuar ditando até o próximo toque. Clique para trocar.',

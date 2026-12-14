@@ -8,12 +8,16 @@ microphone, transcribes, and types the result wherever the cursor is.
 It speaks newline-delimited JSON on stdout, one object per line, flushed at
 once: {"status": "..."}, {"text": "..."}, {"error": "..."} and, while
 listening, {"level": 0..1} about twenty times a second so the pill can draw the
-microphone. It also reads commands, one word per line, on stdin: "start",
-"stop", "toggle", "pause", "resume", "quit", so the Octo window can drive it
-as well. "pause" makes the shortcut deaf while Octo records a new one.
+microphone. {"status": "listening"} carries "latched": true once a double tap
+keeps it listening. It also reads commands, one word per line, on stdin:
+"start", "stop", "cancel", "toggle", "pause", "resume", "quit", so the Octo
+window can drive it as well. "cancel" drops the recording, or the
+transcription under way, and types nothing. "pause" makes the shortcut deaf
+while Octo records a new one.
 
 The shortcut works two ways. Hold it to dictate only while it is held. Tap it
-twice quickly to latch dictation on, then tap it once more to stop.
+twice quickly to latch dictation on, then tap it once more to stop. Esc
+cancels, in any app, but only while dictation is listening or transcribing.
 
 The key listener and the stdin loop never touch the engine directly: they only
 drop a word into a queue that a single worker thread drains. On Windows the
@@ -279,6 +283,8 @@ class Session:
         self._languages = languages
         self._typist = None
         self._listening = False
+        self._discard = threading.Event()
+        self.active = threading.Event()
 
     def _typer(self):
         if self._typist is None:
@@ -295,29 +301,38 @@ class Session:
     def start(self):
         if self._listening:
             return
+        self._discard.clear()
         try:
             self._recorder.start()
             self._listening = True
-            emit(status="listening")
+            self.active.set()
+            emit(status="listening", latched=False)
             threading.Thread(target=self._meter, name="octo-transcribe-meter", daemon=True).start()
         except Exception as error:  # noqa: BLE001 - report to Octo, keep serving
             log("start failed:", repr(error))
             emit(error=str(error))
 
+    def latch(self):
+        if self._listening:
+            emit(status="listening", latched=True)
+
     def stop(self):
         if not self._listening:
             return
         self._listening = False
-        emit(status="transcribing")
+        if not self._discard.is_set():
+            emit(status="transcribing")
         try:
             audio = self._recorder.stop()
-            text = self._engine.transcribe(audio, self._languages) if heard(audio) else ""
-            if text:
-                self._type(text)
-            emit(text=text)
+            text = self._engine.transcribe(audio, self._languages) if heard(audio) and not self._discard.is_set() else ""
+            if not self._discard.is_set():
+                if text:
+                    self._type(text)
+                emit(text=text)
         except Exception as error:  # noqa: BLE001
             log("transcribe failed:", repr(error))
             emit(error=str(error))
+        self.active.clear()
         emit(status="ready")
 
     def cancel(self):
@@ -325,10 +340,21 @@ class Session:
             return
         self._listening = False
         try:
-            self._recorder.stop()
+            self._recorder.stop(discard=True)
         except Exception as error:  # noqa: BLE001
             log("cancel failed:", repr(error))
+        self.active.clear()
         emit(status="ready")
+
+    def abort(self):
+        """Called off the worker thread, by the pill or Esc: marks what is under
+        way to be dropped and tells the pill at once, even while the worker is
+        still busy transcribing. False when nothing was under way."""
+        if not self.active.is_set():
+            return False
+        self._discard.set()
+        emit(status="ready")
+        return True
 
     def toggle(self):
         if self._listening:
@@ -390,6 +416,7 @@ class Gesture:
                 self._latched = True
                 if not self._started:
                     self._emit("start")
+                self._send("latch")
                 return
             self._pressed_at = self._clock()
             if self._delayed:
@@ -432,6 +459,19 @@ class Gesture:
             self._ending = True
             self._emit("cancel")
 
+    def reset(self):
+        """Forget the gesture under way, when dictation ended from outside the
+        shortcut (the pill or Esc), so the next press starts afresh."""
+        with self._lock:
+            for timer in (self._arming, self._pending):
+                if timer is not None:
+                    timer.cancel()
+            self._arming = None
+            self._pending = None
+            self._latched = False
+            self._ending = False
+            self._started = False
+
     def _arm(self):
         with self._lock:
             if self._arming is None:
@@ -450,14 +490,18 @@ class Gesture:
 
 class Shortcut:
     """Watches one key chord with a raw listener, so it sees releases too, and
-    feeds the Gesture. Its callbacks only touch a few sets and the queue."""
+    feeds the Gesture. Its callbacks only touch a few sets and the queue.
+    Esc calls escape only while active is set, and the key still reaches the
+    app in front, so Esc never changes anything elsewhere."""
 
-    def __init__(self, spec, gesture, paused):
+    def __init__(self, spec, gesture, paused, active=None, escape=None):
         from pynput import keyboard
 
         self._keyboard = keyboard
         self._gesture = gesture
         self._paused = paused
+        self._active = active
+        self._escape = escape
         self._keys = set(keyboard.HotKey.parse(normalize_shortcut(spec)))
         self._down = set()
         self._held = False
@@ -475,6 +519,8 @@ class Shortcut:
         if key not in self._keys:
             if self._held and len(self._keys) == 1:
                 self._gesture.cancel()
+            elif key == self._keyboard.Key.esc and self._escape is not None and self._active.is_set():
+                self._escape()
             return
         self._down.add(key)
         if not self._held and self._down >= self._keys:
@@ -496,11 +542,11 @@ def is_single_modifier(spec):
     return len(parts) == 1 and parts[0] in MODIFIER_KEYS
 
 
-def listen_for_shortcut(spec, work, paused):
+def listen_for_shortcut(spec, gesture, paused, active, escape):
     if not spec:
         return
     try:
-        Shortcut(spec, Gesture(work.put, delayed=is_single_modifier(spec)), paused).start()
+        Shortcut(spec, gesture, paused, active, escape).start()
     except Exception as error:  # noqa: BLE001 - a bad shortcut should not take the process down
         log("shortcut failed:", repr(error))
         emit(error=str(error))
@@ -520,7 +566,17 @@ def serve(args):
 
     work = queue.Queue()
     paused = threading.Event()
-    listen_for_shortcut(args.shortcut, work, paused)
+    gesture = Gesture(work.put, delayed=is_single_modifier(args.shortcut))
+
+    def cancel():
+        gesture.reset()
+        if session.abort():
+            work.put("cancel")
+
+    def escape():
+        threading.Thread(target=cancel, name="octo-transcribe-escape", daemon=True).start()
+
+    listen_for_shortcut(args.shortcut, gesture, paused, session.active, escape)
 
     def drain():
         while True:
@@ -535,6 +591,8 @@ def serve(args):
                 session.stop()
             elif word == "cancel":
                 session.cancel()
+            elif word == "latch":
+                session.latch()
 
     threading.Thread(target=drain, name="octo-transcribe-worker", daemon=True).start()
     emit(status="ready")
@@ -547,7 +605,11 @@ def serve(args):
             paused.set()
         elif command == "resume":
             paused.clear()
+        elif command == "cancel":
+            cancel()
         elif command in ("toggle", "start", "stop"):
+            if command != "start":
+                gesture.reset()
             work.put(command)
     work.put("quit")
     return 0
