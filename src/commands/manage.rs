@@ -7,7 +7,7 @@ use super::bot::{AvatarChange, BotChange};
 use super::{Place, Request, agent_kind, text_file};
 use crate::cli::print_json;
 use crate::model::{AgentId, AgentKind};
-use crate::mute::{Channel, FocusOn, Rule, Target};
+use crate::mute::{self, Channel, FocusOn, Kind, Rule, Target};
 use crate::profiles::{self, Profile};
 use crate::pwa::hub::Hub;
 use crate::pwa::protocol::{BotView, Overview, PhoneMsg};
@@ -74,6 +74,13 @@ fn channel(text: &str) -> Result<Channel, String> {
         "phone" => Ok(Channel::Phone),
         _ => Err("channel must be desktop or phone".to_string()),
     }
+}
+
+fn alert_kind(text: &str) -> Result<Kind, String> {
+    mute::KINDS
+        .into_iter()
+        .find(|kind| kind.label() == text)
+        .ok_or_else(|| format!("{text} is not a kind of alert; use requests, finished or failures"))
 }
 
 fn target(text: &str) -> Result<Target, String> {
@@ -432,6 +439,18 @@ pub enum MuteCommand {
         #[arg(value_parser = target, help = "agent:ID, project:PATH or channel:desktop|phone")]
         target: Target,
     },
+    #[command(about = "Show which kinds of phone alerts arrive without sound")]
+    Alerts,
+    #[command(about = "Deliver a kind of phone alert without sound or vibration")]
+    Quiet {
+        #[arg(value_parser = alert_kind, help = "requests, finished or failures")]
+        kind: Kind,
+    },
+    #[command(about = "Let a quiet kind of phone alert ring again")]
+    Sound {
+        #[arg(value_parser = alert_kind, help = "requests, finished or failures")]
+        kind: Kind,
+    },
 }
 
 impl MuteCommand {
@@ -440,6 +459,9 @@ impl MuteCommand {
             MuteCommand::List => Request::List(Listing::Mutes),
             MuteCommand::Add { target, span } => Request::Message(PhoneMsg::Mute { target, until: until(span) }),
             MuteCommand::Rm { target } => Request::Message(PhoneMsg::Unmute { target }),
+            MuteCommand::Alerts => Request::List(Listing::Alerts),
+            MuteCommand::Quiet { kind } => Request::Message(PhoneMsg::Quiet { kind, quiet: true }),
+            MuteCommand::Sound { kind } => Request::Message(PhoneMsg::Quiet { kind, quiet: false }),
         }
     }
 }
@@ -485,7 +507,18 @@ pub enum Listing {
     Profiles,
     Views,
     Mutes,
+    Alerts,
     Focus,
+}
+
+#[derive(serde::Serialize, Debug, PartialEq, Eq)]
+pub struct AlertSound {
+    pub kind: Kind,
+    pub quiet: bool,
+}
+
+pub fn alert_sounds(quiet: &[Kind]) -> Vec<AlertSound> {
+    mute::KINDS.into_iter().map(|kind| AlertSound { kind, quiet: quiet.contains(&kind) }).collect()
 }
 
 impl Listing {
@@ -496,6 +529,7 @@ impl Listing {
                 Listing::Profiles => print_json(&overview.profiles),
                 Listing::Views => print_json(&overview.views),
                 Listing::Mutes => print_json(&overview.mutes),
+                Listing::Alerts => print_json(&alert_sounds(&overview.quiet)),
                 Listing::Focus => print_json(&overview.focus),
             };
         }
@@ -516,6 +550,9 @@ impl Listing {
                 .for_each(|profile| println!("#{} {} ({})", profile.id, profile.name, profile.agent.label())),
             Listing::Views => overview.views.iter().for_each(print_view),
             Listing::Mutes => overview.mutes.iter().for_each(print_mute),
+            Listing::Alerts => alert_sounds(&overview.quiet)
+                .iter()
+                .for_each(|sound| println!("{}: {}", sound.kind.label(), if sound.quiet { "quiet" } else { "sound" })),
             Listing::Focus => match &overview.focus {
                 Some(focus) => println!(
                     "focus on {}{}",

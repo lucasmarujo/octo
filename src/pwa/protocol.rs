@@ -15,7 +15,7 @@ use crate::folders::{MakeProblem, PlaceKind};
 use crate::groupchat;
 use crate::groups;
 use crate::model::{AgentId, AgentKind, AgentState, TestState};
-use crate::mute::{Focus, FocusOn, Rule, Target};
+use crate::mute::{Focus, FocusOn, Kind, Rule, Target};
 use crate::notify::{Alert, Cause, Facts};
 use crate::orchestrator::{ActivityEntry, ActivityFilter, OrchestratorView, SettingsChange, UserAnswer};
 use crate::profiles::{self, Profile};
@@ -124,6 +124,10 @@ pub enum PhoneMsg {
         until: Option<u64>,
     },
     ClearFocus,
+    Quiet {
+        kind: Kind,
+        quiet: bool,
+    },
     SaveView {
         name: String,
         filter: String,
@@ -865,6 +869,8 @@ pub struct Overview {
     #[serde(default)]
     pub follows: Vec<Follow>,
     #[serde(default)]
+    pub quiet: Vec<Kind>,
+    #[serde(default)]
     pub focus: Option<Focus>,
     #[serde(default)]
     pub views: Vec<SavedView>,
@@ -1429,6 +1435,10 @@ mod tests {
                 PhoneMsg::SetFocus { on: FocusOn::View(4), until: None },
             ),
             (r#"{"type":"clearFocus"}"#, PhoneMsg::ClearFocus),
+            (
+                r#"{"type":"quiet","kind":"finished","quiet":true}"#,
+                PhoneMsg::Quiet { kind: Kind::Finished, quiet: true },
+            ),
             (r#"{"type":"follow","agent":3}"#, PhoneMsg::Follow { agent: 3 }),
             (r#"{"type":"unfollow","agent":3}"#, PhoneMsg::Unfollow { agent: 3 }),
             (

@@ -858,7 +858,7 @@ fn print_overview(overview: &Overview) {
 mod tests {
     use super::*;
     use crate::bots::Autonomy;
-    use crate::mute::{Channel, FocusOn, Target};
+    use crate::mute::{Channel, FocusOn, Kind, Target};
     use crate::orchestrator::settings::{ProjectChange, SettingsChange};
     use crate::orchestrator::{How, Mode, UserAnswer};
     use crate::pwa::protocol::BotView;
@@ -1804,6 +1804,17 @@ mod tests {
         assert_eq!(message(&["focus", "clear"]), PhoneMsg::ClearFocus);
         assert_eq!(parsed(&["focus", "show"]).unwrap(), Request::List(Listing::Focus));
         assert_eq!(parsed(&["mute", "list"]).unwrap(), Request::List(Listing::Mutes));
+        assert_eq!(parsed(&["mute", "alerts"]).unwrap(), Request::List(Listing::Alerts));
+        assert_eq!(message(&["mute", "quiet", "finished"]), PhoneMsg::Quiet { kind: Kind::Finished, quiet: true });
+        assert_eq!(message(&["mute", "sound", "requests"]), PhoneMsg::Quiet { kind: Kind::Requests, quiet: false });
+        assert_eq!(
+            serde_json::to_value(manage::alert_sounds(&[Kind::Finished])).unwrap(),
+            serde_json::json!([
+                { "kind": "requests", "quiet": false },
+                { "kind": "finished", "quiet": true },
+                { "kind": "failures", "quiet": false }
+            ])
+        );
         for args in [
             &["mute", "add", "agent:x"][..],
             &["mute", "add", "everything"],
@@ -1812,6 +1823,8 @@ mod tests {
             &["mute", "add", "agent:3", "--for", "5"],
             &["focus", "set"],
             &["focus", "set", "--filter", "a", "--view", "1"],
+            &["mute", "quiet", "everything"],
+            &["mute", "sound"],
         ] {
             assert!(parsed(args).is_err(), "{args:?}");
         }

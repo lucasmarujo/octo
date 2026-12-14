@@ -32,6 +32,7 @@ const PARITY: &[(&str, Parity)] = &[
     ("Unmute", Parity::Command(&["mute", "rm", "agent:1"])),
     ("SetFocus", Parity::Command(&["focus", "set", "--filter", "text"])),
     ("ClearFocus", Parity::Command(&["focus", "clear"])),
+    ("Quiet", Parity::Command(&["mute", "quiet", "finished"])),
     ("SaveView", Parity::Command(&["view", "add", "name"])),
     ("UpdateView", Parity::Command(&["view", "edit", "1"])),
     ("RenameView", Parity::Command(&["view", "rename", "1", "name"])),

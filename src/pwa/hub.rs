@@ -26,7 +26,7 @@ use crate::model::{
     AgentId, AgentKind, AgentRecord, AgentState, DEFAULT_SESSION, ExitInfo, RuntimeInfo, Session, StatusReport,
     UiState, Worktree,
 };
-use crate::mute::{self, FocusOn, Mutes, Target};
+use crate::mute::{self, FocusOn, Kind, Mutes, Target};
 use crate::notify::Alert;
 use crate::orchestrator::question;
 use crate::orchestrator::relay::{self, Follower};
@@ -684,6 +684,13 @@ impl Hub {
     pub fn clear_focus(&self) -> Result<(), String> {
         self.change_mutes(|mutes, _| {
             mutes.clear_focus();
+            Ok(())
+        })
+    }
+
+    pub fn set_quiet(&self, kind: Kind, quiet: bool) -> Result<(), String> {
+        self.change_mutes(|mutes, _| {
+            mutes.set_quiet(kind, quiet);
             Ok(())
         })
     }
@@ -2235,6 +2242,7 @@ impl Hub {
             mutes: mutes.active(now),
             follows: self.follows(now).into_iter().filter(|follow| inner.agents.contains_key(&follow.agent)).collect(),
             focus: mutes.focus(now),
+            quiet: mutes.quiet().to_vec(),
             views: self.views().views().to_vec(),
             routines,
             profiles: self.profiles().profiles().iter().map(Profile::summary).collect(),
@@ -3010,6 +3018,23 @@ mod tests {
         }
         assert!(!store.home().trashed_dir(put.item).exists());
         assert_eq!(bridge.trash_count(), 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_quiet_alert_kind_shows_in_the_overview_across_hubs_until_it_rings_again() {
+        let dir = std::env::temp_dir().join(format!("orkai-hub-quiet-{}-{}", std::process::id(), now_ms()));
+        let (store, _) = record_of(&dir, 1, 1);
+        let launcher = Launcher::new(store.clone(), Config::default(), &std::env::current_exe().unwrap()).unwrap();
+        let hub = Hub::new(launcher, "host".into());
+        assert!(hub.overview(&hub.inner()).quiet.is_empty());
+        hub.set_quiet(Kind::Finished, true).unwrap();
+        assert_eq!(hub.overview(&hub.inner()).quiet, [Kind::Finished]);
+        let launcher = Launcher::new(store, Config::default(), &std::env::current_exe().unwrap()).unwrap();
+        let reopened = Hub::new(launcher, "host".into());
+        assert_eq!(reopened.overview(&reopened.inner()).quiet, [Kind::Finished], "another hub reads it from the file");
+        hub.set_quiet(Kind::Finished, false).unwrap();
+        assert!(hub.overview(&hub.inner()).quiet.is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

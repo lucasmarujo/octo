@@ -92,6 +92,34 @@ impl Focus {
     }
 }
 
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum Kind {
+    Requests,
+    Finished,
+    Failures,
+}
+
+pub const KINDS: [Kind; 3] = [Kind::Requests, Kind::Finished, Kind::Failures];
+
+impl Kind {
+    pub fn of(alert: &Alert) -> Kind {
+        match (alert.cause, alert.state) {
+            (Cause::Checks(_) | Cause::Routine, _) => Kind::Failures,
+            (Cause::Agent, AgentState::Paused) => Kind::Requests,
+            (Cause::Agent, _) => Kind::Finished,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Kind::Requests => "requests",
+            Kind::Finished => "finished",
+            Kind::Failures => "failures",
+        }
+    }
+}
+
 pub fn asks_for_you(alert: &Alert) -> bool {
     alert.cause == Cause::Routine || (alert.state != AgentState::Done && alert.cause == Cause::Agent)
 }
@@ -113,11 +141,28 @@ pub struct Mutes {
     rules: Vec<Rule>,
     #[serde(skip_serializing_if = "Option::is_none")]
     focus: Option<Focus>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    quiet: Vec<Kind>,
 }
 
 impl Mutes {
     pub fn rules(&self) -> &[Rule] {
         &self.rules
+    }
+
+    pub fn quiet(&self) -> &[Kind] {
+        &self.quiet
+    }
+
+    pub fn set_quiet(&mut self, kind: Kind, quiet: bool) {
+        self.quiet.retain(|known| *known != kind);
+        if quiet {
+            self.quiet.push(kind);
+        }
+    }
+
+    pub fn rings(&self, alert: &Alert) -> bool {
+        !self.quiet.contains(&Kind::of(alert))
     }
 
     pub fn active(&self, now: u64) -> Vec<Rule> {
@@ -263,7 +308,7 @@ pub fn move_agent_rules(home: &Home, from: AgentId, to: AgentId) -> Result<(), S
 }
 
 pub fn save(home: &Home, mutes: &Mutes) -> io::Result<()> {
-    if mutes.rules.is_empty() && mutes.focus.is_none() {
+    if mutes.rules.is_empty() && mutes.focus.is_none() && mutes.quiet.is_empty() {
         return fsutil::remove_file_if_exists(&path(home));
     }
     fsutil::write_json_atomic(&path(home), mutes)
@@ -707,5 +752,42 @@ mod tests {
         assert_eq!(serde_json::from_str::<Focus>(&text).unwrap(), focus);
         let typed = Focus { on: FocusOn::Filter("is:done".into()), until: None };
         assert_eq!(serde_json::to_string(&typed).unwrap(), r#"{"on":{"kind":"filter","value":"is:done"}}"#);
+    }
+
+    #[test]
+    fn each_alert_has_one_kind_and_a_quiet_kind_never_rings_while_the_others_do() {
+        let checks = Alert { cause: Cause::Checks(7), ..done(1, "p") };
+        let routine = Alert { cause: Cause::Routine, ..done(2, "p") };
+        assert_eq!(Kind::of(&asking(1, "p")), Kind::Requests);
+        assert_eq!(Kind::of(&done(1, "p")), Kind::Finished);
+        assert_eq!(Kind::of(&checks), Kind::Failures);
+        assert_eq!(Kind::of(&routine), Kind::Failures);
+        let mut mutes = Mutes::default();
+        assert!(KINDS.iter().all(|kind| !mutes.quiet().contains(kind)), "every kind rings by default");
+        mutes.set_quiet(Kind::Finished, true);
+        mutes.set_quiet(Kind::Finished, true);
+        assert_eq!(mutes.quiet(), [Kind::Finished], "quieting twice keeps one entry");
+        assert!(!mutes.rings(&done(1, "p")));
+        assert!(mutes.rings(&asking(1, "p")));
+        assert!(mutes.rings(&checks));
+        assert_eq!(mutes.allowed(&[done(1, "p")], Channel::Phone, NOW).len(), 1, "a quiet alert is still delivered");
+        mutes.set_quiet(Kind::Finished, false);
+        assert!(mutes.quiet().is_empty());
+    }
+
+    #[test]
+    fn quiet_kinds_survive_a_restart_and_an_older_file_rings_for_everything() {
+        let home = temp_home("quiet-persist");
+        let mut mutes = Mutes::default();
+        mutes.set_quiet(Kind::Failures, true);
+        save(&home, &mutes).unwrap();
+        assert_eq!(load(&home).quiet(), [Kind::Failures]);
+        assert_eq!(serde_json::to_string(&mutes).unwrap(), r#"{"rules":[],"quiet":["failures"]}"#);
+        mutes.set_quiet(Kind::Failures, false);
+        save(&home, &mutes).unwrap();
+        assert!(!path(&home).exists(), "nothing quiet, muted or focused leaves no file");
+        std::fs::write(path(&home), r#"{"rules":[]}"#).unwrap();
+        assert!(load(&home).quiet().is_empty());
+        let _ = std::fs::remove_dir_all(home.root());
     }
 }
