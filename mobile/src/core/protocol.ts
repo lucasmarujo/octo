@@ -94,6 +94,16 @@ export type Overview = {
   views?: SavedView[];
   profiles?: ProfileSummary[];
   follows?: FollowView[];
+  mutes?: MuteRule[];
+  quiet?: AlertKind[];
+};
+
+export type AlertKind = 'requests' | 'finished' | 'failures';
+export type MuteTarget = { kind: 'agent'; value: number } | { kind: 'project'; value: string } | { kind: 'channel'; value: 'desktop' | 'phone' };
+
+export type MuteRule = {
+  target: MuteTarget;
+  until?: number | null;
 };
 
 export type FollowView = {
@@ -514,6 +524,9 @@ export type PhoneMsg =
   | { type: 'rename'; agent: number; name: string }
   | { type: 'follow'; agent: number }
   | { type: 'unfollow'; agent: number }
+  | { type: 'mute'; target: MuteTarget; until?: number | null }
+  | { type: 'unmute'; target: MuteTarget }
+  | { type: 'quiet'; kind: AlertKind; quiet: boolean }
   | StartMsg
   | { type: 'session'; name: string }
   | { type: 'recover'; session: string }

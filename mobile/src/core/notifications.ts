@@ -8,6 +8,11 @@ import { openDevice } from './nav';
 import { latestMoves, movedTarget, push, pushTarget, shown } from './push';
 
 const CHANNEL_NAME = 'Agents';
+export const QUIET_CHANNEL = 'quiet';
+const QUIET_NAME = 'Quiet alerts';
+export const REQUEST_CATEGORY = 'request';
+export const REQUEST_ACTION = 'view';
+const REQUEST_TITLE = 'View request';
 const PUSH_RETRY_DELAYS = [1000, 3000];
 const PUSH_PROJECT = app.expo.extra.eas.projectId;
 let asked = false;
@@ -42,7 +47,14 @@ async function registerPush(ask: boolean): Promise<void> {
         name: CHANNEL_NAME,
         importance: Notifications.AndroidImportance.HIGH,
       });
+      await Notifications.setNotificationChannelAsync(QUIET_CHANNEL, {
+        name: QUIET_NAME,
+        importance: Notifications.AndroidImportance.LOW,
+        sound: null,
+        enableVibrate: false,
+      });
     }
+    await Notifications.setNotificationCategoryAsync(REQUEST_CATEGORY, [{ identifier: REQUEST_ACTION, buttonTitle: REQUEST_TITLE, options: { opensAppToForeground: true } }]);
     let status = await Notifications.getPermissionsAsync();
     if (!status.granted && ask && status.canAskAgain && !asked) {
       asked = true;

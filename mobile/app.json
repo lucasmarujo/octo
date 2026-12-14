@@ -121,7 +121,8 @@
           "microphonePermission": false
         }
       ],
-      "@bacons/apple-targets"
+      "@bacons/apple-targets",
+      "./plugins/withWear"
     ],
     "owner": "lucasdevmj",
     "extra": {

@@ -39,6 +39,15 @@
       "ios": {
         "credentialsSource": "local"
       }
+    },
+    "wear": {
+      "extends": "production",
+      "android": {
+        "buildType": "app-bundle",
+        "credentialsSource": "local",
+        "gradleCommand": ":wear:bundleRelease",
+        "applicationArchivePath": "wear/build/outputs/bundle/release/*.aab"
+      }
     }
   },
   "submit": {
@@ -50,6 +59,12 @@
       "ios": {
         "ascAppId": "6832724791",
         "appleTeamId": "8VRVBA2X7C"
+      }
+    },
+    "wear": {
+      "android": {
+        "track": "wear:internal",
+        "releaseStatus": "draft"
       }
     }
   }

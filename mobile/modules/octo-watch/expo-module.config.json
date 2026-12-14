@@ -1,0 +1,10 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["OctoWatchModule"],
+    "appDelegateSubscribers": ["OctoWatchAppDelegate"]
+  },
+  "android": {
+    "modules": ["dev.marujo.octo.watch.OctoWatchModule"]
+  }
+}

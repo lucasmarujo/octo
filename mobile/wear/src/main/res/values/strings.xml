@@ -1,0 +1,5 @@
+<resources>
+  <string name="app_name">Octo</string>
+  <string name="tile_name">Octo</string>
+  <string name="complication_name">Octo queue</string>
+</resources>

@@ -44,3 +44,4 @@ yarn-error.*
 # native module builds
 /modules/*/android/build/
 /modules/*/android/.cxx/
+/wear/build/

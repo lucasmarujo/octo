@@ -59,6 +59,32 @@ describe('the store builds', () => {
     expect(target).toEqual(expect.objectContaining({ type: 'widget', bundleIdentifier: '.activity', frameworks: expect.arrayContaining(['ActivityKit', 'WidgetKit', 'SwiftUI']) }));
   });
 
+  it('ship an Apple Watch app with its complications, sharing what they show through one keychain group', () => {
+    const watch = require('../targets/watch/expo-target.config.js');
+    const complications = require('../targets/watch-widget/expo-target.config.js');
+    expect(watch).toEqual(expect.objectContaining({ type: 'watch', bundleIdentifier: '.watchkitapp', frameworks: expect.arrayContaining(['WatchConnectivity', 'WidgetKit']) }));
+    expect(complications).toEqual(expect.objectContaining({ type: 'watch-widget', bundleIdentifier: `${app.expo.ios.bundleIdentifier}.watchkitapp.widgets` }));
+    expect(complications.entitlements).toEqual(watch.entitlements);
+    expect(watch.entitlements['keychain-access-groups']).toEqual(['$(AppIdentifierPrefix)dev.marujo.octo.watch']);
+  });
+
+  it('build the Wear OS app as a module of the Android project, in a bundle of its own for the watch track', () => {
+    const { includeWear, addCompose } = require('../plugins/withWear');
+    expect(app.expo.plugins).toContain('./plugins/withWear');
+    const settings = includeWear("include ':app'\n");
+    expect(settings).toBe("include ':app'\ninclude ':wear'\nproject(':wear').projectDir = new File(rootDir, '../wear')\n");
+    expect(includeWear(settings)).toBe(settings);
+    const kotlin = "    classpath(kotlinVersion ? \"org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlinVersion\" : 'org.jetbrains.kotlin:kotlin-gradle-plugin')";
+    const build = addCompose(`buildscript {\n${kotlin}\n}`);
+    expect(build).toContain('compose-compiler-gradle-plugin');
+    expect(addCompose(build)).toBe(build);
+    expect(() => addCompose('buildscript {}')).toThrow('withWear');
+    expect(eas.build.wear.android).toEqual(expect.objectContaining({ gradleCommand: ':wear:bundleRelease', credentialsSource: 'local' }));
+    expect(eas.submit.wear.android.track).toBe('wear:internal');
+    const ignored = readFileSync(join(__dirname, '..', '.gitignore'), 'utf8').split(/\r?\n/);
+    expect(ignored).toContain('/wear/build/');
+  });
+
   it('sign the iPhone build with the certificate of the team kept on this machine, never in git', () => {
     expect(eas.build.production.ios).toEqual({ credentialsSource: 'local' });
     const ignored = readFileSync(join(__dirname, '..', '.gitignore'), 'utf8').split(/\r?\n/);
