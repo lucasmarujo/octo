@@ -1101,6 +1101,22 @@ test('links the agent shows by their title survive in the snapshot and are found
   assert.deepEqual(findLinks('nothing here', [record]), []);
 });
 
+test('a click in the agent terminal lands on the row under the pointer at any interface zoom', async () => {
+  const { unzoomedPoint } = await import('../js/termwire.js');
+  const rect = { left: 100, top: 50, width: 720, height: 450 };
+  assert.deepEqual(unzoomedPoint({ clientX: 460, clientY: 275 }, rect, 800, 500), { clientX: 500, clientY: 300 }, 'at 90% zoom the point is measured in the unzoomed layout');
+  const big = { left: 100, top: 50, width: 960, height: 600 };
+  assert.deepEqual(unzoomedPoint({ clientX: 580, clientY: 350 }, big, 800, 500), { clientX: 500, clientY: 300 });
+  assert.deepEqual(unzoomedPoint({ clientX: 300, clientY: 200 }, { left: 0, top: 0, width: 800, height: 500 }, 800, 500), { clientX: 300, clientY: 200 }, 'without zoom nothing moves');
+  assert.deepEqual(unzoomedPoint({ clientX: 30, clientY: 20 }, { left: 0, top: 0, width: 0, height: 0 }, 0, 0), { clientX: 30, clientY: 20 }, 'a hidden terminal keeps the point');
+  const vendor = readFileSync(join(REPO, 'desktop/ui/vendor/xterm/xterm.js'), 'utf8');
+  assert.match(vendor, /_mouseService=this\._instantiationService\.createInstance\(\w+\.MouseService\)/, 'the terminal fixes the zoom on the one mouse service xterm shares');
+  assert.match(vendor, /getCoords\(e,t,i,s,r\)\{return\(0,\w+\.getCoords\)\(window,e,t/);
+  assert.match(vendor, /getMouseReportCoords\(e,t\)\{const i=\(0,\w+\.getCoordsRelativeToElement\)\(window,e,t\)/);
+  const terminal = readFileSync(join(REPO, 'desktop/ui/js/terminal.js'), 'utf8');
+  assert.match(terminal, /this\.xterm\.open\(this\.screen\);\n\s+this\.unzoomMouse\(\);/);
+});
+
 test('keys in the agent terminal copy a selection, paste through the browser and reach the agent otherwise', async () => {
   const { keyRoute } = await import('../js/termwire.js');
   const key = (key, mods = {}) => ({ key, ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, ...mods });

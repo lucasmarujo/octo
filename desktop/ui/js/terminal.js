@@ -2,7 +2,7 @@ import { elementAt, h, storage } from './dom.js';
 import { t } from './i18n.js';
 import { palette } from './palette.js';
 import { lineTop } from './search.js';
-import { LINK_RECORD_OSC, decodeFrame, findLinks, keyRoute, parseLinkRecord, pastedImage, pathsAsInput, terminalTheme } from './termwire.js';
+import { LINK_RECORD_OSC, decodeFrame, findLinks, keyRoute, parseLinkRecord, pastedImage, pathsAsInput, terminalTheme, unzoomedPoint } from './termwire.js';
 
 const DEFAULT = -1;
 const TRUECOLOR = 256;
@@ -103,8 +103,19 @@ export class Terminal {
       .then(() => this.mount());
   }
 
+  unzoomMouse() {
+    const mouse = this.xterm._core?._mouseService;
+    if (!mouse) return;
+    const point = (event, element) => unzoomedPoint(event, element.getBoundingClientRect(), element.offsetWidth, element.offsetHeight);
+    const coords = mouse.getCoords.bind(mouse);
+    const reportCoords = mouse.getMouseReportCoords.bind(mouse);
+    mouse.getCoords = (event, element, ...rest) => coords(point(event, element), element, ...rest);
+    mouse.getMouseReportCoords = (event, element) => reportCoords(point(event, element), element);
+  }
+
   mount() {
     this.xterm.open(this.screen);
+    this.unzoomMouse();
     this.host.dataset.renderer = 'dom';
     try {
       const webgl = new window.WebglAddon.WebglAddon();
