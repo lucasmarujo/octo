@@ -70,7 +70,8 @@ fn playback_word(playback: Playback) -> &'static str {
 fn describe(source: &Source) -> String {
     let mark = if source.selected { "*" } else { " " };
     let by = if source.artist.is_empty() { String::new() } else { format!(" - {}", source.artist) };
-    let head = format!("{mark} {} ({}) {}", source.id, source.app, playback_word(source.playback));
+    let app = source.site.as_ref().map_or_else(|| source.app.clone(), |site| format!("{} · {site}", source.app));
+    let head = format!("{mark} {} ({app}) {}", source.id, playback_word(source.playback));
     if source.title.is_empty() { format!("{head}{by}") } else { format!("{head}: {}{by}", source.title) }
 }
 
@@ -185,6 +186,7 @@ mod tests {
             volume: None,
             can: media::Abilities::default(),
             selected: true,
+            site: None,
         };
         assert_eq!(describe(&source), "* Spotify.exe (Spotify) playing: Eclipse - Luna Vale");
         assert_eq!(
@@ -192,9 +194,16 @@ mod tests {
             "  Spotify.exe (Spotify) playing: Eclipse"
         );
         assert_eq!(
-            describe(&Source { title: String::new(), artist: String::new(), ..source }),
+            describe(&Source { title: String::new(), artist: String::new(), ..source.clone() }),
             "* Spotify.exe (Spotify) playing",
             "a player that names no track"
+        );
+        let video =
+            Source { id: "Chrome".into(), app: "Chrome".into(), browser: true, site: Some("YouTube".into()), ..source };
+        assert_eq!(
+            describe(&video),
+            "* Chrome (Chrome · YouTube) playing: Eclipse - Luna Vale",
+            "a browser names the site it plays from"
         );
     }
 }

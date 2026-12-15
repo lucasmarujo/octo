@@ -50,6 +50,19 @@ export const PROVIDER_ICONS = {
 
 let iconCopies = 0;
 
+export const PLAYER_ICONS = {
+  spotify: `<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="12" fill="#1ED760"/><path d="M6.4 9.2c3.8-1.1 7.9-.8 11.3 1.1M7.1 12.6c3.1-.9 6.4-.6 9.1 1M7.8 15.8c2.5-.6 4.9-.4 7 .8" fill="none" stroke="#000" stroke-width="1.8" stroke-linecap="round"/></svg>`,
+  youtube: `<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><rect x="0.5" y="4" width="23" height="16" rx="4.6" fill="#FF0033"/><path d="M9.7 8.6v6.8l5.9-3.4z" fill="#fff"/></svg>`,
+  twitch: `<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.3 1 2 5v15.5h5.3V23h3l2.7-2.5h4.3L23 15V1z" fill="#9146FF"/><path d="M6 3h15v11l-3.6 3.5h-4.3L10.4 20v-2.5H6z" fill="#fff"/><path d="M15.7 6.6h1.9v5.3h-1.9zm-5 0h1.9v5.3h-1.9z" fill="#9146FF"/></svg>`,
+  chrome: `<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12 1.47 6.5A11.9 11.9 0 0 1 22.53 6.5Z" fill="#EA4335"/><path d="M12 12 22.53 6.5A11.9 11.9 0 0 1 12 24Z" fill="#FBBC04"/><path d="M12 12 12 24A11.9 11.9 0 0 1 1.47 6.5Z" fill="#34A853"/><circle cx="12" cy="12" r="5.5" fill="#fff"/><circle cx="12" cy="12" r="4.4" fill="#1A73E8"/></svg>`,
+};
+
+export function playerIcon(app) {
+  const name = String(app || '').toLowerCase();
+  const brand = Object.keys(PLAYER_ICONS).find((key) => name.includes(key));
+  return brand ? PLAYER_ICONS[brand] : null;
+}
+
 export function providerIcon(kind) {
   if (!Object.hasOwn(PROVIDER_ICONS, kind)) return null;
   iconCopies += 1;

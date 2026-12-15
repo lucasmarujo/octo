@@ -7,6 +7,22 @@ const SEEN_KEY = 'octo.notesSeen';
 
 export const NOTES = [
   {
+    version: '0.2.73',
+    date: '2026-12-15',
+    en: [
+      'The island is as tall as your agents need: the cover of what plays grows and shrinks with the list, and its shadow no longer shows a square edge.',
+      'The play, pause and skip buttons answer the pointer.',
+      'Spotify, YouTube, Twitch and Chrome show their own logos, and a video in the browser shows the site it plays from.',
+      'The Orchestrator speaks with the Octo O in its chat.',
+    ],
+    'pt-BR': [
+      'A ilha tem a altura que seus agentes pedem: a capa do que toca cresce e encolhe com a lista, e a sombra não mostra mais uma borda quadrada.',
+      'Os botões de tocar, pausar e pular reagem ao mouse.',
+      'Spotify, YouTube, Twitch e Chrome mostram o próprio logo, e um vídeo no navegador mostra o site de onde toca.',
+      'O Orquestrador fala com o O do Octo na conversa.',
+    ],
+  },
+  {
     version: '0.2.72',
     date: '2026-12-14',
     en: [

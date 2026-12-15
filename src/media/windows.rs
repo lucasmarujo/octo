@@ -6,6 +6,7 @@ use windows::Media::Control::{
     GlobalSystemMediaTransportControlsSessionPlaybackStatus as PlaybackStatus,
 };
 use windows::Storage::Streams::DataReader;
+use windows::Win32::Foundation::{HWND, LPARAM};
 use windows::Win32::Media::Audio::{
     IAudioSessionControl2, IAudioSessionManager2, IMMDeviceEnumerator, ISimpleAudioVolume, MMDeviceEnumerator,
     eConsole, eRender,
@@ -13,7 +14,8 @@ use windows::Win32::Media::Audio::{
 use windows::Win32::System::Com::{
     CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize,
 };
-use windows::core::Interface;
+use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindowTextLengthW, GetWindowTextW, IsWindowVisible};
+use windows::core::{BOOL, Interface};
 
 use super::{Abilities, Backend, Control, Playback, Session, app_of};
 use crate::util::now_ms;
@@ -177,6 +179,19 @@ fn volumes(id: &str) -> windows::core::Result<Vec<ISimpleAudioVolume>> {
     }
 }
 
+unsafe extern "system" fn collect_title(window: HWND, titles: LPARAM) -> BOOL {
+    let titles = unsafe { &mut *(titles.0 as *mut Vec<String>) };
+    if unsafe { IsWindowVisible(window) }.as_bool() {
+        let length = unsafe { GetWindowTextLengthW(window) };
+        if length > 0 {
+            let mut text = vec![0u16; usize::try_from(length).unwrap_or(0) + 1];
+            let read = unsafe { GetWindowTextW(window, &mut text) };
+            titles.push(String::from_utf16_lossy(&text[..usize::try_from(read).unwrap_or(0)]));
+        }
+    }
+    BOOL::from(true)
+}
+
 impl Backend for System {
     fn sessions(&self) -> Result<Vec<Session>, String> {
         let _com = Com::enter();
@@ -234,6 +249,12 @@ impl Backend for System {
             unsafe { volume.SetMasterVolume(level.clamp(0.0, 1.0), std::ptr::null()) }.map_err(failed)?;
         }
         Ok(())
+    }
+
+    fn window_titles(&self) -> Vec<String> {
+        let mut titles: Vec<String> = Vec::new();
+        let _ = unsafe { EnumWindows(Some(collect_title), LPARAM(&raw mut titles as isize)) };
+        titles
     }
 }
 

@@ -108,6 +108,7 @@ mod tests {
             volume: Some(64),
             can: Abilities::default(),
             selected: true,
+            site: None,
         };
         Status { available: true, sampled_at: 1, sources: vec![source], art: None }
     }

@@ -3933,6 +3933,7 @@ test('the island still attaches and fits when its initial layout request fails',
     askBots: () => calls.push('bots'),
     watchSystemUsage: () => calls.push('system'),
     MutationObserver: class { observe() {} },
+    ResizeObserver: class { observe() {} },
     document: { documentElement: {}, addEventListener() {} },
     window: {
       innerWidth: 440,
@@ -3991,7 +3992,7 @@ test('the island wears the theme, stays flat against its edge and moves like one
   assert.match(css, /\.island\[data-ready\]\[data-open="true"\] \{[^}]*transition: width 460ms var\(--ease-island\), height 460ms var\(--ease-island\)/, 'it springs open');
   assert.match(css, /\.island\[data-ready\] \{[^}]*transition: width 320ms var\(--ease-out\), height 320ms var\(--ease-out\)/, 'and settles back');
   assert.match(css, /\.island\[data-mood="needs"\]::after \{ animation: island-needs 1\.8s ease-in-out infinite; \}/, 'the edge glows while someone waits for you');
-  assert.match(css, /\.island-panel \{[^}]*width: min\(400px, 100vw\); max-height: min\(460px, 100vh\);/, 'a small panel, never a second app');
+  assert.match(css, /\.island-panel \{[^}]*width: min\(400px, calc\(100vw - 40px\)\); max-height: min\(450px, calc\(100vh - 30px\)\);/, 'a small panel, never a second app');
   const rules = css.split('\n').filter((line) => /^(\.island|:root\[data-(island|notch)\])/.test(line));
   assert.ok(rules.length > 35, `only ${rules.length} rules found`);
   for (const rule of rules) assert.doesNotMatch(rule.replace(/box-shadow: [^;]+;/g, ''), /#[0-9a-fA-F]{3,8}\b|rgba?\(/, `only theme tokens, so every theme works: ${rule.slice(0, 60)}`);
@@ -7893,16 +7894,38 @@ test('the page paints the chosen theme before the first frame, so switching devi
   assert.equal(broken.dataset.theme, 'gray', 'blocked storage still paints the default');
 });
 
-test('while something plays the island lists the agents on the left and the player on the right, as tall as the list', () => {
+test('while something plays the island lists the agents on the left and the player on the right, sized by the list', () => {
   const island = readFileSync(join(REPO, 'desktop/ui/js/island.js'), 'utf8');
   assert.match(island, /\$\('island-mini-host'\)\.hidden = !playing;\n\s*\$\('island-activity'\)\.toggleAttribute\('data-playing', Boolean\(playing\)\);/);
+  assert.match(island, /new ResizeObserver\(\(\[entry\]\) => \$\('island-activity'\)\.style\.setProperty\('--list-height', `\$\{Math\.round\(entry\.contentRect\.height\)\}px`\)\)\.observe\(\$\('island-scroll'\)\);/, 'the list says how tall the player may be');
   const css = readFileSync(join(REPO, 'desktop/ui/styles.css'), 'utf8');
-  assert.match(css, /\.island\[data-panel="activity"\] \.island-panel:has\(\.island-activity\[data-playing\]\) \{ width: min\(600px, 100vw\); \}/, 'wider only while it plays');
-  assert.match(css, /\.island-activity\[data-playing\] \{ flex-direction: row; \}/);
-  assert.match(css, /\.island-activity\[data-playing\] \.island-mini-host \{[^}]*align-self: stretch; aspect-ratio: 1;[^}]*border-left: 1px solid var\(--color-border\); \}/, 'a square beside the list, the full height of it');
+  assert.match(css, /\.island\[data-panel="activity"\] \.island-panel:has\(\.island-activity\[data-playing\]\) \{ width: min\(600px, calc\(100vw - 40px\)\); \}/, 'wider only while it plays');
+  assert.match(css, /\.island-activity\[data-playing\] \.island-mini-host \{ position: relative;[^}]*width: clamp\(180px, var\(--list-height, 180px\), 46%\);[^}]*border-left: 1px solid var\(--color-border\); \}/, 'a square as tall as the list');
+  assert.match(css, /\.island-activity\[data-playing\] \.island-mini \{ position: absolute; inset: 12px;[^}]*container-type: size; \}/, 'the player never makes the island taller');
+  assert.match(css, /\.island-mini \.island-art\.small \{[^}]*width: max\(0px, min\(100cqw, 100cqh - 82px\)\); height: max\(0px, min\(100cqw, 100cqh - 82px\)\);/, 'the cover follows the room left');
   assert.match(css, /\.island-pill \{[^}]*max-width: 100vw;/, 'the pill never passes the window edge');
+  assert.match(css, /\.island-panel \{[^}]*width: min\(400px, calc\(100vw - 40px\)\); max-height: min\(450px, calc\(100vh - 30px\)\);/, 'room around the panel for its shadow');
+  assert.match(css, /\.island\[data-ready\]\[data-open="true"\] \{[^}]*box-shadow: 0 8px 18px rgba\(0, 0, 0, 0\.45\);/, 'a shadow that fits the room, so the window never cuts it square');
+  assert.match(css, /\.island-control:hover:not\(:disabled\) \{ background: var\(--color-surface-raised\); transform: scale\(1\.08\); \}/);
   const rust = readFileSync(join(REPO, 'desktop/src/island.rs'), 'utf8');
   assert.match(rust, /const CANVAS: Extent = Extent \{ width: 640\.0,/, 'the window holds the wide panel without cutting it');
+});
+
+test('a player shows its own logo, and a browser the site it plays from', async () => {
+  const { playerIcon, PLAYER_ICONS } = await import('../js/icons.js');
+  assert.equal(playerIcon('Spotify'), PLAYER_ICONS.spotify);
+  assert.equal(playerIcon('YouTube Music'), PLAYER_ICONS.youtube);
+  assert.equal(playerIcon('Chrome'), PLAYER_ICONS.chrome);
+  assert.equal(playerIcon('foobar2000'), null);
+  assert.equal(playerIcon(undefined), null);
+  const player = readFileSync(join(REPO, 'desktop/ui/js/islandplayer.js'), 'utf8');
+  assert.match(player, /const brand = playerIcon\(source\.site\) \|\| playerIcon\(source\.app\);/, 'YouTube in Chrome shows YouTube');
+  assert.match(player, /h\('span', \{ class: 'island-picker-name' \}, nameOf\(source\)\)/);
+  const css = readFileSync(join(REPO, 'desktop/ui/styles.css'), 'utf8');
+  assert.match(css, /\.island-source-icon\.brand \{ background: none; \}/, 'a logo has no coloured disc behind it');
+  const octo = readFileSync(join(REPO, 'desktop/ui/js/octo.js'), 'utf8');
+  assert.match(octo, /h\('span', \{ class: 'orchestrator-tile octo-msg-tile' \}, h\('span', \{ class: 'octo-mark' \}\)\)/, 'the Orchestrator speaks with the Octo O');
+  assert.doesNotMatch(css, /octo-msg-ring/);
 });
 
 test('the active tab curves with real borders and its close button turns red under the pointer', () => {

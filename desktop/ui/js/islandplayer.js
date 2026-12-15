@@ -1,6 +1,6 @@
 import { h, svg } from './dom.js';
 import { t } from './i18n.js';
-import { ICON_CHEVRON_DOWN, ICON_EQUALIZER, ICON_GLOBE, ICON_VOLUME_DOWN, ICON_MUSIC, ICON_PAUSE, ICON_PLAY_SOLID, ICON_VOLUME_UP, ICON_SKIP_BACK, ICON_SKIP_FORWARD, ICON_VOLUME } from './icons.js';
+import { ICON_CHEVRON_DOWN, ICON_EQUALIZER, ICON_GLOBE, ICON_VOLUME_DOWN, ICON_MUSIC, ICON_PAUSE, ICON_PLAY_SOLID, ICON_VOLUME_UP, ICON_SKIP_BACK, ICON_SKIP_FORWARD, ICON_VOLUME, playerIcon } from './icons.js';
 import { clock, trackAt } from './islandview.js';
 
 export const VOLUME_STEP = 5;
@@ -16,10 +16,13 @@ export function cover(art, size) {
 }
 
 export function sourceIcon(source) {
+  const brand = playerIcon(source.site) || playerIcon(source.app);
+  if (brand) return h('span', { class: 'island-source-icon brand' }, svg(brand));
   return h('span', { class: `island-source-icon${source.browser ? ' browser' : ''}` }, svg(source.browser ? ICON_GLOBE : ICON_MUSIC));
 }
 
 const titleOf = (source) => source.title || source.app;
+const nameOf = (source) => source.site || source.app;
 
 export function sourceLabel(source) {
   return source.browser ? `${source.app} · ${titleOf(source)}` : `${t('App')} · ${titleOf(source)}`;
@@ -49,7 +52,7 @@ export function miniPlayer(source, art, act, onOpen) {
   return h(
     'div',
     { class: 'island-mini' },
-    h('button', { class: 'island-mini-track', type: 'button', onclick: onOpen, title: t('Open the player') }, cover(art, 'small'), h('span', { class: 'island-mini-text' }, h('span', { class: 'island-mini-title' }, titleOf(source)), h('span', { class: 'island-mini-artist' }, source.artist || source.app))),
+    h('button', { class: 'island-mini-track', type: 'button', onclick: onOpen, title: t('Open the player') }, cover(art, 'small'), h('span', { class: 'island-mini-text' }, h('span', { class: 'island-mini-title' }, titleOf(source)), h('span', { class: 'island-mini-artist' }, source.artist || nameOf(source)))),
     controls(source, act, false),
   );
 }
@@ -119,7 +122,7 @@ export function player(source, art, sampledAt, now, { act, seek, volume }) {
 }
 
 export function sourcePicker(source, onOpen) {
-  return h('button', { class: 'island-picker', type: 'button', onclick: onOpen, title: t('Choose the player') }, sourceIcon(source), h('span', { class: 'island-picker-name' }, source.app), svg(ICON_CHEVRON_DOWN));
+  return h('button', { class: 'island-picker', type: 'button', onclick: onOpen, title: t('Choose the player') }, sourceIcon(source), h('span', { class: 'island-picker-name' }, nameOf(source)), svg(ICON_CHEVRON_DOWN));
 }
 
 function sourceRow(source, onPick) {
@@ -128,7 +131,7 @@ function sourceRow(source, onPick) {
     'button',
     { class: `island-source${source.selected ? ' selected' : ''}`, type: 'button', onclick: () => onPick(source.id), 'aria-pressed': String(source.selected) },
     sourceIcon(source),
-    h('span', { class: 'island-source-text' }, h('span', { class: 'island-source-name' }, source.app), h('span', { class: 'island-source-sub' }, sourceLabel(source))),
+    h('span', { class: 'island-source-text' }, h('span', { class: 'island-source-name' }, nameOf(source)), h('span', { class: 'island-source-sub' }, sourceLabel(source))),
     source.selected ? h('span', { class: 'island-source-mark', title: t('Controlled by the island') }, equalizer(source)) : h('span', { class: 'island-source-state' }, state),
   );
 }

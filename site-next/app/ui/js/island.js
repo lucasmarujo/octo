@@ -546,6 +546,7 @@ async function start() {
   window.matchMedia('(prefers-color-scheme: light)').addEventListener('change', onStorage);
   window.addEventListener('storage', onStorage);
   new MutationObserver(render).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-kai'] });
+  new ResizeObserver(([entry]) => $('island-activity').style.setProperty('--list-height', `${Math.round(entry.contentRect.height)}px`)).observe($('island-scroll'));
   document.addEventListener('contextmenu', (event) => event.preventDefault());
   $('island-pill').addEventListener('pointermove', (event) => {
     view.zone = event.target.closest('.island-track') ? 'music' : 'activity';

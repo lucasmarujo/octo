@@ -413,7 +413,7 @@ function intro(current) {
 }
 
 function octoTile() {
-  return h('span', { class: 'octo-msg-tile' }, h('span', { class: 'octo-msg-ring' }));
+  return h('span', { class: 'orchestrator-tile octo-msg-tile' }, h('span', { class: 'octo-mark' }));
 }
 
 function chatEntry(entry) {

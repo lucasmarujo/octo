@@ -19,6 +19,8 @@ const UNAVAILABLE: &str = "media control is not available on this system";
 const MS_PER_SECOND: u64 = 1000;
 const SECONDS_PER_MINUTE: u64 = 60;
 
+const SITES: &[&str] = &["YouTube Music", "YouTube", "Twitch", "SoundCloud", "Spotify", "Deezer", "Netflix"];
+
 const APPS: &[(&str, &str, bool)] = &[
     ("chrome", "Chrome", true),
     ("msedge", "Edge", true),
@@ -83,6 +85,8 @@ pub struct Source {
     pub volume: Option<u8>,
     pub can: Abilities,
     pub selected: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub site: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
@@ -142,6 +146,9 @@ pub(crate) trait Backend {
     fn art(&self, id: &str) -> Option<String>;
     fn control(&self, id: &str, control: Control) -> Result<(), String>;
     fn set_volume(&self, id: &str, level: f32) -> Result<(), String>;
+    fn window_titles(&self) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -157,6 +164,16 @@ pub fn app_of(id: &str) -> (String, bool) {
     APPS.iter()
         .find(|(known, _, _)| key == *known || package.starts_with(known) || package.contains(&format!(".{known}")))
         .map_or_else(|| (name.to_string(), false), |(_, label, browser)| (label.to_string(), *browser))
+}
+
+pub fn site_of(title: &str, windows: &[String]) -> Option<String> {
+    if title.is_empty() {
+        return None;
+    }
+    windows.iter().find_map(|window| {
+        let rest = &window[window.find(title)? + title.len()..];
+        SITES.iter().find(|site| rest.starts_with(&format!(" - {site}"))).map(|site| (*site).to_string())
+    })
 }
 
 pub fn parse_seek(text: &str) -> Result<Seek, String> {
@@ -233,9 +250,11 @@ fn chosen(sessions: &[Session], saved: Option<&str>) -> Option<usize> {
         .or(if sessions.is_empty() { None } else { Some(0) })
 }
 
-fn source_of(session: Session, selected: bool, volume: Option<f32>) -> Source {
+fn source_of(session: Session, selected: bool, volume: Option<f32>, windows: &[String]) -> Source {
     let (app, browser) = app_of(&session.id);
+    let site = if browser { site_of(&session.title, windows) } else { None };
     Source {
+        site,
         app,
         browser,
         title: session.title,
@@ -254,6 +273,8 @@ fn source_of(session: Session, selected: bool, volume: Option<f32>) -> Source {
 fn status_with(backend: &impl Backend, saved: Option<&str>, art: bool, now: u64) -> Result<Status, String> {
     let sessions = backend.sessions()?;
     let pick = chosen(&sessions, saved);
+    let windows =
+        if sessions.iter().any(|session| app_of(&session.id).1) { backend.window_titles() } else { Vec::new() };
     let mut picked_art = None;
     let sources = sessions
         .into_iter()
@@ -264,7 +285,7 @@ fn status_with(backend: &impl Backend, saved: Option<&str>, art: bool, now: u64)
             if selected && art {
                 picked_art = backend.art(&session.id);
             }
-            source_of(session, selected, volume)
+            source_of(session, selected, volume, &windows)
         })
         .collect();
     Ok(Status { available: true, sampled_at: now, sources, art: picked_art })
@@ -406,6 +427,7 @@ mod tests {
     struct Fake {
         sessions: Vec<Session>,
         volumes: Vec<(String, f32)>,
+        windows: Vec<String>,
         calls: RefCell<Vec<String>>,
     }
 
@@ -433,6 +455,11 @@ mod tests {
         fn set_volume(&self, id: &str, level: f32) -> Result<(), String> {
             self.calls.borrow_mut().push(format!("set {id} {level:.2}"));
             Ok(())
+        }
+
+        fn window_titles(&self) -> Vec<String> {
+            self.calls.borrow_mut().push("windows".into());
+            self.windows.clone()
         }
     }
 
@@ -462,6 +489,34 @@ mod tests {
             volumes: vec![("Spotify.exe".into(), 0.64), ("Chrome".into(), 0.42)],
             ..Fake::default()
         }
+    }
+
+    #[test]
+    fn a_browser_source_names_the_site_its_window_shows() {
+        let windows = vec!["Inbox - Mail".to_string(), "(3) Chrome track - YouTube - Google Chrome".to_string()];
+        assert_eq!(site_of("Chrome track", &windows), Some("YouTube".into()));
+        assert_eq!(
+            site_of("Song", &["Song - YouTube Music - Microsoft Edge".to_string()]),
+            Some("YouTube Music".into())
+        );
+        assert_eq!(
+            site_of("Chrome track", &["Chrome track - Some blog".to_string()]),
+            None,
+            "an unknown site keeps the browser"
+        );
+        assert_eq!(site_of("", &windows), None, "a player without a title matches nothing");
+        let backend = Fake { windows, ..fake() };
+        let status = status_with(&backend, None, false, 0).unwrap();
+        let sites: Vec<_> = status.sources.iter().map(|source| source.site.as_deref()).collect();
+        assert_eq!(sites, [None, Some("YouTube"), None], "only browsers get a site");
+        assert_eq!(
+            backend.calls.borrow().iter().filter(|call| *call == "windows").count(),
+            1,
+            "the windows are read once for every source"
+        );
+        let only_apps = Fake { sessions: vec![session("Spotify.exe", Playback::Playing, true)], ..Fake::default() };
+        status_with(&only_apps, None, false, 0).unwrap();
+        assert!(!only_apps.calls.borrow().contains(&"windows".to_string()), "no browser, no window read");
     }
 
     #[test]
@@ -500,7 +555,7 @@ mod tests {
         assert!(status.sources.iter().filter(|source| !source.selected).all(|source| source.volume.is_none()));
         assert_eq!(
             *backend.calls.borrow(),
-            ["sessions", "volume Chrome", "art Chrome"],
+            ["sessions", "windows", "volume Chrome", "art Chrome"],
             "one read of each, not one per source"
         );
         let without_art = status_with(&backend, None, false, 7).unwrap();
@@ -521,7 +576,7 @@ mod tests {
             .calls
             .borrow()
             .iter()
-            .filter(|call| !call.starts_with("sessions") && !call.starts_with("volume"))
+            .filter(|call| !call.starts_with("sessions") && !call.starts_with("volume") && *call != "windows")
             .cloned()
             .collect();
         assert_eq!(
