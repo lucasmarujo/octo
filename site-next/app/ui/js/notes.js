@@ -7,6 +7,24 @@ const SEEN_KEY = 'octo.notesSeen';
 
 export const NOTES = [
   {
+    version: '0.2.72',
+    date: '2026-12-14',
+    en: [
+      'The island fits its content: the pill no longer cuts at the edges, and while music plays the agents sit on the left with the player on the right.',
+      'Menus and tooltips share one darker look across the app, and a sidebar menu no longer flashes another style as it closes.',
+      'The Orchestrator shows the Octo O, turning while agents work.',
+      'Switching to another device no longer flashes a dark empty screen.',
+      'The curve of the open tab matches the rest of its outline, and the close button of a tab turns red under the pointer.',
+    ],
+    'pt-BR': [
+      'A ilha cabe no conteúdo: a pílula não corta mais nas bordas, e com música tocando os agentes ficam à esquerda e o player à direita.',
+      'Menus e dicas têm um só visual, mais escuro, no app inteiro, e o menu da sidebar não pisca outro estilo ao fechar.',
+      'O Orquestrador mostra o O do Octo, girando enquanto os agentes trabalham.',
+      'Trocar para outro dispositivo não pisca mais uma tela escura vazia.',
+      'A curva da aba aberta tem a mesma cor do contorno, e o X de uma aba fica vermelho ao passar o mouse.',
+    ],
+  },
+  {
     version: '0.2.71',
     date: '2026-12-14',
     en: [

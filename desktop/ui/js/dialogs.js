@@ -7,6 +7,7 @@ import { call } from './transport.js';
 
 let menuClosing = null;
 let menuOnClose = null;
+let menuKinds = [];
 let diffReviewOpen = false;
 
 function open(title, body, actions) {
@@ -45,7 +46,8 @@ export function closeMenu() {
   menu.classList.add('closing');
   menuClosing = setTimeout(() => {
     menuClosing = null;
-    menu.classList.remove('closing');
+    menu.classList.remove('closing', ...menuKinds);
+    menuKinds = [];
     menu.hidden = true;
   }, motionMs('--motion-fast'));
 }
@@ -101,9 +103,9 @@ export function openSideMenu(event, items, { kind = null, onClose = null } = {})
   const resized = new ResizeObserver(settle);
   openMenu(event.currentTarget, items, false, () => {
     resized.disconnect();
-    menu.classList.remove(...classes);
     if (onClose) onClose();
   });
+  menuKinds = classes;
   menu.classList.add(...classes);
   settle();
   resized.observe(menu);
@@ -115,7 +117,8 @@ export function openMenu(anchor, items, above, onClose = null) {
   menuOnClose = onClose;
   clearTimeout(menuClosing);
   menuClosing = null;
-  menu.classList.remove('closing');
+  menu.classList.remove('closing', ...menuKinds);
+  menuKinds = [];
   menu.dataset.side = above ? 'above' : 'below';
   menu.replaceChildren(...items);
   menu.hidden = false;

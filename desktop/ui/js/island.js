@@ -285,6 +285,7 @@ const mediaSignature = (playing) => JSON.stringify([trackKey(playing), playing &
 function renderMini(playing) {
   paint($('island-mini-host'), mediaSignature(playing), () => (playing ? [miniPlayer(playing, view.art.art, control, () => setPanel('music'))] : []));
   $('island-mini-host').hidden = !playing;
+  $('island-activity').toggleAttribute('data-playing', Boolean(playing));
 }
 
 function renderMusic(playing) {

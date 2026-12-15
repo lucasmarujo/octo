@@ -954,7 +954,7 @@ test('tab fills the suggestion selected in the palette and the arrows move the s
   assert.match(composer, /\(event\.key === 'ArrowDown' \|\| event\.key === 'ArrowUp'\) && !event\.ctrlKey && !\$\('palette'\)\.hidden/, 'ctrl+arrows still walk the history');
   assert.match(composer, /if \(word !== paletteWord\) \{\n\s*paletteWord = word;\n\s*paletteIndex = 0;/, 'typing more selects the first match again');
   const css = readFileSync(join(REPO, 'desktop/ui/styles.css'), 'utf8');
-  assert.match(css, /\.palette-item:hover, \.palette-item\.active \{ background: var\(--color-border\); \}/);
+  assert.match(css, /\.palette-item:hover, \.palette-item\.active \{ background: var\(--color-surface-raised\); \}/);
 });
 
 test('a skill in the palette takes the color of the selected agent and a command keeps the text color', () => {
@@ -1232,7 +1232,8 @@ test('the agent terminal takes its colors from the theme tokens', async () => {
 test('the real terminal ships inside the app, licensed, and loads before the interface', () => {
   const html = readFileSync(join(REPO, 'desktop/ui/index.html'), 'utf8');
   const scripts = [...html.matchAll(/<script(?: type="module")? src="([^"]+)"><\/script>/g)].map((match) => match[1]);
-  assert.deepEqual(scripts.slice(0, -1), ['vendor/xterm/xterm.js', 'vendor/xterm/addon-fit.js', 'vendor/xterm/addon-webgl.js', 'vendor/xterm/addon-web-links.js', 'vendor/xterm/addon-unicode11.js']);
+  assert.equal(scripts[0], 'js/boot.js');
+  assert.deepEqual(scripts.slice(1, -1), ['vendor/xterm/xterm.js', 'vendor/xterm/addon-fit.js', 'vendor/xterm/addon-webgl.js', 'vendor/xterm/addon-web-links.js', 'vendor/xterm/addon-unicode11.js']);
   assert.equal(scripts.at(-1), 'js/main.js');
   assert.match(html, /<link rel="stylesheet" href="vendor\/xterm\/xterm.css">\s*<link rel="stylesheet" href="styles.css">/);
   for (const file of [...scripts, 'vendor/xterm/xterm.css', 'vendor/xterm/LICENSE']) assert.ok(existsSync(join(REPO, 'desktop/ui', file)), file);
@@ -2031,7 +2032,8 @@ test('menus close with an animation, toasts slide out, and tooltips replace the 
   const dialogs = readFileSync(join(REPO, 'desktop/ui/js/dialogs.js'), 'utf8');
   assert.match(dialogs, /export function menuShown\(\) \{\n\s*return !\$\('menu'\)\.hidden && menuClosing === null;/);
   assert.match(dialogs, /menu\.classList\.add\('closing'\);\n\s*menuClosing = setTimeout/);
-  assert.match(dialogs, /clearTimeout\(menuClosing\);\n\s*menuClosing = null;\n\s*menu\.classList\.remove\('closing'\);/, 'a menu opened while closing comes back');
+  assert.match(dialogs, /clearTimeout\(menuClosing\);\n\s*menuClosing = null;\n\s*menu\.classList\.remove\('closing', \.\.\.menuKinds\);/, 'a menu opened while closing comes back');
+  assert.match(dialogs, /menuClosing = null;\n\s*menu\.classList\.remove\('closing', \.\.\.menuKinds\);\n\s*menuKinds = \[\];\n\s*menu\.hidden = true;/, 'the menu keeps its look until the closing animation ends, so it never flashes another style');
   for (const file of ['composer.js', 'main.js']) {
     const source = readFileSync(join(REPO, 'desktop/ui/js', file), 'utf8');
     assert.doesNotMatch(source, /\$\('menu'\)\.hidden/, `${file} asks menuShown, so a click during the close reopens`);
@@ -2522,8 +2524,8 @@ test('the volume lives in Settings and in a popover over the bell, and both stay
   const motion = readFileSync(join(REPO, 'desktop/ui/js/motion.js'), 'utf8');
   assert.match(motion, /if \(!target \|\| target\.hasAttribute\('data-tip-off'\)\) \{/);
   const css = readFileSync(join(REPO, 'desktop/ui/styles.css'), 'utf8');
-  assert.match(css, /\.sound-popover \{ position: fixed; z-index: 20;[^}]*padding: 8px 10px; border-radius: 10px; background: var\(--color-surface-raised\); border: 1px solid var\(--color-border\); box-shadow: 0 12px 32px rgba\(0, 0, 0, 0\.45\); \}/);
-  assert.match(css, /\.menu \{[^}]*box-shadow: 0 12px 32px rgba\(0, 0, 0, 0\.45\); \}/, 'the same shadow as the menus');
+  assert.match(css, /\.sound-popover \{ position: fixed; z-index: 20;[^}]*padding: 8px 10px; border-radius: 10px; background: var\(--color-titlebar\); border: 1px solid var\(--color-border-strong\); box-shadow: 0 12px 32px rgba\(0, 0, 0, 0\.6\); \}/);
+  assert.match(css, /\.menu \{[^}]*background: var\(--color-titlebar\); border: 1px solid var\(--color-border-strong\); box-shadow: 0 12px 32px rgba\(0, 0, 0, 0\.6\); \}/, 'the same surface as the menus');
   assert.match(css, /\.sound-popover \.volume-slider \{ width: 120px; \}/);
   assert.match(css, /::-webkit-slider-runnable-track \{[^}]*var\(--color-accent\) var\(--volume\)/);
   assert.match(css, /::-webkit-slider-thumb \{ width: 12px; height: 12px;/);
@@ -2609,7 +2611,7 @@ test('hovering a ring of the collapsed sidebar opens the usage of that provider 
   const html = readFileSync(join(REPO, 'desktop/ui/index.html'), 'utf8');
   assert.match(html, /<div id="flyout" class="flyout" hidden><\/div>\s*<div id="menu"/, 'under the menus, above the screen');
   const css = readFileSync(join(REPO, 'desktop/ui/styles.css'), 'utf8');
-  assert.match(css, /\.flyout \{ position: fixed; z-index: 20;[^}]*max-height: calc\(100vh - 16px\); overflow-y: auto;[^}]*box-shadow: 0 12px 32px rgba\(0, 0, 0, 0\.45\);/, 'the same surface as the menus, scrolling when it is long');
+  assert.match(css, /\.flyout \{ position: fixed; z-index: 20;[^}]*max-height: calc\(100vh - 16px\); overflow-y: auto;[^}]*background: var\(--color-titlebar\); border: 1px solid var\(--color-border-strong\); box-shadow: 0 12px 32px rgba\(0, 0, 0, 0\.6\);/, 'the same surface as the menus, scrolling when it is long');
   assert.match(css, /\.flyout\[hidden\] \{ display: none; \}/);
   assert.match(css, /\.flyout \.usage-card \{[^}]*background: none; \}/);
 });
@@ -2871,9 +2873,9 @@ test('the O replaces Kai unless Kai is on, and turns only while an agent works',
   assert.match(board, /usesKai\(\) \? sleeping\(\) : mark\('octo-mark-empty'\)/, 'the empty session shows the same mark');
   const css = readFileSync(join(REPO, 'desktop/ui/styles.css'), 'utf8');
   assert.match(css, /:root:not\(\[data-theme="old"\]\):not\(\[data-kai\]\) \.brand-mascot \{ width: 44px; height: 44px; \}/, 'the mark is small, the Kai is as big as in the Old theme');
-  assert.match(css, /:root\[data-working\] \.brand-mascot \.octo-mark, :root\[data-working\] \.octo-mark-empty \{ animation: octo-spin [\d.]+s linear infinite; \}/);
+  assert.match(css, /:root\[data-working\] \.brand-mascot \.octo-mark, :root\[data-working\] \.octo-mark-empty, :root\[data-working\] \.orchestrator-tile \.octo-mark \{ animation: octo-spin [\d.]+s linear infinite; \}/);
   assert.match(css, /@keyframes octo-spin \{ to \{ transform: rotate\(360deg\); \} \}/, 'only a transform, so the compositor turns it');
-  assert.match(css, /\.brand-mascot \.octo-mark, \.octo-mark-empty \{ animation: none !important; \}/, 'reduced motion keeps it still');
+  assert.match(css, /\.brand-mascot \.octo-mark, \.octo-mark-empty, \.orchestrator-tile \.octo-mark \{ animation: none !important; \}/, 'reduced motion keeps it still');
   const drawn = css.split('\n.octo-mark {')[1].split('}')[0];
   assert.match(drawn, /background: color-mix\(in srgb, var\(--color-accent\) 42%, #000000\);/, 'the crest is the accent, darker');
   assert.match(drawn, / mask: url\("octo-mark\.svg"\) center \/ 100% 100% no-repeat;/, 'the file gives the shape and the accent gives the color');
@@ -3557,7 +3559,7 @@ test('Bypass is confirmed in plain words before the default mode or a project go
 
 test('Octo is a pinned tab with its own block in the sidebar, a view of its own and no cost while it is off', async () => {
   const html = readFileSync(join(REPO, 'desktop/ui/index.html'), 'utf8');
-  assert.match(html, /<button id="open-octo" class="orchestrator-entry" type="button"[^>]*>\s*<span class="orchestrator-tile"><span class="orchestrator-ring"><\/span><\/span>\s*<span class="orchestrator-text">\s*<span class="orchestrator-name" data-i18n="Orchestrator">Orchestrator<\/span>\s*<span id="octo-mode" class="orchestrator-mode"><\/span>\s*<\/span>\s*<span id="octo-chevron" class="orchestrator-chevron"><\/span>\s*<\/button>\s*<section id="needs-section"[\s\S]*?<section id="bots-section"[\s\S]*?<section class="side-section sessions">/, 'one row above what needs you, the bots and the sessions');
+  assert.match(html, /<button id="open-octo" class="orchestrator-entry" type="button"[^>]*>\s*<span class="orchestrator-tile"><span class="octo-mark"><\/span><\/span>\s*<span class="orchestrator-text">\s*<span class="orchestrator-name" data-i18n="Orchestrator">Orchestrator<\/span>\s*<span id="octo-mode" class="orchestrator-mode"><\/span>\s*<\/span>\s*<span id="octo-chevron" class="orchestrator-chevron"><\/span>\s*<\/button>\s*<section id="needs-section"[\s\S]*?<section id="bots-section"[\s\S]*?<section class="side-section sessions">/, 'one row above what needs you, the bots and the sessions');
   assert.match(html, /<section id="octo-view" class="octo" hidden><\/section>/);
   const main = readFileSync(join(REPO, 'desktop/ui/js/main.js'), 'utf8');
   assert.match(main, /const VIEWS = \['overview', 'agent-view', 'help-view', 'settings-view', 'octo-view', 'spend-view', 'connectors-view', 'bots-view'\];/);
@@ -7855,7 +7857,8 @@ test('the sidebar follows the design: device on top, search and new agent, the o
   const sidebarCss = css.split('\n').filter((line) => /^(\.device-|\.sidebar-search|\.new-agent|\.orchestrator-entry|\.orchestrator-tile|\.needs-|\.side-|\.bot-row|\.summary|\.agent-dot|\.rail-|\.spend-line)/.test(line)).join('\n');
   assert.doesNotMatch(sidebarCss, /#[0-9a-f]{3,8}\b/i, 'the colors come from the theme, so every theme works');
   assert.match(css, /\.needs-item\.open, \.needs-item\.open:hover \{ background: var\(--color-titlebar\); \}/);
-  assert.match(css, /\.orchestrator-tile \{[^}]*background: var\(--color-navy\);/);
+  assert.doesNotMatch(css.match(/\.orchestrator-tile \{[^}]*\}/)[0], /background/, 'the Octo O sits on the sidebar with no tile behind it');
+  assert.match(css, /:root\[data-working\][^{]*\.orchestrator-tile \.octo-mark \{ animation: octo-spin/, 'and spins while agents work');
   assert.match(css, /:root:not\(\[data-theme="old"\]\):not\(\[data-kai\]\) \.brand \{ display: none; \}/, 'Kai keeps his place when he is on');
   const { PT } = await import('../js/i18n.js');
   for (const file of ['sidebar.js', 'devices.js', 'botsview.js', 'octo.js', 'searchview.js', 'orchestrator.js', 'format.js']) {
@@ -7863,4 +7866,54 @@ test('the sidebar follows the design: device on top, search and new agent, the o
     for (const [, key] of source.matchAll(/\bt\('((?:[^'\\]|\\.)*)'/g)) assert.ok(Object.hasOwn(PT, key), `${file}: no Portuguese for ${key}`);
   }
   for (const [, key] of html.matchAll(/data-i18n="([^"]+)"/g)) assert.ok(Object.hasOwn(PT, key.replaceAll('&amp;', '&')), `index.html: no Portuguese for ${key}`);
+});
+
+test('the page paints the chosen theme before the first frame, so switching devices never flashes another look', () => {
+  const html = readFileSync(join(REPO, 'desktop/ui/index.html'), 'utf8');
+  assert.match(html, /<title>Octo<\/title>\n\s*<script src="js\/boot\.js"><\/script>\n\s*<link rel="stylesheet" href="vendor\/xterm\/xterm\.css">/, 'it runs before the styles and the app');
+  const boot = readFileSync(join(REPO, 'desktop/ui/js/boot.js'), 'utf8');
+  const theme = readFileSync(join(REPO, 'desktop/ui/js/theme.js'), 'utf8');
+  assert.match(boot, new RegExp(`getItem\\('${theme.match(/THEME_KEY = '([^']+)'/)[1].replace('.', '\\.')}'\\)`));
+  assert.match(boot, new RegExp(`getItem\\('${theme.match(/KAI_KEY = '([^']+)'/)[1].replace('.', '\\.')}'\\) === '${theme.match(/KAI_ON = '([^']+)'/)[1]}'`));
+  assert.match(boot, new RegExp(`const DEFAULT = '${theme.match(/DEFAULT_THEME = '([^']+)'/)[1]}'`));
+  assert.ok(boot.includes(`const CHOICES = ${theme.match(/THEME_CHOICES = (\[[^\]]+\])/)[1]}`));
+  const run = (stored, light) => {
+    const root = { dataset: {}, attrs: new Set(), toggleAttribute(name, on) { if (on) this.attrs.add(name); else this.attrs.delete(name); } };
+    const window = { localStorage: { getItem: (key) => stored[key] ?? null }, matchMedia: () => ({ matches: light }) };
+    runInNewContext(boot, { window, document: { documentElement: root } });
+    return root;
+  };
+  assert.equal(run({}, false).dataset.theme, 'gray');
+  assert.equal(run({ 'orkai.theme': 'light' }, false).dataset.theme, 'light');
+  assert.equal(run({ 'orkai.theme': 'system' }, true).dataset.theme, 'light');
+  assert.equal(run({ 'orkai.theme': 'nope' }, false).dataset.theme, 'gray');
+  assert.ok(run({ 'octo.kai': 'on' }, false).attrs.has('data-kai'));
+  const broken = { dataset: {}, toggleAttribute() {} };
+  runInNewContext(boot, { window: { get localStorage() { throw new Error('blocked'); } }, document: { documentElement: broken } });
+  assert.equal(broken.dataset.theme, 'gray', 'blocked storage still paints the default');
+});
+
+test('while something plays the island lists the agents on the left and the player on the right, as tall as the list', () => {
+  const island = readFileSync(join(REPO, 'desktop/ui/js/island.js'), 'utf8');
+  assert.match(island, /\$\('island-mini-host'\)\.hidden = !playing;\n\s*\$\('island-activity'\)\.toggleAttribute\('data-playing', Boolean\(playing\)\);/);
+  const css = readFileSync(join(REPO, 'desktop/ui/styles.css'), 'utf8');
+  assert.match(css, /\.island\[data-panel="activity"\] \.island-panel:has\(\.island-activity\[data-playing\]\) \{ width: min\(600px, 100vw\); \}/, 'wider only while it plays');
+  assert.match(css, /\.island-activity\[data-playing\] \{ flex-direction: row; \}/);
+  assert.match(css, /\.island-activity\[data-playing\] \.island-mini-host \{[^}]*align-self: stretch; aspect-ratio: 1;[^}]*border-left: 1px solid var\(--color-border\); \}/, 'a square beside the list, the full height of it');
+  assert.match(css, /\.island-pill \{[^}]*max-width: 100vw;/, 'the pill never passes the window edge');
+  const rust = readFileSync(join(REPO, 'desktop/src/island.rs'), 'utf8');
+  assert.match(rust, /const CANVAS: Extent = Extent \{ width: 640\.0,/, 'the window holds the wide panel without cutting it');
+});
+
+test('the active tab curves with real borders and its close button turns red under the pointer', () => {
+  const css = readFileSync(join(REPO, 'desktop/ui/styles.css'), 'utf8');
+  assert.match(css, /\.tab\.active::before \{ left: -11px; border-right: 1px solid var\(--color-border\); border-bottom: 1px solid var\(--color-border\); border-bottom-right-radius: 11px; box-shadow: 5px 5px 0 5px var\(--color-bg\); \}/, 'the curve is smoothed like the rest of the outline');
+  assert.match(css, /\.tab\.active::after \{ right: -11px; border-left: 1px solid var\(--color-border\); border-bottom: 1px solid var\(--color-border\); border-bottom-left-radius: 11px; box-shadow: -5px 5px 0 5px var\(--color-bg\); \}/);
+  assert.doesNotMatch(css, /\.tab\.active::(before|after) \{[^}]*radial-gradient/, 'no hard gradient stops that alias brighter');
+  for (const surface of ['menu', 'tip', 'flyout', 'palette', 'sound-popover', 'commit-tip', 'spend-tip', 'search-hits', 'group-mentions']) {
+    const rule = css.match(new RegExp(`\\n\\.${surface} \\{[^}]*\\}`))[0];
+    assert.match(rule, /background: var\(--color-titlebar\)/, `${surface} uses the one dark menu surface`);
+    assert.match(rule, /border: 1px solid var\(--color-border-strong\)/, `${surface} uses the strong border`);
+  }
+  assert.match(css, /\.tab \.tab-close:hover \{ background: color-mix\(in srgb, var\(--color-lost\) 22%, transparent\); color: var\(--color-lost\); \}/);
 });

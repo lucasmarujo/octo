@@ -325,7 +325,7 @@ function head(current) {
     h(
       'div',
       { class: 'octo-headline' },
-      h('span', { class: 'orchestrator-tile octo-head-tile' }, h('span', { class: 'orchestrator-ring' })),
+      h('span', { class: 'orchestrator-tile octo-head-tile' }, h('span', { class: 'octo-mark' })),
       h('div', { class: 'octo-headline-text' }, h('h1', { class: 'octo-title' }, t('Orchestrator')), h('p', { class: 'octo-subtitle' }, subtitle(current, counts))),
     ),
   );

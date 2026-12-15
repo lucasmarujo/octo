@@ -25,7 +25,7 @@ const HOVER_EVENT: &str = "island-hover";
 const LAYOUT_EVENT: &str = "island-layout";
 const OPEN_EVENT: &str = "island-open";
 const OPEN_BOT_EVENT: &str = "island-open-bot";
-const CANVAS: Extent = Extent { width: 440.0, height: 480.0 };
+const CANVAS: Extent = Extent { width: 640.0, height: 480.0 };
 const POLL: Duration = Duration::from_millis(40);
 const DRAG_POLL: Duration = Duration::from_millis(16);
 const DRAG_TIMEOUT: Duration = Duration::from_secs(30);
@@ -682,9 +682,9 @@ mod mac {
 mod tests {
     use super::*;
 
-    const SCREEN: Canvas = Canvas { x: 740.0, y: 0.0, width: 440.0, height: 480.0, scale: 1.0 };
-    const PILL: Region = Region { x: 160.0, y: 0.0, width: 120.0, height: 28.0 };
-    const PANEL: Region = Region { x: 50.0, y: 0.0, width: 340.0, height: 300.0 };
+    const SCREEN: Canvas = Canvas { x: 640.0, y: 0.0, width: 640.0, height: 480.0, scale: 1.0 };
+    const PILL: Region = Region { x: 260.0, y: 0.0, width: 120.0, height: 28.0 };
+    const PANEL: Region = Region { x: 150.0, y: 0.0, width: 340.0, height: 300.0 };
 
     fn at(x: f64, y: f64) -> PhysicalPosition<f64> {
         PhysicalPosition::new(x, y)
@@ -744,10 +744,10 @@ mod tests {
     fn the_destination_monitor_determines_the_physical_window_size() {
         let area = Region { x: 1920.0, width: 2560.0, height: 1440.0, ..Region::default() };
         let (canvas, _) = canvas_at(area, 1.5, Edge::Right, 0.5, false);
-        assert_eq!(canvas.physical_size(1.0), tauri::PhysicalSize::new(660, 720));
-        assert_eq!(canvas.x, 3820.0);
+        assert_eq!(canvas.physical_size(1.0), tauri::PhysicalSize::new(960, 720));
+        assert_eq!(canvas.x, 3520.0);
         let (retina, _) = canvas_at(area, 1.0, Edge::Top, 0.5, true);
-        assert_eq!(retina.physical_size(2.0), tauri::PhysicalSize::new(880, 960));
+        assert_eq!(retina.physical_size(2.0), tauri::PhysicalSize::new(1280, 960));
     }
 
     #[test]
@@ -759,9 +759,9 @@ mod tests {
         assert_eq!(edge_at(area, at(-7.0, 345.0)), (Edge::Right, 0.25));
 
         let (canvas, layout) = canvas_at(area, 1.5, Edge::Right, 0.25, false);
-        assert_eq!((canvas.x, canvas.y), (-660.0, 120.0));
+        assert_eq!((canvas.x, canvas.y), (-960.0, 120.0));
         assert_eq!(layout, Layout { edge: Edge::Right, offset: 150.0, notch: false });
-        let pill = Region { x: 320.0, y: 136.0, ..PILL };
+        let pill = Region { x: 520.0, y: 136.0, ..PILL };
         assert!(covers(pill, canvas, at(-7.0, 345.0)));
         assert!(!covers(pill, canvas, at(-181.0, 345.0)), "the transparent area still lets the mouse through");
     }
@@ -789,7 +789,7 @@ mod tests {
 
     #[test]
     fn the_region_follows_the_scale_and_the_place_of_the_screen() {
-        let retina = Canvas { x: -1610.0, y: 120.0, width: 660.0, height: 720.0, scale: 1.5 };
+        let retina = Canvas { x: -1760.0, y: 120.0, width: 660.0, height: 720.0, scale: 1.5 };
         assert!(covers(PILL, retina, at(-1280.0, 120.0)));
         assert!(covers(PILL, retina, at(-1369.0, 161.0)) && !covers(PILL, retina, at(-1371.0, 161.0)));
         assert!(!covers(PILL, retina, at(-1280.0, 162.0)) && !covers(PILL, retina, at(-1280.0, 119.0)));
@@ -809,7 +809,7 @@ mod tests {
     #[test]
     fn the_page_cannot_claim_more_of_the_screen_than_the_window_has() {
         let huge = Region { x: 150.0, y: f64::NAN, width: 9000.0, height: f64::INFINITY };
-        assert_eq!(huge.within_canvas(), Region { x: 150.0, y: 0.0, width: 290.0, height: 0.0 });
+        assert_eq!(huge.within_canvas(), Region { x: 150.0, y: 0.0, width: 490.0, height: 0.0 });
         assert_eq!(PANEL.within_canvas(), PANEL);
     }
 
@@ -823,7 +823,7 @@ mod tests {
     #[test]
     fn the_shape_the_page_sends_is_read_as_it_is_written() {
         let shape: Shape =
-            serde_json::from_str(r#"{"collapsed":{"x":160,"y":0,"width":120,"height":28},"expanded":{"x":50,"y":0,"width":340,"height":300}}"#)
+            serde_json::from_str(r#"{"collapsed":{"x":260,"y":0,"width":120,"height":28},"expanded":{"x":150,"y":0,"width":340,"height":300}}"#)
                 .unwrap();
         assert_eq!(shape, Shape { collapsed: PILL, expanded: PANEL });
     }
