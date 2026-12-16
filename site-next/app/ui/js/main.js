@@ -46,7 +46,6 @@ import { onTrash, trashShown } from './trashview.js';
 import { trashMessage, trashedNotice } from './trash.js';
 import { initDetailsWidth, initFlyout, initPanelToggles, initSidebarActions, initSidebarWidth, promptNewSession, renderSidebar, spinSidebar } from './sidebar.js';
 import { findAgent, inSession, now, saveTabs, selectSession, setGridSize, setView, state, visible } from './state.js';
-import { initStatusBar, renderStatusBar } from './statusbar.js';
 import { RemoteView } from './remoteterm.js';
 import { initTabs, renderTabs, tabShown } from './tabs.js';
 import { Terminal } from './terminal.js';
@@ -199,7 +198,6 @@ function render() {
   renderBotsNav();
   renderConnectorsLine();
   renderSpendLine();
-  renderStatusBar();
   if (state.active === null) {
     renderHead();
     renderView();
@@ -445,13 +443,11 @@ function onMessage(message) {
       state.usageAt = Date.now();
       render();
       if (state.active === null) renderFilterBar();
-      renderStatusBar();
       break;
     case 'orchestrator':
       state.orchestrator = orchestratorView(message);
       renderTabs();
       renderOctoNav();
-      renderStatusBar();
       if (state.active === OCTO_TAB) renderOcto();
       break;
     case 'orchestratorInstructions':
@@ -786,13 +782,12 @@ function initWindow() {
   $('open-connectors').addEventListener('click', () => openPage(CONNECTORS_TAB));
   $('open-spend').addEventListener('click', () => openPage(SPEND_TAB));
   initNotes(openUpdates);
-  initStatusBar({ attention: openNextAttention, phone: openPairing, updates: openUpdates });
 }
 
 function spin() {
   state.frame += 1;
   const text = SPINNER[state.frame % SPINNER.length];
-  for (const node of document.querySelectorAll('#bots-view [data-spin], #bots-nav [data-spin], .tabs [data-spin], #menu [data-spin], .agent-title [data-spin], #list [data-spin], #grid [data-spin], #dialog [data-spin], #details [data-spin], #statusbar [data-spin], #octo-view [data-spin]')) node.textContent = text;
+  for (const node of document.querySelectorAll('#bots-view [data-spin], #bots-nav [data-spin], .tabs [data-spin], #menu [data-spin], .agent-title [data-spin], #list [data-spin], #grid [data-spin], #dialog [data-spin], #details [data-spin], #octo-view [data-spin]')) node.textContent = text;
   spinBoard();
   spinSidebar();
 }
@@ -801,7 +796,6 @@ function tick() {
   if (!state.overview) return;
   renderDevices();
   renderSidebar(onSelect, openAgent);
-  renderStatusBar();
   if (state.active === null) {
     RENDERERS[shownView()][1]();
     return;

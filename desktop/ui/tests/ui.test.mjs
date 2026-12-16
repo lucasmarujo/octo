@@ -2819,27 +2819,14 @@ test('every kind of place the core sends has its icon in the folder picker', () 
   assert.deepEqual(icons.sort(), variants.sort());
 });
 
-test('the bar under the window counts every agent, the ones working and the ones waiting', async () => {
-  const { statusCounts, usageSummary } = await import('../js/statusbar.js');
-  const list = [agent({ state: 'working' }), agent({ state: 'paused' }), agent({ state: 'paused', starting: true }), agent({ state: 'done' }), agent({ state: 'idle' })];
-  assert.deepEqual(statusCounts(list), { total: 5, working: 2, needs: 1 }, 'an agent that is still starting works, it does not wait');
-  assert.deepEqual(statusCounts([]), { total: 0, working: 0, needs: 0 });
-  const usage = [
-    { kind: 'claude', windows: [{ label: '5h', used: 61.6 }, { label: 'week', used: 23 }] },
-    { kind: 'opencode', windows: [], credits: 18 },
-  ];
-  assert.deepEqual(usageSummary(usage), [{ kind: 'claude', used: 62 }], 'the first window of each plan, and no plan without one');
-  assert.deepEqual(usageSummary(null), []);
+test('the window has no status bar at the bottom', () => {
   const html = readFileSync(join(REPO, 'desktop/ui/index.html'), 'utf8');
-  assert.match(html, /<footer id="statusbar" class="statusbar"><\/footer>/);
-  assert.ok(html.indexOf('id="statusbar"') > html.indexOf('id="agent-view"'), 'under the whole window, after every view');
+  assert.doesNotMatch(html, /id="statusbar"/);
   const css = readFileSync(join(REPO, 'desktop/ui/styles.css'), 'utf8');
-  assert.match(css, /\.statusbar-brand \{[^}]*background: var\(--color-accent\); color: var\(--color-accent-ink\);/);
-  assert.match(css, /\.statusbar \{[^}]*container-type: inline-size;/, 'the bar adapts when the window or zoom shrinks it');
+  assert.doesNotMatch(css, /\.statusbar/);
   const main = readFileSync(join(REPO, 'desktop/ui/js/main.js'), 'utf8');
-  assert.match(main, /initStatusBar\(\{ attention: openNextAttention, phone: openPairing, updates: openUpdates \}\);/, 'each part of the bar opens what it counts');
-  const bar = readFileSync(join(REPO, 'desktop/ui/js/statusbar.js'), 'utf8');
-  assert.match(bar, /state\.version \? version : null,\n  \]\.filter\(Boolean\);/, 'a part with nothing to say is left out, never written as null');
+  assert.doesNotMatch(main, /statusbar|StatusBar/);
+  assert.ok(!existsSync(join(REPO, 'desktop/ui/js/statusbar.js')));
 });
 
 test('the terminal of an agent runs edge to edge under a strip with the agent, its model and its branch', async () => {
@@ -3169,10 +3156,6 @@ test('the Octo tab, the sidebar and the bar under the window count the decisions
   assert.deepEqual(navCounts(view, fleet()), { mode: 'moderate', needs: 3, handled: 212, agents: 104, projects: 22 });
   assert.deepEqual(octoStatus(view), { mode: 'moderate', handled: 212 });
   assert.equal(MODE_WORDS[octoStatus(view).mode], 'moderate');
-  const bar = readFileSync(join(REPO, 'desktop/ui/js/statusbar.js'), 'utf8');
-  assert.match(bar, /statusbar-octo/, 'orchestrator status is still shown in the bar');
-  assert.match(bar, /octo: \{mode\} · \{count\} handled today/);
-  assert.match(bar, /JSON\.stringify\(\[counts, usage, phone, octo, state\.version/, 'the bar repaints when the mode or the count changes');
   const tabs = readFileSync(join(REPO, 'desktop/ui/js/tabs.js'), 'utf8');
   assert.match(tabs, /if \(Object\.hasOwn\(actions\.pages, id\)\) return \[id, pageBadge\(id\), /, 'the tab strip repaints when the count changes');
   assert.match(tabs, /info\.badge \? h\('span', \{ class: 'tab-badge' \}, String\(info\.badge\)\) : null,/, 'no badge at zero');
@@ -3565,12 +3548,12 @@ test('Octo is a pinned tab with its own block in the sidebar, a view of its own 
   assert.match(main, /const VIEWS = \['overview', 'agent-view', 'help-view', 'settings-view', 'octo-view', 'spend-view', 'connectors-view', 'bots-view'\];/);
   assert.match(main, /state\.version = message\.version;\n\s*send\(viewRequest\(\)\);\n\s*refreshSpendLine\(\);\n\s*askConnectors\(\);\n\s*refreshBots\(true\);\n\s*break;/, 'asked once each time the app connects');
   assert.equal(main.match(/viewRequest\(\)/g).length, 1, 'and never polled');
-  assert.match(main, /case 'orchestrator':\n\s*state\.orchestrator = orchestratorView\(message\);\n\s*renderTabs\(\);\n\s*renderOctoNav\(\);\n\s*renderStatusBar\(\);\n\s*if \(state\.active === OCTO_TAB\) renderOcto\(\);\n\s*break;/, 'the page is only painted while it is the one on screen');
+  assert.match(main, /case 'orchestrator':\n\s*state\.orchestrator = orchestratorView\(message\);\n\s*renderTabs\(\);\n\s*renderOctoNav\(\);\n\s*if \(state\.active === OCTO_TAB\) renderOcto\(\);\n\s*break;/, 'the page is only painted while it is the one on screen');
   assert.match(main, /case 'orchestratorInstructions':\n\s*showInstructions\(message\);/);
   assert.match(main, /case 'orchestratorActivity':\n\s*showActivity\(message\);/);
   assert.match(main, /\} else if \(state\.active === OCTO_TAB\) \{\n\s*renderOcto\(\);\n\s*\}/, 'a new overview repaints the fleet and the projects');
   assert.match(main, /if \(state\.active === OCTO_TAB\) tickOcto\(\);/, 'the waiting times tick on the clock the app already has');
-  assert.match(main, /#statusbar \[data-spin\], #octo-view \[data-spin\]'\)/);
+  assert.match(main, /#details \[data-spin\], #octo-view \[data-spin\]'\)/);
   assert.match(main, /initOcto\(\{ openAgent, openPage \}\);/, 'Open agent goes through the same door as every card');
   const { OCTO_TAB, OVERVIEW_TAB } = await import('../js/format.js');
   assert.equal(OCTO_TAB, 'octo');

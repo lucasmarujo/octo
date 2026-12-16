@@ -232,24 +232,6 @@ h1, p { margin: 0; }
 
 .app { display: flex; flex-direction: column; width: 100%; height: 100%; min-height: 0; }
 
-.statusbar { display: flex; align-items: center; gap: clamp(6px, 2cqi, 16px); height: 26px; flex-shrink: 0; min-width: 0; padding-right: 12px; border-top: 1px solid var(--color-border); background: var(--color-bg); font-family: var(--font-mono); font-size: 11px; line-height: 14px; color: var(--color-text-muted); white-space: nowrap; overflow: hidden; container-type: inline-size; container-name: statusbar; }
-.statusbar-brand { display: flex; align-items: center; align-self: stretch; padding: 0 12px; background: var(--color-accent); color: var(--color-accent-ink); font-weight: 700; flex-shrink: 0; }
-.statusbar-item { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; font-family: var(--font-mono); font-size: 11px; line-height: 14px; color: inherit; }
-.statusbar-tight { display: none; }
-.statusbar-total { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.statusbar-octo, .statusbar-usage { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-@container statusbar (max-width: 940px) { .statusbar-octo .statusbar-wide { display: none; } .statusbar-octo .statusbar-tight { display: inline; } }
-@container statusbar (max-width: 760px) { .statusbar-phone .statusbar-wide { display: none; } .statusbar-phone .statusbar-tight { display: inline; } .statusbar-needs .statusbar-wide, .statusbar-working .statusbar-wide { display: none; } .statusbar-needs .statusbar-tight, .statusbar-working .statusbar-tight { display: inline; } }
-@container statusbar (max-width: 620px) { .statusbar-working { display: none; } .statusbar-usage-extra { display: none; } .statusbar-version-line .statusbar-wide { display: none; } .statusbar-version-line .statusbar-tight { display: inline; } }
-@container statusbar (max-width: 480px) { .statusbar-octo { display: none; } }
-button.statusbar-item:hover { color: var(--color-text); }
-.statusbar-working { color: var(--color-accent); }
-.statusbar-needs, button.statusbar-needs:hover { color: var(--color-waiting); }
-.statusbar-needs .glyph { font-weight: 700; }
-.statusbar-phone.connected { color: var(--color-done); }
-.statusbar-phone.failed { color: var(--color-lost); }
-.statusbar-version { color: var(--color-text-faint); }
-.statusbar-ready { color: var(--color-accent); }
 
 .titlebar { position: relative; display: flex; align-items: center; height: 44px; flex-shrink: 0; padding-left: 0; background: var(--color-titlebar); }
 .titlebar::after { content: ''; position: absolute; right: 0; bottom: 0; left: 0; height: 1px; background: var(--color-border); pointer-events: none; }
