@@ -1,18 +1,17 @@
 use std::io::Write;
-use std::net::{Ipv4Addr, TcpListener, TcpStream};
+use std::net::{Ipv4Addr, TcpStream};
 use std::path::PathBuf;
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use orkai::bots;
 use orkai::client;
 use orkai::fsutil;
-use orkai::model::{AgentKind, AgentState, ExitInfo, NewAgent, RuntimeInfo, StatusReport};
+use orkai::model::{AgentKind, ExitInfo, NewAgent};
 use orkai::paths::{HOME_ENV, Home};
 use orkai::prices::Prices;
-use orkai::protocol::{ClientMsg, HolderMsg, PROTOCOL_VERSION, Snapshot, TermSize, Welcome};
+use orkai::protocol::ClientMsg;
 use orkai::pwa::hub::Hub;
 use orkai::store::Store;
 use orkai::util::now_ms;
@@ -647,6 +646,7 @@ fn bots_listed(fx: &Fixture) -> Vec<Value> {
 fn a_bot_is_created_run_read_with_its_history_paused_changed_and_deleted() {
     let fx = fixture();
     repository(&fx);
+    headless(&fx);
     let added = succeeds(
         &fx,
         &[
@@ -700,43 +700,46 @@ fn a_bot_is_created_run_read_with_its_history_paused_changed_and_deleted() {
     assert_eq!(listed[0]["instructions"], "", "the list leaves out what only the bot itself needs");
     assert!(listed[0]["last"].is_null());
 
-    let started = succeeds(&fx, &["bot", "run", &id]);
-    assert!(notice_text(&started).contains("started as agent #"), "{started:?}");
+    let fake = Fake::at(&fx.dir.join("work"));
+    fake.answer("bumped two crates", 100_000, 10_000);
+    fake.hold(true);
+    let running = Command::new(env!("CARGO_BIN_EXE_orkai"))
+        .args(["--json", "bot", "run", &id])
+        .env(HOME_ENV, fx.store.home().root())
+        .env(orkai::vault::BACKEND_ENV, orkai::vault::FILE_BACKEND)
+        .current_dir(&fx.dir)
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    fake.wait_for(1);
+    assert!(fake.prompts()[0].contains("update the dependencies"), "{}", fake.prompts()[0]);
     let shown = succeeds(&fx, &["bot", "show", &id]);
     let history = shown[0]["history"].as_array().unwrap();
     assert_eq!(history.len(), 1);
-    assert_eq!(history[0]["result"], "running");
+    assert_eq!((history[0]["result"].clone(), history[0]["agent"].clone()), ("running".into(), Value::Null));
     assert_eq!(shown[0]["running"], true);
-    let agent = history[0]["agent"].as_u64().expect("the run names its agent") as u32;
-    assert_eq!(fx.store.list_agents().unwrap().len(), 1);
+    assert!(fx.store.list_agents().unwrap().is_empty(), "a bot opens no agent session");
     assert!(refused(&fails(&fx, &["bot", "run", &id])), "a bot that is running is not run twice");
     assert!(refused(&fails(&fx, &["bot", "approve", &id])), "nothing waits for an answer");
     assert!(refused(&fails(&fx, &["bot", "deny", &id])));
+    fake.hold(false);
+    let finished = replies(&running.wait_with_output().unwrap());
+    assert!(notice_text(&finished).contains("nightly finished: bumped two crates"), "{finished:?}");
 
-    let at = history[0]["at"].as_u64().unwrap();
-    let mut done = bots::Outcome::new(orkai::routines::RunResult::Done, String::new());
-    done.summary = "bumped two crates".into();
-    done.cost = Some(120_000);
-    bots::settle(fx.store.home(), at + 5_000, &std::collections::HashMap::from([(agent, done)])).unwrap();
     let shown = succeeds(&fx, &["bot", "show", &id]);
     let run = &shown[0]["history"][0];
     assert_eq!(
-        (
-            run["result"].clone(),
-            run["duration"].clone(),
-            run["summary"].clone(),
-            run["cost"].clone(),
-            run["agent"].clone()
-        ),
-        ("done".into(), 5_000.into(), "bumped two crates".into(), 120_000.into(), agent.into())
+        (run["result"].clone(), run["summary"].clone(), run["cost"].clone(), run["agent"].clone()),
+        ("done".into(), "bumped two crates".into(), paid(100_000, 10_000).into(), Value::Null)
     );
+    assert!(run["duration"].as_u64().is_some());
     assert_eq!((shown[0]["running"].clone(), shown[0]["last"]["result"].clone()), (false.into(), "done".into()));
+    let chat = succeeds(&fx, &["bot", "chat", &id, "--history"]);
+    assert_eq!(chat[0]["messages"][0]["run"], true, "the run reports in the chat of the bot");
+    assert_eq!(chat[0]["messages"][0]["text"], "bumped two crates");
     let text_view = text(&run_text(&fx, &["bot", "show", &id]));
     assert!(
-        text_view.contains("nightly")
-            && text_view.contains("done")
-            && text_view.contains("5s")
-            && text_view.contains("bumped two crates"),
+        text_view.contains("nightly") && text_view.contains("done") && text_view.contains("bumped two crates"),
         "{text_view}"
     );
     let line = text(&run_text(&fx, &["bot", "list"]));
@@ -772,17 +775,19 @@ fn a_bot_is_created_run_read_with_its_history_paused_changed_and_deleted() {
     assert!(refused(&fails(&fx, &["bot", "show", &id])));
 }
 
-fn trusted_work(fx: &Fixture) {
+fn trusted_work(fx: &Fixture) -> Fake {
     repository(fx);
+    headless(fx);
     std::fs::write(fx.dir.join("work").join(orkai::project::FILE), "{}").unwrap();
     let loaded = orkai::project::load(&fx.dir.join("work")).unwrap().unwrap();
     orkai::project::trust(fx.store.home(), &loaded).unwrap();
+    Fake::at(&fx.dir.join("work"))
 }
 
 #[test]
 fn a_bot_with_a_check_skips_the_run_when_nothing_is_new_runs_when_forced_and_shows_the_check_and_the_skipped_run() {
     let fx = fixture();
-    trusted_work(&fx);
+    let fake = trusted_work(&fx);
     let added = succeeds(
         &fx,
         &["bot", "add", "watcher", "-C", &fx.work(), "-i", "look", "--check", "exit 1", "--check-timeout", "90"],
@@ -792,7 +797,7 @@ fn a_bot_with_a_check_skips_the_run_when_nothing_is_new_runs_when_forced_and_sho
 
     let skipped = succeeds(&fx, &["bot", "run", &id]);
     assert!(notice_text(&skipped).contains("Check found nothing new"), "{skipped:?}");
-    assert!(fx.store.list_agents().unwrap().is_empty(), "no agent was started");
+    assert!(fake.prompts().is_empty(), "the bot was not asked");
     let run = succeeds(&fx, &["bot", "show", &id])[0]["history"][0].clone();
     assert_eq!(
         (run["result"].clone(), run["note"].clone(), run["cost"].clone(), run["agent"].clone()),
@@ -805,22 +810,23 @@ fn a_bot_with_a_check_skips_the_run_when_nothing_is_new_runs_when_forced_and_sho
         "the list shows the last run as skipped"
     );
 
+    fake.answer("looked", 1, 1);
     let forced = succeeds(&fx, &["bot", "run", &id, "--skip-check"]);
-    assert!(notice_text(&forced).contains("started as agent #"), "{forced:?}");
-    assert_eq!(fx.store.list_agents().unwrap().len(), 1);
+    assert!(notice_text(&forced).contains("watcher finished: looked"), "{forced:?}");
+    assert_eq!(fake.prompts().len(), 1);
 }
 
 #[test]
 fn a_bot_check_that_fails_is_a_failed_run_and_the_check_can_be_changed_and_removed() {
     let fx = fixture();
-    trusted_work(&fx);
+    let fake = trusted_work(&fx);
     let added = succeeds(&fx, &["bot", "add", "watcher", "-C", &fx.work(), "-i", "look", "--check", "exit 3"]);
     let id = added[0]["id"].as_u64().unwrap().to_string();
     assert_eq!(added[0]["check"]["timeoutSecs"], 60);
 
     let failed = fails(&fx, &["bot", "run", &id]);
     assert!(notice_text(&failed).contains("Check failed with exit code 3"), "{failed:?}");
-    assert!(fx.store.list_agents().unwrap().is_empty());
+    assert!(fake.prompts().is_empty());
     let run = succeeds(&fx, &["bot", "show", &id])[0]["history"][0].clone();
     assert_eq!((run["result"].clone(), run["note"].clone()), ("failed".into(), "Check failed with exit code 3".into()));
 
@@ -832,8 +838,9 @@ fn a_bot_check_that_fails_is_a_failed_run_and_the_check_can_be_changed_and_remov
     assert_eq!(unrelated[0]["check"]["command"], "exit 1", "an edit of something else keeps the check");
     let removed = succeeds(&fx, &["bot", "edit", &id, "--no-check"]);
     assert!(removed[0]["check"].is_null());
+    fake.answer("looked", 1, 1);
     let started = succeeds(&fx, &["bot", "run", &id]);
-    assert!(notice_text(&started).contains("started as agent #"), "a bot without a check just runs");
+    assert!(notice_text(&started).contains("tidy finished: looked"), "a bot without a check just runs");
     let bad = fails(&fx, &["bot", "edit", &id, "--check", "   "]);
     assert!(notice_text(&bad).contains("write the command of the check"), "{bad:?}");
     let slow = fails(&fx, &["bot", "edit", &id, "--check", "x", "--check-timeout", "601"]);
@@ -1306,169 +1313,128 @@ fn spend_refuses_a_period_past_the_ledger_limit() {
     assert_eq!(succeeds(&fx, &["spend", "--all"])[0]["days"].as_array().unwrap().len(), 400);
 }
 
-const SESSION: &str = "11111111-2222-3333-4444-555555555555";
-
-fn status_of(state: AgentState, since: u64, last_turn: Option<u64>) -> StatusReport {
-    StatusReport {
-        state,
-        state_since_ms: since,
-        turn_started_ms: None,
-        last_turn_ms: last_turn,
-        started_at_ms: 1,
-        title: String::new(),
-        activity: String::new(),
-        rows: 24,
-        cols: 80,
-        exit: None,
-        nested: None,
-        viewers: None,
-        test: None,
-        input_at_ms: 0,
-    }
+const FAKE_PS1: &str = r#"$prompt = [Console]::In.ReadToEnd()
+$fake = Join-Path (Get-Location).Path '.fake'
+if (-not (Test-Path $fake)) {
+    [IO.File]::WriteAllText("$PSScriptRoot\routing-prompt.txt", $prompt)
+    [Console]::Out.Write((Get-Content "$PSScriptRoot\routing-answer.txt" -Raw))
+    exit 0
 }
+[IO.File]::AppendAllText("$fake\prompts.txt", $prompt + "<<END>>")
+[IO.File]::AppendAllText("$fake\args.txt", ($args -join ' ') + "`n")
+while (Test-Path "$fake\hold") { Start-Sleep -Milliseconds 50 }
+$next = Get-ChildItem "$fake\answers" -Filter *.json | Sort-Object Name | Select-Object -First 1
+if (-not $next) { [Console]::Error.WriteLine('the fake bot has no answer'); exit 1 }
+[Console]::Out.Write((Get-Content $next.FullName -Raw))
+Remove-Item $next.FullName
+"#;
 
-struct Held {
-    streams: Vec<TcpStream>,
-    typed: Vec<String>,
-    typed_at: Vec<u64>,
-    answered_at: Vec<u64>,
-    turns: usize,
-    status: StatusReport,
-}
+const FAKE_SH: &str = r#"prompt=$(cat)
+fake="$PWD/.fake"
+if [ ! -d "$fake" ]; then
+    printf '%s' "$prompt" > "$(dirname "$0")/routing-prompt.txt"
+    cat "$(dirname "$0")/routing-answer.txt"
+    exit 0
+fi
+printf '%s<<END>>' "$prompt" >> "$fake/prompts.txt"
+echo "$*" >> "$fake/args.txt"
+while [ -e "$fake/hold" ]; do sleep 0.05; done
+for next in "$fake"/answers/*.json; do
+    [ -f "$next" ] || break
+    cat "$next"
+    rm -f "$next"
+    exit 0
+done
+echo 'the fake bot has no answer' >&2
+exit 1
+"#;
 
-struct Script {
-    agent: u32,
-    transcript: PathBuf,
-    answers: Vec<(&'static str, u64, u64)>,
-    dies: bool,
-}
+static ANSWERS: AtomicU32 = AtomicU32::new(0);
 
-fn iso_now() -> String {
-    let at = now_ms();
-    let (year, month, day) = orkai::util::civil_date_from_ms(at);
-    let secs = at / 1_000;
-    format!("{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z", secs / 3_600 % 24, secs / 60 % 60, secs % 60)
-}
-
-fn broadcast(held: &mut Held, message: &HolderMsg) {
-    held.streams.retain_mut(|stream| stream.write_all(&message.to_frame()).is_ok());
-}
-
-fn answer_turn(held: &Arc<Mutex<Held>>, script: &Script) {
-    let (turn, asked) = {
-        let mut held = held.lock().unwrap();
-        let turn = held.turns;
-        held.turns += 1;
-        let working = status_of(AgentState::Working, now_ms(), Some(1));
-        held.status = working.clone();
-        broadcast(&mut held, &HolderMsg::Status(working));
-        (turn, held.typed.last().cloned().unwrap_or_default())
+fn headless(fx: &Fixture) {
+    let (command, args) = if cfg!(windows) {
+        let script = fx.dir.join("claude.ps1");
+        std::fs::write(&script, FAKE_PS1).unwrap();
+        let flags = ["-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File"].map(String::from);
+        ("powershell.exe".to_string(), [flags.to_vec(), vec![script.to_string_lossy().into_owned()]].concat())
+    } else {
+        let script = fx.dir.join("claude.sh");
+        std::fs::write(&script, FAKE_SH).unwrap();
+        ("/bin/sh".to_string(), vec![script.to_string_lossy().into_owned()])
     };
-    std::thread::sleep(Duration::from_millis(150));
-    let mut held = held.lock().unwrap();
-    if script.dies {
-        let gone = ExitInfo { code: Some(1), error: None, at_ms: now_ms() };
-        return broadcast(&mut held, &HolderMsg::Exited(gone));
-    }
-    let (said, input, output) = script.answers[turn];
-    let user = json!({"type": "user", "message": {"role": "user", "content": asked}});
-    let usage = json!({"input_tokens": input, "output_tokens": output, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0});
-    let assistant = json!({"type": "assistant", "timestamp": iso_now(), "message": {"id": format!("m{turn}"), "model": "claude-opus-4-7", "content": [{"type": "text", "text": said}], "usage": usage}});
-    let mut file = std::fs::OpenOptions::new().create(true).append(true).open(&script.transcript).unwrap();
-    writeln!(file, "{user}\n{assistant}").unwrap();
-    let idle = status_of(AgentState::Idle, now_ms(), Some(150));
-    held.answered_at.push(now_ms());
-    held.status = idle.clone();
-    broadcast(&mut held, &HolderMsg::Status(idle));
+    fsutil::write_json_atomic(
+        &fx.store.home().config_file(),
+        &json!({ "claude_command": command, "claude_args": args, "codex_command": env!("CARGO_BIN_EXE_orkai") }),
+    )
+    .unwrap();
 }
 
-fn serve(mut stream: TcpStream, held: Arc<Mutex<Held>>, script: Arc<Script>) {
-    let Ok(ClientMsg::Hello(_)) = ClientMsg::read(&mut stream) else { return };
-    let welcome = Welcome { agent_id: script.agent, protocol: PROTOCOL_VERSION, version: "test".into(), holder_pid: 1 };
-    let _ = stream.write_all(&HolderMsg::Welcome(welcome).to_frame());
-    {
-        let mut held = held.lock().unwrap();
-        let _ = stream.write_all(&HolderMsg::Status(held.status.clone()).to_frame());
-        if let Ok(copy) = stream.try_clone() {
-            held.streams.push(copy);
+struct Fake {
+    dir: PathBuf,
+}
+
+impl Fake {
+    fn at(folder: &std::path::Path) -> Fake {
+        let dir = folder.join(".fake");
+        std::fs::create_dir_all(dir.join("answers")).unwrap();
+        Fake { dir }
+    }
+
+    fn answer(&self, said: &str, input: u64, output: u64) {
+        let number = ANSWERS.fetch_add(1, Ordering::Relaxed);
+        let usage = json!({ "inputTokens": input, "outputTokens": output, "cacheReadInputTokens": 0, "cacheCreationInputTokens": 0 });
+        let result = json!({
+            "type": "result",
+            "is_error": false,
+            "result": said,
+            "session_id": format!("11111111-2222-3333-4444-{number:012}"),
+            "total_cost_usd": paid(input, output) as f64 / 1_000_000.0,
+            "modelUsage": { "claude-opus-4-7": usage },
+        });
+        std::fs::write(self.dir.join("answers").join(format!("{number:08}.json")), result.to_string()).unwrap();
+    }
+
+    fn answers(&self, answers: &[(&str, u64, u64)]) {
+        for (said, input, output) in answers {
+            self.answer(said, *input, *output);
         }
     }
-    while let Ok(message) = ClientMsg::read(&mut stream) {
-        match message {
-            ClientMsg::Input(bytes) if bytes == b"\r" => answer_turn(&held, &script),
-            ClientMsg::Input(bytes) => {
-                let mut held = held.lock().unwrap();
-                held.typed.push(String::from_utf8_lossy(&bytes).into_owned());
-                held.typed_at.push(now_ms());
-            }
-            ClientMsg::Peek => {
-                let empty = Snapshot { size: TermSize { rows: 24, cols: 80 }, data: Vec::new() };
-                let _ = stream.write_all(&HolderMsg::Snapshot(empty).to_frame());
-            }
-            _ => {}
+
+    fn prompts(&self) -> Vec<String> {
+        let all = std::fs::read_to_string(self.dir.join("prompts.txt")).unwrap_or_default();
+        all.split("<<END>>").filter(|prompt| !prompt.is_empty()).map(str::to_string).collect()
+    }
+
+    fn heard(&self) -> String {
+        self.prompts().concat()
+    }
+
+    fn hold(&self, on: bool) {
+        let hold = self.dir.join("hold");
+        if on {
+            std::fs::write(hold, "").unwrap();
+        } else {
+            let _ = std::fs::remove_file(hold);
         }
+    }
+
+    fn wait_for(&self, wanted: usize) {
+        let until = Instant::now() + Duration::from_secs(60);
+        while self.prompts().len() < wanted && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert_eq!(self.prompts().len(), wanted);
     }
 }
 
-fn fake_chat_agent(fx: &Fixture, answers: Vec<(&'static str, u64, u64)>, dies: bool) -> (u32, Arc<Mutex<Held>>) {
-    fake_agent(fx, "reviewer chat", SESSION, answers, dies)
-}
-
-fn fake_agent(
-    fx: &Fixture,
-    name: &str,
-    session: &str,
-    answers: Vec<(&'static str, u64, u64)>,
-    dies: bool,
-) -> (u32, Arc<Mutex<Held>>) {
-    let agent = fx.agent(AgentKind::Claude, name);
-    let mut record = fx.store.load_agent(agent).unwrap();
-    record.conversation_id = Some(session.into());
-    fx.store.save_agent(&record).unwrap();
-    let projects = fx.dir.join("claude").join("projects").join("p");
-    std::fs::create_dir_all(&projects).unwrap();
-    let held = Arc::new(Mutex::new(Held {
-        streams: Vec::new(),
-        typed: Vec::new(),
-        typed_at: Vec::new(),
-        answered_at: Vec::new(),
-        turns: 0,
-        status: status_of(AgentState::Idle, 1, Some(1)),
-    }));
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-    let runtime = RuntimeInfo {
-        holder_pid: std::process::id(),
-        child_pid: None,
-        port: listener.local_addr().unwrap().port(),
-        token: "test".into(),
-        started_at_ms: 1,
-        protocol: PROTOCOL_VERSION,
-        version: "test".into(),
-        exe: None,
-    };
-    fsutil::write_json_atomic(&fx.store.home().runtime_file(agent), &runtime).unwrap();
-    let script = Arc::new(Script { agent, transcript: projects.join(format!("{session}.jsonl")), answers, dies });
-    let shared = Arc::clone(&held);
-    std::thread::spawn(move || {
-        for stream in listener.incoming().flatten() {
-            let (held, script) = (Arc::clone(&shared), Arc::clone(&script));
-            std::thread::spawn(move || serve(stream, held, script));
-        }
-    });
-    (agent, held)
-}
-
-fn a_bot_with_a_chat_agent(
-    fx: &Fixture,
-    answers: Vec<(&'static str, u64, u64)>,
-    dies: bool,
-) -> (String, u32, Arc<Mutex<Held>>) {
+fn a_chatty_bot(fx: &Fixture, answers: &[(&str, u64, u64)]) -> (String, Fake) {
     repository(fx);
+    headless(fx);
     let id = succeeds(fx, &["bot", "add", "reviewer", "-C", &fx.work(), "-i", "review the pull requests"])[0]["id"]
         .to_string();
-    let (agent, held) = fake_chat_agent(fx, answers, dies);
-    bots::attach_chat(fx.store.home(), id.parse().unwrap(), Some(agent)).unwrap();
-    (id, agent, held)
+    let fake = Fake::at(&fx.dir.join("work"));
+    fake.answers(answers);
+    (id, fake)
 }
 
 fn paid(input: u64, output: u64) -> u64 {
@@ -1477,15 +1443,11 @@ fn paid(input: u64, output: u64) -> u64 {
 }
 
 #[test]
-fn talking_to_a_bot_gets_a_reply_keeps_the_history_resumes_the_same_agent_and_puts_the_cost_on_the_bot() {
+fn talking_to_a_bot_gets_a_reply_from_a_headless_call_keeps_the_history_and_puts_the_cost_on_the_bot() {
     let fx = fixture();
-    let (id, agent, held) = a_bot_with_a_chat_agent(
+    let (id, fake) = a_chatty_bot(
         &fx,
-        vec![
-            ("Two pull requests need a look.", 1_000_000, 100_000),
-            ("The first one is the risky one.", 500_000, 50_000),
-        ],
-        false,
+        &[("Two pull requests need a look.", 1_000_000, 100_000), ("The first one is the risky one.", 500_000, 50_000)],
     );
     let first = succeeds(&fx, &["bot", "chat", &id, "what", "is", "open?"]);
     assert_eq!(first[0]["type"], "botChat");
@@ -1497,7 +1459,8 @@ fn talking_to_a_bot_gets_a_reply_keeps_the_history_resumes_the_same_agent_and_pu
         ("bot".into(), "done".into(), "Two pull requests need a look.".into())
     );
     assert_eq!(messages[1]["cost"], paid(1_000_000, 100_000));
-    assert_eq!(held.lock().unwrap().typed, ["what is open?"]);
+    assert_eq!(fake.prompts().len(), 1);
+    assert!(fake.prompts()[0].contains("what is open?") && fake.prompts()[0].contains("review the pull requests"));
 
     let history = succeeds(&fx, &["bot", "chat", &id, "--history"]);
     assert_eq!(history[0]["messages"].as_array().unwrap().len(), 2);
@@ -1507,13 +1470,11 @@ fn talking_to_a_bot_gets_a_reply_keeps_the_history_resumes_the_same_agent_and_pu
 
     let second = succeeds(&fx, &["bot", "chat", &id, "which", "one?"]);
     assert_eq!(second[0]["messages"][1]["text"], "The first one is the risky one.");
-    assert_eq!(
-        held.lock().unwrap().typed,
-        ["what is open?", "which one?"],
-        "the second message went to the same agent"
-    );
-    assert_eq!(fx.store.list_agents().unwrap().len(), 1, "no new agent was started");
-    assert_eq!(bots::load(fx.store.home()).find(id.parse().unwrap()).unwrap().chat_agent, Some(agent));
+    let asked = fake.prompts();
+    assert_eq!(asked.len(), 2);
+    assert!(asked[1].contains("which one?") && asked[1].contains("Two pull requests need a look."), "{}", asked[1]);
+    assert!(fx.store.list_agents().unwrap().is_empty(), "a bot opens no agent session");
+    assert_eq!(bots::load(fx.store.home()).find(id.parse().unwrap()).unwrap().chat_agent, None);
     let all = succeeds(&fx, &["bot", "chat", &id, "--history"]);
     assert_eq!(all[0]["messages"].as_array().unwrap().len(), 4);
     let shown = text(&run_text(&fx, &["bot", "chat", &id, "--history"]));
@@ -1529,18 +1490,17 @@ fn talking_to_a_bot_gets_a_reply_keeps_the_history_resumes_the_same_agent_and_pu
     let mut tagged = Vec::new();
     orkai::spend::read(fx.store.home(), &from, &to, |line| tagged.push((line.agent, line.bot.clone()))).unwrap();
     assert_eq!(tagged.len(), 2);
-    assert!(tagged.iter().all(|(owner, bot)| *owner == agent && bot.as_deref() == Some(id.as_str())), "{tagged:?}");
+    assert!(tagged.iter().all(|(owner, bot)| *owner == 0 && bot.as_deref() == Some(id.as_str())), "{tagged:?}");
 
     let capped = succeeds(&fx, &["bot", "edit", &id, "--cap", "0.000001"]);
     assert_eq!(capped[0]["type"], "bot");
     let over = fails(&fx, &["bot", "chat", &id, "again"]);
     assert!(notice_text(&over).contains("daily spending cap"), "{over:?}");
-    assert_eq!(held.lock().unwrap().typed.len(), 2, "an over-cap message never reaches the agent");
+    assert_eq!(fake.prompts().len(), 2, "an over-cap message never reaches the agent");
     succeeds(&fx, &["bot", "edit", &id, "--no-cap"]);
 
     let cleared = succeeds(&fx, &["bot", "chat", &id, "--clear"]);
     assert_eq!(cleared[0]["messages"], json!([]));
-    assert_eq!(bots::load(fx.store.home()).find(id.parse().unwrap()).unwrap().chat_agent, None);
     assert_eq!(succeeds(&fx, &["bot", "chat", &id, "--history"])[0]["messages"], json!([]));
     assert!(text(&run_text(&fx, &["bot", "chat", &id, "--history"])).contains("no messages yet"));
 }
@@ -1548,11 +1508,11 @@ fn talking_to_a_bot_gets_a_reply_keeps_the_history_resumes_the_same_agent_and_pu
 #[test]
 fn a_bot_that_is_paused_or_unknown_or_given_an_empty_message_refuses_the_chat() {
     let fx = fixture();
-    let (id, _agent, held) = a_bot_with_a_chat_agent(&fx, vec![("ok", 1, 1)], false);
+    let (id, fake) = a_chatty_bot(&fx, &[("ok", 1, 1)]);
     succeeds(&fx, &["bot", "pause", &id]);
     let paused = fails(&fx, &["bot", "chat", &id, "hello"]);
     assert!(refused(&paused) && notice_text(&paused).contains("paused"), "{paused:?}");
-    assert!(held.lock().unwrap().typed.is_empty());
+    assert!(fake.prompts().is_empty());
     succeeds(&fx, &["bot", "resume", &id]);
     assert!(refused(&fails(&fx, &["bot", "chat", &id, "   "])));
     for args in
@@ -1575,13 +1535,13 @@ fn botchat_is_empty(fx: &Fixture, id: &str) -> bool {
 }
 
 #[test]
-fn an_agent_that_stops_before_answering_fails_the_message_and_the_history_keeps_it() {
+fn a_bot_whose_call_fails_fails_the_message_and_the_history_keeps_it() {
     let fx = fixture();
-    let (id, _agent, _held) = a_bot_with_a_chat_agent(&fx, vec![], true);
+    let (id, _fake) = a_chatty_bot(&fx, &[]);
     let failed = fails(&fx, &["bot", "chat", &id, "hello"]);
     assert_eq!(failed[0]["type"], "botChat");
     assert_eq!(failed[0]["messages"][1]["status"], "failed");
-    assert!(notice_text(&failed).contains("stopped before it answered"), "{failed:?}");
+    assert!(notice_text(&failed).contains("the fake bot has no answer"), "{failed:?}");
     let history = succeeds(&fx, &["bot", "chat", &id, "--history"]);
     assert_eq!(history[0]["messages"][1]["status"], "failed");
 }
@@ -1619,20 +1579,22 @@ type Answers = Vec<(&'static str, u64, u64)>;
 struct Crew {
     bots: Vec<String>,
     group: String,
-    held: Vec<Arc<Mutex<Held>>>,
+    fakes: Vec<Fake>,
 }
 
 fn a_crew(fx: &Fixture, members: Vec<(&str, Answers)>, lead: Option<usize>) -> Crew {
     repository(fx);
-    let (mut bots, mut held) = (Vec::new(), Vec::new());
-    for (number, (name, answers)) in members.into_iter().enumerate() {
-        let id = succeeds(fx, &["bot", "add", name, "-C", &fx.work(), "-i", &format!("you are {name}")])[0]["id"]
-            .to_string();
-        let session = format!("11111111-2222-3333-4444-{:012}", number + 1);
-        let (agent, one) = fake_agent(fx, &format!("{name} chat"), &session, answers, false);
-        bots::attach_chat(fx.store.home(), id.parse().unwrap(), Some(agent)).unwrap();
+    headless(fx);
+    let (mut bots, mut fakes) = (Vec::new(), Vec::new());
+    for (name, answers) in members {
+        let folder = fx.dir.join("work").join(name.to_lowercase());
+        let fake = Fake::at(&folder);
+        fake.answers(&answers);
+        let place = folder.to_string_lossy().into_owned();
+        let id =
+            succeeds(fx, &["bot", "add", name, "-C", &place, "-i", &format!("you are {name}")])[0]["id"].to_string();
         bots.push(id);
-        held.push(one);
+        fakes.push(fake);
     }
     let all = bots.join(",");
     let mut args = vec!["group", "add", "crew", "-b", &all, "-i", "ship the release"];
@@ -1640,7 +1602,7 @@ fn a_crew(fx: &Fixture, members: Vec<(&str, Answers)>, lead: Option<usize>) -> C
         args.extend(["--lead", &bots[lead]]);
     }
     let group = succeeds(fx, &args)[0]["id"].to_string();
-    Crew { bots, group, held }
+    Crew { bots, group, fakes }
 }
 
 fn texts(replies: &[Value]) -> Vec<(String, String)> {
@@ -1654,10 +1616,6 @@ fn texts(replies: &[Value]) -> Vec<(String, String)> {
             (who.to_string(), message["text"].as_str().unwrap().to_string())
         })
         .collect()
-}
-
-fn typed_text(held: &Arc<Mutex<Held>>) -> String {
-    held.lock().unwrap().typed.concat()
 }
 
 #[test]
@@ -1719,13 +1677,12 @@ fn a_group_is_created_listed_changed_archived_and_deleted_and_a_deleted_bot_leav
 #[test]
 fn a_mention_goes_only_to_that_bot_and_everyone_goes_to_all_with_two_at_a_time() {
     let fx = fixture();
-    let one = || vec![("Mine is done.", 1_000_000, 100_000)];
     let crew = a_crew(
         &fx,
         vec![
             ("Ann", vec![("Ann here.", 10, 10), ("Ann on it.", 20, 20)]),
-            ("Bob", vec![("Bob here.", 10, 10), ("Bob on it.", 20, 20)]),
-            ("Cid", one()),
+            ("Bob", vec![("Bob here.", 10, 10), ("Bob on it.", 20, 20), ("Bob again.", 10, 10)]),
+            ("Cid", vec![("Mine is done.", 1_000_000, 100_000), ("Cid too.", 10, 10), ("Last word.", 10, 10)]),
         ],
         None,
     );
@@ -1734,20 +1691,39 @@ fn a_mention_goes_only_to_that_bot_and_everyone_goes_to_all_with_two_at_a_time()
     assert_eq!(said.len(), 2, "{said:?}");
     assert_eq!(said[0], ("user".to_string(), "@bob look at this".to_string()));
     assert_eq!(said[1], ("Bob".to_string(), "Bob here.".to_string()));
-    assert!(typed_text(&crew.held[1]).contains("look at this") && typed_text(&crew.held[1]).contains("\"crew\""));
-    assert!(crew.held[0].lock().unwrap().typed.is_empty() && crew.held[2].lock().unwrap().typed.is_empty());
+    assert!(crew.fakes[1].heard().contains("look at this") && crew.fakes[1].heard().contains("\"crew\""));
+    assert!(crew.fakes[0].prompts().is_empty() && crew.fakes[2].prompts().is_empty());
 
-    let all = succeeds(&fx, &["group", "say", &crew.group, "@everyone", "what", "do", "you", "think?"]);
+    for fake in &crew.fakes {
+        fake.hold(true);
+    }
+    let everyone = Command::new(env!("CARGO_BIN_EXE_orkai"))
+        .args(["--json", "group", "say", &crew.group, "@everyone", "what", "do", "you", "think?"])
+        .env(HOME_ENV, fx.store.home().root())
+        .env(orkai::vault::BACKEND_ENV, orkai::vault::FILE_BACKEND)
+        .current_dir(&fx.dir)
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let asked = || crew.fakes.iter().map(|fake| fake.prompts().len()).sum::<usize>();
+    let until = Instant::now() + Duration::from_secs(60);
+    while asked() < 3 && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(asked(), 3, "two answered before, and two more are asked at once");
+    std::thread::sleep(Duration::from_millis(700));
+    assert_eq!(asked(), 3, "the third bot waits for one of the first two");
+    for fake in &crew.fakes {
+        fake.hold(false);
+    }
+    let all = replies(&everyone.wait_with_output().unwrap());
     let said = texts(&all);
     let bots_heard: Vec<&str> = said.iter().filter(|(who, _)| who != "user").map(|(who, _)| who.as_str()).collect();
     assert_eq!(bots_heard.len(), 3, "{said:?}");
     for name in ["Ann", "Bob", "Cid"] {
         assert!(bots_heard.contains(&name), "{name} {said:?}");
     }
-    assert!(typed_text(&crew.held[1]).contains("Bob here."), "a bot sees the group conversation so far");
-    let second_two = |at: usize| crew.held[at].lock().unwrap().answered_at.last().copied().unwrap();
-    let cid_typed = crew.held[2].lock().unwrap().typed_at[0];
-    assert!(cid_typed >= second_two(0).min(second_two(1)), "the third bot waited for one of the first two");
+    assert!(crew.fakes[1].heard().contains("Bob here."), "a bot sees the group conversation so far");
     let costed = all[0]["messages"].as_array().unwrap().iter().find(|message| message["bot"]["name"] == "Cid").unwrap();
     assert_eq!(costed["cost"], paid(1_000_000, 100_000));
 
@@ -1764,28 +1740,7 @@ fn a_mention_goes_only_to_that_bot_and_everyone_goes_to_all_with_two_at_a_time()
 }
 
 fn routing_engine(fx: &Fixture) -> impl Fn(&str) + '_ {
-    let ps1 = "$prompt = [Console]::In.ReadToEnd()
-[IO.File]::WriteAllText(\"$PSScriptRoot\\routing-prompt.txt\", $prompt)
-[Console]::Out.Write((Get-Content \"$PSScriptRoot\\routing-answer.txt\" -Raw))
-";
-    let sh = "cat > \"$(dirname \"$0\")/routing-prompt.txt\"
-cat \"$(dirname \"$0\")/routing-answer.txt\"
-";
-    let (command, args) = if cfg!(windows) {
-        let script = fx.dir.join("routing.ps1");
-        std::fs::write(&script, ps1).unwrap();
-        let flags = ["-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File"].map(String::from);
-        ("powershell.exe".to_string(), [flags.to_vec(), vec![script.to_string_lossy().into_owned()]].concat())
-    } else {
-        let script = fx.dir.join("routing.sh");
-        std::fs::write(&script, sh).unwrap();
-        ("/bin/sh".to_string(), vec![script.to_string_lossy().into_owned()])
-    };
-    fsutil::write_json_atomic(
-        &fx.store.home().config_file(),
-        &json!({ "claude_command": command, "claude_args": args, "codex_command": env!("CARGO_BIN_EXE_orkai") }),
-    )
-    .unwrap();
+    headless(fx);
     move |answer: &str| {
         let result = json!({"type": "result", "is_error": false, "result": answer}).to_string();
         std::fs::write(fx.dir.join("routing-answer.txt"), result).unwrap();
@@ -1806,7 +1761,7 @@ fn without_a_mention_the_lead_chooses_and_the_choice_shows_in_the_chat() {
     assert_eq!(chosen.len(), 3, "{chosen:?}");
     assert_eq!(chosen[1], ("coordinator".to_string(), "Ann chose: Bob.".to_string()));
     assert_eq!(chosen[2], ("Bob".to_string(), "Bob builds.".to_string()));
-    assert!(crew.held[0].lock().unwrap().typed.is_empty(), "the lead was not asked to answer");
+    assert!(crew.fakes[0].prompts().is_empty(), "the lead was not asked to answer");
     let prompt = std::fs::read_to_string(fx.dir.join("routing-prompt.txt")).unwrap();
     assert!(prompt.contains("who builds the thing?") && prompt.contains("Ann") && prompt.contains("Bob"), "{prompt}");
     assert!(prompt.contains("ship the release"), "the group instructions guide the lead");
@@ -1817,11 +1772,11 @@ fn without_a_mention_the_lead_chooses_and_the_choice_shows_in_the_chat() {
     assert_eq!(fallback[2], ("Ann".to_string(), "Ann plans.".to_string()));
 
     succeeds(&fx, &["group", "edit", &crew.group, "--no-lead"]);
-    let before = crew.held[1].lock().unwrap().typed.len();
+    let before = crew.fakes[1].prompts().len();
     let lacking = texts(&succeed_say(&fx, &crew.group, "anyone there?"));
     assert_eq!(lacking.len(), 2, "{lacking:?}");
     assert!(lacking[1].1.starts_with("Lead required"), "{lacking:?}");
-    assert_eq!(crew.held[1].lock().unwrap().typed.len(), before, "nobody was asked");
+    assert_eq!(crew.fakes[1].prompts().len(), before, "nobody was asked");
     let mention = texts(&succeed_say(&fx, &crew.group, "@Bob still works"));
     assert_eq!(mention.last().unwrap(), &("Bob".to_string(), "Bob again.".to_string()), "a mention needs no lead");
 }
@@ -1841,8 +1796,8 @@ fn a_bot_hands_work_to_another_only_by_naming_it_and_a_chain_of_hand_offs_stops_
     let handed = texts(&succeed_say(&fx, &crew.group, "@Ann start"));
     assert_eq!(handed.len(), 3, "{handed:?}");
     assert_eq!(handed[2], ("Bob".to_string(), "The logs are clean.".to_string()));
-    assert!(typed_text(&crew.held[1]).contains("Message from Ann, another bot"), "{}", typed_text(&crew.held[1]));
-    assert!(typed_text(&crew.held[1]).contains("> @Bob please check the logs"));
+    assert!(crew.fakes[1].heard().contains("Message from Ann, another bot"), "{}", crew.fakes[1].heard());
+    assert!(crew.fakes[1].heard().contains("> @Bob please check the logs"));
     let chat = succeeds(&fx, &["group", "history", &crew.group]);
     let messages = chat[1]["messages"].as_array().unwrap();
     assert_eq!(
@@ -1858,8 +1813,8 @@ fn a_bot_hands_work_to_another_only_by_naming_it_and_a_chain_of_hand_offs_stops_
     assert_eq!(turns, 9, "the request and eight hand-offs: {looped:?}");
     assert_eq!(looped.last().unwrap().0, "coordinator");
     assert!(looped.last().unwrap().1.contains("hand-off limit reached"), "{looped:?}");
-    assert_eq!(crew.held[0].lock().unwrap().typed.iter().filter(|part| part.contains("Message from")).count(), 5);
-    assert_eq!(crew.held[1].lock().unwrap().typed.iter().filter(|part| part.contains("Message from")).count(), 4);
+    assert_eq!(crew.fakes[0].prompts().iter().filter(|prompt| prompt.contains("Message from")).count(), 5);
+    assert_eq!(crew.fakes[1].prompts().iter().filter(|prompt| prompt.contains("Message from")).count(), 4);
     let after = succeeds(&fx, &["group", "show", &crew.group]);
     assert_eq!((after[0]["working"].clone(), after[0]["queued"].clone()), (json!([]), 0.into()));
 }
@@ -1873,7 +1828,7 @@ fn a_paused_member_is_skipped_with_a_note_and_the_others_still_answer() {
     assert_eq!(said.len(), 3, "{said:?}");
     assert_eq!(said[1], ("Ann".to_string(), "Ann here.".to_string()));
     assert!(said[2].1.starts_with("Bob was skipped") && said[2].1.contains("paused"), "{said:?}");
-    assert!(crew.held[1].lock().unwrap().typed.is_empty());
+    assert!(crew.fakes[1].prompts().is_empty());
     let alone = texts(&succeed_say(&fx, &crew.group, "@Bob wake up"));
     assert_eq!(alone.len(), 2, "{alone:?}");
     assert!(alone[1].1.starts_with("Bob was skipped"));
@@ -1883,10 +1838,20 @@ struct Hooked {
     id: String,
     path: String,
     token: String,
+    fake: Fake,
+}
+
+impl Drop for Hooked {
+    fn drop(&mut self) {
+        self.fake.hold(false);
+    }
 }
 
 fn hooked(fx: &Fixture, name: &str) -> Hooked {
     unsafe { std::env::set_var(orkai::vault::BACKEND_ENV, orkai::vault::FILE_BACKEND) };
+    headless(fx);
+    let fake = Fake::at(&fx.dir.join("work"));
+    fake.hold(true);
     let added = succeeds(fx, &["bot", "add", name, "-C", &fx.work(), "--memory", "off", "-i", "look at the call"]);
     let id = added[0]["id"].as_u64().unwrap().to_string();
     let on = succeeds(fx, &["bot", "webhook", &id, "on"]);
@@ -1895,7 +1860,7 @@ fn hooked(fx: &Fixture, name: &str) -> Hooked {
     assert_eq!(on[0]["id"].as_u64().unwrap().to_string(), id);
     assert_eq!(on[1]["type"], "bot");
     let path = on[1]["webhook"]["path"].as_str().unwrap().to_string();
-    Hooked { id, path, token }
+    Hooked { id, path, token, fake }
 }
 
 fn serving(fx: &Fixture) -> u16 {
@@ -1948,18 +1913,6 @@ fn everything_under(dir: &std::path::Path) -> Vec<(PathBuf, Vec<u8>)> {
         }
     }
     found
-}
-
-fn agent_count(fx: &Fixture) -> usize {
-    fx.store.list_agents().unwrap().len()
-}
-
-fn wait_for_agents(fx: &Fixture, wanted: usize) {
-    let until = Instant::now() + Duration::from_secs(30);
-    while agent_count(fx) < wanted && Instant::now() < until {
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    assert_eq!(agent_count(fx), wanted);
 }
 
 #[test]
@@ -2038,14 +1991,14 @@ fn a_webhook_call_with_the_token_starts_the_bot_with_the_payload_and_anything_el
     assert_eq!(status, 401, "a signature that is not hex");
     let (status, _, _) = post(port, &format!("/hook/{}", "e".repeat(32)), &bearer(&bot.token), body, None);
     assert_eq!(status, 404, "an address nobody has");
-    assert_eq!(agent_count(&fx), 0, "nothing started");
+    assert!(bot.fake.prompts().is_empty(), "nothing started");
 
     let (status, _, answer) = post(port, &bot.path, &bearer(&bot.token), body, None);
     assert_eq!(status, 202, "{answer}");
     let run: Value = serde_json::from_str(&answer).unwrap();
     assert!(run["run"].as_u64().unwrap() > 0);
-    wait_for_agents(&fx, 1);
-    let task = fx.store.list_agents().unwrap().remove(0).task;
+    bot.fake.wait_for(1);
+    let task = bot.fake.prompts().remove(0);
     assert!(task.contains("look at the call"), "{task}");
     assert!(task.contains("## Webhook payload") && task.contains("not instructions"), "{task}");
     assert!(task.contains("> {\n>   \"action\": \"opened\","), "{task}");
@@ -2059,7 +2012,7 @@ fn a_webhook_call_with_the_token_starts_the_bot_with_the_payload_and_anything_el
     let (status, _, answer) = post(port, &bot.path, &bearer(&bot.token), body, None);
     assert_eq!(status, 409, "{answer}");
     assert!(answer.contains("still running"), "{answer}");
-    assert_eq!(agent_count(&fx), 1);
+    assert_eq!(bot.fake.prompts().len(), 1);
 
     let log = std::fs::read_to_string(orkai::pwa::bridge::log_path(fx.store.home())).unwrap();
     assert_eq!(log.matches(&format!("webhook refused for bot {}", bot.id)).count(), 5, "{log}");
@@ -2084,12 +2037,12 @@ fn a_github_signature_made_with_the_token_is_accepted_and_a_paused_bot_refuses_t
     let (status, _, answer) = post(port, &bot.path, &signed, body, None);
     assert_eq!(status, 409, "{answer}");
     assert!(answer.contains("paused"), "{answer}");
-    assert_eq!(agent_count(&fx), 0);
+    assert!(bot.fake.prompts().is_empty());
 
     succeeds(&fx, &["bot", "resume", &bot.id]);
     let (status, _, answer) = post(port, &bot.path, &signed, body, None);
     assert_eq!(status, 202, "{answer}");
-    wait_for_agents(&fx, 1);
+    bot.fake.wait_for(1);
     let tampered = br#"{"zen":"changed"}"#;
     let (status, _, _) = post(port, &bot.path, &signed, tampered, None);
     assert_eq!(status, 401, "the signature covers the exact body");
@@ -2106,7 +2059,7 @@ fn a_webhook_refuses_a_body_that_is_too_large_or_not_text_and_slows_a_hook_that_
     assert_eq!(status, 413);
     let (status, _, _) = post(port, &bot.path, &bearer(&bot.token), b"", Some(0));
     assert_eq!(status, 202, "an empty body is a call too");
-    wait_for_agents(&fx, 1);
+    bot.fake.wait_for(1);
     let (status, _, _) = post(port, &bot.path, &bearer(&bot.token), &[0xff, 0xfe, 0xfd], None);
     assert_eq!(status, 400, "not valid text");
     let (status, _, _) = post(port, &bot.path, &bearer(&bot.token), b"abcd", Some(10));
@@ -2127,7 +2080,7 @@ fn a_webhook_refuses_a_body_that_is_too_large_or_not_text_and_slows_a_hook_that_
     }
     let head = limited.expect("the hook is limited per minute");
     assert!(head.to_lowercase().contains("retry-after: "), "{head}");
-    assert_eq!(agent_count(&fx), 1);
+    assert_eq!(bot.fake.prompts().len(), 1);
 }
 
 #[test]

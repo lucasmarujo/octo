@@ -7959,3 +7959,14 @@ test('the active tab curves with real borders and its close button turns red und
   }
   assert.match(css, /\.tab \.tab-close:hover \{ background: color-mix\(in srgb, var\(--color-lost\) 22%, transparent\); color: var\(--color-lost\); \}/);
 });
+
+test('a bot runs inside its own chat: a run is tagged in the chat, shown while it works, and its approval names what it asked for', () => {
+  const view = readFileSync(join(REPO, 'desktop/ui/js/botsview.js'), 'utf8');
+  assert.match(view, /message\.run \? h\('span', \{ class: 'bot-run-tag' \}, svg\(ICON_PLAY\), t\('Run'\)\) : null/);
+  assert.match(view, /working \? thinkingNode\(bot, t\('Running its task…'\)\) : null/);
+  assert.match(view, /const command = bot\.asking \|\| \(agent \? hubText\(agent\.activity \|\| ''\) : ''\);/);
+  const css = readFileSync(join(REPO, 'desktop/ui/styles.css'), 'utf8');
+  assert.match(css, /\.bot-run-tag \{/);
+  const i18n = readFileSync(join(REPO, 'desktop/ui/js/i18n.js'), 'utf8');
+  for (const key of ['Running its task…', 'Run']) assert.ok(i18n.includes(`'${key}':`), key);
+});

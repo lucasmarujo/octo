@@ -790,6 +790,11 @@ fn hook_launch(config: &Config, record: &AgentRecord, program: &Path, setup: &Ho
     }
 }
 
+pub(crate) fn mcp_env(kind: AgentKind, servers: &serde_json::Value) -> (String, String) {
+    let variable = if kind == AgentKind::Kilo { KILO_CONFIG_CONTENT } else { OPENCODE_CONFIG_CONTENT };
+    (variable.to_string(), serde_json::json!({ MCP_CONFIG_KEY: servers }).to_string())
+}
+
 fn with_mcp_servers(
     kind: AgentKind,
     mut env: Vec<(String, String)>,

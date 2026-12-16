@@ -1573,6 +1573,33 @@ fn fake_agent(fx: &Fixture, name: &str, steps: &[Fake]) -> (String, Vec<String>)
     }
 }
 
+fn headless_claude(fx: &Fixture, said: &str) -> Config {
+    let answer = serde_json::json!({ "type": "result", "is_error": false, "result": said, "session_id": "11111111-2222-3333-4444-555555555555" });
+    std::fs::write(fx.dir.join("headless-answer.json"), answer.to_string()).unwrap();
+    let ps1 = "$prompt = [Console]::In.ReadToEnd()
+[IO.File]::WriteAllText(\"$PSScriptRoot\\headless-prompt.txt\", $prompt)
+[Console]::Out.Write((Get-Content \"$PSScriptRoot\\headless-answer.json\" -Raw))
+";
+    let sh = "cat > \"$(dirname \"$0\")/headless-prompt.txt\"
+cat \"$(dirname \"$0\")/headless-answer.json\"
+";
+    let running = if cfg!(windows) {
+        let script = fx.dir.join("headless.ps1");
+        std::fs::write(&script, ps1).unwrap();
+        let flags = ["-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File"].map(String::from);
+        ("powershell.exe".to_string(), [flags.to_vec(), vec![script.to_string_lossy().into_owned()]].concat())
+    } else {
+        let script = fx.dir.join("headless.sh");
+        std::fs::write(&script, sh).unwrap();
+        ("/bin/sh".to_string(), vec![script.to_string_lossy().into_owned()])
+    };
+    config_running(AgentKind::Claude, running)
+}
+
+fn headless_prompt(fx: &Fixture) -> String {
+    std::fs::read_to_string(fx.dir.join("headless-prompt.txt")).unwrap_or_default()
+}
+
 fn shell_config() -> Config {
     let (shell, args) = if cfg!(windows) { ("cmd.exe", vec!["/q".to_string()]) } else { ("/bin/sh", Vec::new()) };
     Config { shell: Some(shell.to_string()), shell_args: args, ..Config::default() }
@@ -1994,14 +2021,13 @@ fn routine_repo(fx: &Fixture, project_file: Option<String>) -> PathBuf {
     repo
 }
 
-fn run_a_routine(test: Option<&str>) -> (Fixture, Overview) {
+fn run_a_routine() -> (Fixture, Overview) {
     let _turn = orkai::util::lock(&ONE_LAUNCH_AT_A_TIME);
     let fx = fixture();
     let mut phone = Phone::pair(fx.port, &fx.secret);
     phone.overview_where(|_| true);
-    let repo = routine_repo(&fx, test.map(|command| format!("{{\"test\":\"{command}\"}}")));
-    let steps = [Fake::Prompt, Fake::ReadLine, Fake::EndTurn, Fake::Hook("Stop"), Fake::Hang];
-    fx.hub.reconfigure(config_running(AgentKind::Claude, fake_agent(&fx, "routine", &steps))).unwrap();
+    let repo = routine_repo(&fx, None);
+    fx.hub.reconfigure(headless_claude(&fx, "Bumped two crates.")).unwrap();
     phone.send(&PhoneMsg::SaveRoutine {
         routine: Draft {
             name: "Nightly".into(),
@@ -2021,54 +2047,22 @@ fn run_a_routine(test: Option<&str>) -> (Fixture, Overview) {
 }
 
 #[test]
-fn a_routine_started_by_hand_runs_its_agent_in_a_new_worktree_and_ends_done_without_a_test_command() {
-    let (fx, shown) = run_a_routine(None);
+fn a_routine_started_by_hand_runs_headless_in_its_folder_and_ends_done_without_an_agent() {
+    let (fx, shown) = run_a_routine();
     let run = shown.routines[0].last.unwrap();
     assert_eq!(run.result, RunResult::Done, "{run:?}");
-    let id = run.agent.expect("the run names its agent");
-    let view = agent(&shown, id).expect("the agent is in the overview");
-    assert!(view.name.starts_with("Nightly 20"), "{}", view.name);
-    assert_eq!(view.task, "update the dependencies");
-    assert_eq!(view.routine.map(|link| link.result), Some(RunResult::Done));
-    let record = fx.store.load_agent(id).unwrap();
-    let tree = record.worktree.expect("a new worktree");
-    assert_eq!(tree.base_branch.as_deref(), Some("main"));
-    assert_ne!(tree.path, fx.dir.join("routine-repo"), "not the project folder itself");
-    assert!(tree.path.starts_with(fx.store.home().worktrees_dir()));
-}
-
-#[test]
-fn a_routine_whose_tests_fail_is_marked_failed_and_one_whose_tests_pass_is_passed() {
-    let (fx, failed) = run_a_routine(Some("exit 1"));
-    let run = failed.routines[0].last.unwrap();
-    assert_eq!(run.result, RunResult::TestsFailed, "{run:?}");
-    assert_eq!(agent(&failed, run.agent.unwrap()).unwrap().test, Some(orkai::model::TestState::Failed));
-    let mut phone = Phone::pair(fx.port, &fx.secret);
-    let alerted = phone.overview_where(|overview| !overview.routine_alerts.is_empty());
-    assert_eq!(alerted.routine_alerts.len(), 1, "a failed run raises one alert: {:?}", alerted.routine_alerts);
-    assert_eq!(alerted.routine_alerts[0].id, run.agent.unwrap());
-    assert_eq!(alerted.routine_alerts[0].activity, orkai::routines::TESTS_FAILED);
-    phone.send(&PhoneMsg::Routine { id: failed.routines[0].id });
-    let whole = phone.until(|message| match message {
-        BridgeMsg::Routine(routine) => Some(routine),
-        _ => None,
-    });
-    assert_eq!(whole.instruction, "update the dependencies");
-    assert_eq!(
-        (whole.history[0].result, whole.history[0].note.as_str()),
-        (RunResult::TestsFailed, orkai::routines::TESTS_FAILED)
-    );
-    assert!(!whole.history[0].pending_alert, "the failure was announced");
-    let (fx2, passed) = run_a_routine(Some("exit 0"));
-    assert_eq!(passed.routines[0].last.unwrap().result, RunResult::Passed);
-    let mut quiet = Phone::pair(fx2.port, &fx2.secret);
-    assert!(quiet.overview_where(|_| true).routine_alerts.is_empty(), "a run that passed raises no alert");
+    assert_eq!(run.agent, None, "a bot opens no agent session");
+    assert!(shown.agents.is_empty() && fx.store.list_agents().unwrap().is_empty());
+    assert!(headless_prompt(&fx).contains("update the dependencies"), "{}", headless_prompt(&fx));
+    let view = fx.hub.bot_view(shown.routines[0].id).unwrap();
+    assert_eq!(view.history[0].summary, "Bumped two crates.");
+    let chat = orkai::botchat::load(fx.store.home(), shown.routines[0].id);
+    assert!(chat.messages().iter().any(|message| message.run && message.text == "Bumped two crates."));
 }
 
 fn bot_with_check(fx: &Fixture, command: &str, trusted: bool) -> u64 {
     let repo = routine_repo(fx, trusted.then(|| "{}".to_string()));
-    let steps = [Fake::Prompt, Fake::ReadLine, Fake::EndTurn, Fake::Hook("Stop"), Fake::Hang];
-    fx.hub.reconfigure(config_running(AgentKind::Claude, fake_agent(fx, "bot", &steps))).unwrap();
+    fx.hub.reconfigure(headless_claude(fx, "Looked at the queue.")).unwrap();
     fx.hub
         .save_bot(
             &orkai::bots::Draft {
@@ -2098,7 +2092,7 @@ fn finished_bot_run(phone: &mut Phone) -> Overview {
 }
 
 #[test]
-fn a_bot_whose_check_finds_nothing_new_ends_skipped_without_starting_an_agent_and_costs_nothing() {
+fn a_bot_whose_check_finds_nothing_new_ends_skipped_without_asking_the_bot_and_costs_nothing() {
     let _turn = orkai::util::lock(&ONE_LAUNCH_AT_A_TIME);
     let fx = fixture();
     let mut phone = Phone::pair(fx.port, &fx.secret);
@@ -2116,11 +2110,12 @@ fn a_bot_whose_check_finds_nothing_new_ends_skipped_without_starting_an_agent_an
     let forced = phone.overview_where(|overview| {
         overview.routines.first().and_then(|routine| routine.last).is_some_and(|run| run.result == RunResult::Done)
     });
-    assert_eq!(forced.agents.len(), 1, "a run that skips the check starts the agent");
+    assert!(forced.agents.is_empty(), "a bot runs headless, with no agent");
+    assert!(headless_prompt(&fx).contains("look at the queue"), "a run that skips the check asks the bot");
 }
 
 #[test]
-fn a_bot_whose_check_passes_starts_its_agent_with_what_the_check_found() {
+fn a_bot_whose_check_passes_is_asked_with_what_the_check_found() {
     let _turn = orkai::util::lock(&ONE_LAUNCH_AT_A_TIME);
     let fx = fixture();
     let mut phone = Phone::pair(fx.port, &fx.secret);
@@ -2129,13 +2124,9 @@ fn a_bot_whose_check_passes_starts_its_agent_with_what_the_check_found() {
     let shown = finished_bot_run(&mut phone);
     let run = shown.routines[0].last.unwrap();
     assert_eq!(run.result, RunResult::Done, "{run:?}");
-    let started = agent(&shown, run.agent.expect("the run names its agent")).unwrap();
-    assert!(started.task.contains("look at the queue"), "{}", started.task);
-    assert!(
-        started.task.contains("## What the check found") && started.task.contains("4 new orders"),
-        "{}",
-        started.task
-    );
+    let task = headless_prompt(&fx);
+    assert!(task.contains("look at the queue"), "{task}");
+    assert!(task.contains("## What the check found") && task.contains("4 new orders"), "{task}");
 }
 
 #[test]

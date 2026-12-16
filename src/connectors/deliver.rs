@@ -1,4 +1,5 @@
 use std::fs;
+use std::path::Path;
 use std::time::{Duration, SystemTime};
 
 use serde_json::{Map, Value, json};
@@ -6,6 +7,7 @@ use serde_json::{Map, Value, json};
 use super::Transport;
 use super::service::{self, Credential};
 use crate::fsutil;
+use crate::launch;
 use crate::model::{AgentId, AgentKind};
 use crate::paths::Home;
 use crate::util::now_ms;
@@ -182,21 +184,65 @@ fn opencode(credentials: &[Credential]) -> (Value, Vec<(String, String)>) {
     (Value::Object(servers), secrets)
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Headless {
+    pub delivery: Delivery,
+    pub env: Vec<(String, String)>,
+}
+
+pub fn prepare_headless(home: &Home, kind: AgentKind, file: &Path, ids: &[String]) -> Headless {
+    let _ = fsutil::remove_file_if_exists(file);
+    if ids.is_empty() || !kind.is_ai() {
+        return Headless::default();
+    }
+    if !supports(kind) {
+        let note =
+            format!("{} has no launch-time MCP configuration, so its connectors were not delivered", kind.label());
+        return Headless { delivery: Delivery { notes: vec![note], ..Delivery::default() }, env: Vec::new() };
+    }
+    let vault = match service::open_vault(home) {
+        Ok(vault) => vault,
+        Err(problem) => {
+            return Headless { delivery: Delivery { notes: vec![problem], ..Delivery::default() }, env: Vec::new() };
+        }
+    };
+    let (mut delivery, mut env) = deliver_to(home, &vault, kind, file, ids);
+    if let Some(servers) = delivery.mcp.take() {
+        env.push(launch::mcp_env(kind, &servers));
+    }
+    Headless { delivery, env }
+}
+
 pub fn prepare_with(home: &Home, vault: &Vault, kind: AgentKind, agent: AgentId, ids: &[String]) -> Delivery {
+    let (mut delivery, secrets) = deliver_to(home, vault, kind, &home.mcp_file(agent), ids);
+    if !secrets.is_empty()
+        && let Err(err) = fsutil::write_json_atomic(&home.mcp_env_file(agent), &secrets)
+    {
+        delivery.args.clear();
+        delivery.mcp = None;
+        delivery.notes.push(format!("could not write the MCP credentials: {err}"));
+    }
+    delivery
+}
+
+fn deliver_to(
+    home: &Home,
+    vault: &Vault,
+    kind: AgentKind,
+    file: &Path,
+    ids: &[String],
+) -> (Delivery, Vec<(String, String)>) {
     let mut delivery = Delivery::default();
     let credentials = collect(home, vault, ids, &mut delivery.notes);
     if credentials.is_empty() {
-        return delivery;
+        return (delivery, Vec::new());
     }
     let mut secrets = Vec::new();
     match kind {
-        AgentKind::Claude => {
-            let file = home.mcp_file(agent);
-            match fsutil::write_json_atomic(&file, &claude(&credentials)) {
-                Ok(()) => delivery.args = vec![CLAUDE_CONFIG_OPTION.to_string(), file.to_string_lossy().into_owned()],
-                Err(err) => delivery.notes.push(format!("could not write the MCP configuration: {err}")),
-            }
-        }
+        AgentKind::Claude => match fsutil::write_json_atomic(file, &claude(&credentials)) {
+            Ok(()) => delivery.args = vec![CLAUDE_CONFIG_OPTION.to_string(), file.to_string_lossy().into_owned()],
+            Err(err) => delivery.notes.push(format!("could not write the MCP configuration: {err}")),
+        },
         AgentKind::Codex => {
             let (args, env) = codex(&credentials, &mut delivery.notes);
             delivery.args = args;
@@ -209,14 +255,7 @@ pub fn prepare_with(home: &Home, vault: &Vault, kind: AgentKind, agent: AgentId,
         }
         _ => {}
     }
-    if !secrets.is_empty()
-        && let Err(err) = fsutil::write_json_atomic(&home.mcp_env_file(agent), &secrets)
-    {
-        delivery.args.clear();
-        delivery.mcp = None;
-        delivery.notes.push(format!("could not write the MCP credentials: {err}"));
-    }
-    delivery
+    (delivery, secrets)
 }
 
 #[cfg(test)]

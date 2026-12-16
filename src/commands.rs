@@ -737,12 +737,14 @@ impl Remote {
             Request::Draft(drafting) => drafting.run(|message| call::call(&hub, message, CALL_TIMEOUT), json),
             Request::Message(message) => {
                 let before = newest_agent(&message, || Ok(hub.snapshot()));
-                let mut replies = call::call(&hub, message.clone(), CALL_TIMEOUT)?;
+                let mut replies = call::call(&hub, message.clone(), call::timeout_of(&message))?;
                 if let Some(before) = before {
                     note_started(&mut replies, before, || Ok(hub.snapshot()));
                 }
                 only_added(&message, &mut replies);
-                report(&replies, json)
+                let reported = report(&replies, json);
+                hub.await_bot_turns(call::BOT_TURN_TIMEOUT);
+                reported
             }
         }
     }
@@ -776,7 +778,7 @@ impl Remote {
             Request::Draft(drafting) => drafting.run(|message| device.call(message, CALL_TIMEOUT), json),
             Request::Message(message) => {
                 let before = newest_agent(&message, || device.overview());
-                let mut replies = device.call(message.clone(), CALL_TIMEOUT)?;
+                let mut replies = device.call(message.clone(), call::timeout_of(&message))?;
                 if let Some(before) = before {
                     note_started(&mut replies, before, || device.overview());
                 }
@@ -1546,6 +1548,7 @@ mod tests {
             last_run: None,
             running: false,
             waiting: None,
+            asking: None,
             last: None,
             history: Vec::new(),
             created_at: 1,

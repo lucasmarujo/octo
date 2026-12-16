@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::botchat::{self, Status as ChatStatus};
 use crate::botcheck;
+use crate::botrun;
 use crate::bots::{self, AvatarStyle, Bot, Bots, Outcome};
 use crate::chat;
 use crate::client::{self, Connection};
@@ -62,6 +63,7 @@ use crate::views::{self, Views};
 use crate::worktree::{ChangeWatcher, Changes, head_branch};
 
 mod bot_drafts;
+mod bot_turns;
 mod group_turns;
 
 pub const WATCH_EVERY: Duration = Duration::from_millis(500);
@@ -453,6 +455,7 @@ struct Inner {
     routines_at: Option<Instant>,
     chatting: Option<HashSet<u64>>,
     grouping: Option<HashSet<u64>>,
+    bot_turns: HashMap<(u64, bot_turns::TurnKind), u32>,
     trash_at: Option<Instant>,
     relaunching: HashSet<AgentId>,
     continuing: HashSet<AgentId>,
@@ -924,6 +927,7 @@ impl Hub {
         let _ = crate::groups::edit(self.store.home(), |groups| Ok(groups.forget_bot(id)));
         self.unmark_chatting(id);
         self.retire_chat_agent(chat_agent);
+        self.stop_bot_turns(id);
         Ok(())
     }
 
@@ -1019,7 +1023,8 @@ impl Hub {
             next_due: bot.next_due,
             last_run: bot.last_run,
             running: bot.running(),
-            waiting: self.waiting_agent(bot),
+            waiting: self.waiting_on(bot),
+            asking: bot.asking.as_ref().map(bots::Asking::request),
             last: bot.history.first().map(RunView::of),
             history: if whole { bot.history.iter().map(RunView::of).collect() } else { Vec::new() },
             created_at: bot.created_at,
@@ -1070,9 +1075,12 @@ impl Hub {
         self.change_bots(|bots| bots.resume(id, now, &local_offset_ms))
     }
 
-    pub fn answer_bot(&self, id: u64, allow: bool) -> Result<(), String> {
+    pub fn answer_bot(self: &Arc<Self>, id: u64, allow: bool) -> Result<(), String> {
         let bots = self.bots();
         let bot = bots.find(id).ok_or_else(|| bots::UNKNOWN.to_string())?;
+        if bot.asking.is_some() {
+            return self.answer_asking(bot, allow);
+        }
         let agent = self.waiting_agent(bot).ok_or_else(|| NOT_WAITING.to_string())?;
         let input = if allow { APPROVE_INPUT } else { DENY_INPUT };
         self.send(agent, &ClientMsg::Input(input.to_vec()))
@@ -1104,28 +1112,21 @@ impl Hub {
         let spent = bots::spent_by_capped(home, &bots, now, &local_offset_ms, |other| other.id == id);
         bot.chat_allowed(now, &spent)?;
         self.settle_bot_chat(id);
-        if self.waiting_agent(&bot).is_some() {
+        if self.waiting_on(&bot).is_some() {
             return Err(botchat::WAITING_FOR_YOU.to_string());
         }
-        let alive = self.live_chat_agent(&bot);
-        if alive.is_some_and(|agent| self.state(agent) == Some(AgentState::Working)) {
+        if self.turn_busy(id, bot_turns::TurnKind::Chat) {
             return Err(botchat::STILL_ANSWERING.to_string());
         }
-        if alive.is_none() && bot.chat_agent.is_some() {
+        if bot.chat_agent.is_some() {
             bots::attach_chat(home, id, None)?;
+            self.retire_chat_agent(bot.chat_agent);
         }
         let before = botchat::load(home, id);
         botchat::edit(home, id, |chat| chat.say(text, now))?;
         self.mark_chatting(id);
-        let text = text.trim();
-        let delivered = match alive {
-            Some(agent) => self.type_into_chat_agent(agent, text),
-            None => {
-                let task = botchat::opening(home, &bot, &before.recap(), text);
-                crate::pwa::actions::start_bot_chat(self, &bot, task)
-                    .and_then(|record| bots::attach_chat(home, id, Some(record.id)))
-            }
-        };
+        let task = botchat::opening(home, &bot, &before.recap(), text.trim());
+        let delivered = self.spawn_bot_turn(bot, botrun::Turn::new(task), bot_turns::Purpose::Chat);
         if let Err(problem) = &delivered {
             let _ = botchat::edit(home, id, |chat| Ok(chat.answer(problem, ChatStatus::Failed, None, now_ms())));
             self.unmark_chatting(id);
@@ -1167,12 +1168,6 @@ impl Hub {
             self.snapshot();
         }
         self.state(agent).filter(|state| !matches!(state, AgentState::Exited | AgentState::Lost)).map(|_| agent)
-    }
-
-    fn type_into_chat_agent(self: &Arc<Self>, agent: AgentId, text: &str) -> Result<(), String> {
-        let view = self.agent_view(agent).ok_or_else(|| botchat::GONE.to_string())?;
-        crate::orchestrator::runner::type_message(self, &view, text)
-            .map_err(|failure| format!("the message did not reach the agent: {failure}"))
     }
 
     fn retire_chat_agent(self: &Arc<Self>, agent: Option<AgentId>) {
@@ -1233,6 +1228,9 @@ impl Hub {
             self.unmark_chatting(id);
             return false;
         };
+        if agent.is_none() {
+            return self.headless_chat_settled(id, turn.at).unwrap_or(false);
+        }
         if agent.is_some_and(|agent| self.state(agent).is_none()) {
             self.snapshot();
         }
@@ -1343,18 +1341,11 @@ impl Hub {
                 }
                 Ok(found) => {
                     bot.instructions = botcheck::with_found(&bot.instructions, &found);
-                    match crate::pwa::actions::start_bot(&hub, &bot, at) {
-                        Ok(record) => {
-                            let access = record.access.as_ref();
-                            let warning = access.map(|access| access.notes.join("; ")).unwrap_or_default();
-                            let _ = bots::attach(home, bot.id, at, record.id, &warning);
-                            (Tone::Success, format!("{} started as agent #{}", bot.name, record.id))
-                        }
-                        Err(problem) => {
-                            let _ = bots::fail(home, bot.id, at, &problem);
-                            (Tone::Error, problem)
-                        }
+                    if let Some(reply) = &reply {
+                        crate::pwa::actions::notice(reply, Tone::Success, format!("{} is running", bot.name));
                     }
+                    hub.nudge();
+                    hub.run_bot_turn(&bot, at, &botrun::Turn::new(bots::task(home, &bot)))
                 }
             };
             hub.raise_routine_alerts();
@@ -6964,11 +6955,12 @@ mod tests {
         assert!(!hub.settle_bot_chat(id));
         failed(botchat::TOO_SLOW);
         bots::attach_chat(&home, id, None).unwrap();
-        botchat::edit(&home, id, |chat| chat.say("three", now_ms() - routines::START_LIMIT_MS - 1)).unwrap();
+        let long_ago = now_ms() - botrun::TURN_TIMEOUT.as_millis() as u64 - 61_000;
+        botchat::edit(&home, id, |chat| chat.say("three", long_ago)).unwrap();
         assert!(!hub.settle_bot_chat(id));
-        failed(botchat::GONE);
-        botchat::edit(&home, id, |chat| chat.say("four", now_ms())).unwrap();
-        assert!(hub.settle_bot_chat(id), "a bot that is still starting its agent is given time");
+        failed(botrun::INTERRUPTED);
+        botchat::edit(&home, id, |chat| chat.say("four", now_ms() - routines::START_LIMIT_MS - 1)).unwrap();
+        assert!(hub.settle_bot_chat(id), "a headless turn is given its whole time, even by another hub");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

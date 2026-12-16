@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::botchat;
 use crate::botcheck::Check;
+use crate::botrun;
 use crate::fsutil;
 use crate::launch::{can_confine, takes_effort};
 use crate::model::{AgentId, AgentKind};
@@ -146,6 +147,41 @@ fn keeps_memory() -> bool {
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
+pub struct Asked {
+    pub tool: String,
+    #[serde(default)]
+    pub detail: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Asking {
+    pub at: u64,
+    pub chat: bool,
+    pub session: String,
+    pub asked: Vec<Asked>,
+}
+
+impl Asking {
+    pub fn request(&self) -> String {
+        self.asked
+            .iter()
+            .map(
+                |asked| {
+                    if asked.detail.is_empty() {
+                        asked.tool.clone()
+                    } else {
+                        format!("{}: {}", asked.tool, asked.detail)
+                    }
+                },
+            )
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
 pub struct Bot {
     pub id: u64,
     pub name: String,
@@ -180,6 +216,8 @@ pub struct Bot {
     pub paused_until: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chat_agent: Option<AgentId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asking: Option<Asking>,
     pub enabled: bool,
     #[serde(default)]
     pub missed: Missed,
@@ -425,6 +463,7 @@ impl Bot {
             avatar_style: AvatarStyle::default(),
             paused_until: None,
             chat_agent: None,
+            asking: None,
             enabled: routine.enabled,
             missed: routine.missed,
             next_due: routine.next_due,
@@ -628,6 +667,7 @@ impl Bots {
             avatar_style: AvatarStyle::default(),
             paused_until: None,
             chat_agent: None,
+            asking: None,
             enabled: true,
             missed: draft.missed,
             next_due,
@@ -709,6 +749,11 @@ impl Bots {
         let at = self.position(id)?;
         self.bots[at].paused_until = None;
         self.set_enabled(id, true, now, offset)
+    }
+
+    pub fn set_asking(&mut self, id: u64, asking: Option<Asking>) -> Result<Option<Asking>, String> {
+        let at = self.position(id)?;
+        Ok(std::mem::replace(&mut self.bots[at].asking, asking))
     }
 
     pub fn set_chat_agent(&mut self, id: u64, agent: Option<AgentId>) -> Result<(), String> {
@@ -911,11 +956,11 @@ impl Bots {
                             finish(run, now, &Outcome::new(RunResult::Failed, note));
                         }
                     }
+                    None if bot.asking.as_ref().is_some_and(|asking| !asking.chat && asking.at == run.at) => {}
                     None if age
-                        > routines::START_LIMIT_MS
-                            + bot.check.as_ref().map_or(0, |check| check.timeout_secs * 1_000) =>
+                        > botrun::STALE_AFTER_MS + bot.check.as_ref().map_or(0, |check| check.timeout_secs * 1_000) =>
                     {
-                        finish(run, now, &Outcome::new(RunResult::Failed, routines::NEVER_STARTED.to_string()));
+                        finish(run, now, &Outcome::new(RunResult::Failed, botrun::INTERRUPTED.to_string()));
                     }
                     None => {}
                 }
@@ -1082,6 +1127,10 @@ pub fn attach(home: &Home, id: u64, at: u64, agent: AgentId, note: &str) -> Resu
         Ok(())
     })
     .map(|_| ())
+}
+
+pub fn set_asking(home: &Home, id: u64, asking: Option<Asking>) -> Result<Option<Asking>, String> {
+    edit(home, |bots| bots.set_asking(id, asking)).map(|(_, before)| before)
 }
 
 pub fn attach_chat(home: &Home, id: u64, agent: Option<AgentId>) -> Result<(), String> {
@@ -1308,18 +1357,23 @@ mod tests {
     }
 
     #[test]
-    fn a_run_still_waiting_for_its_check_is_not_called_never_started_until_the_check_could_have_ended() {
+    fn a_headless_run_is_given_its_whole_turn_and_its_check_before_it_is_called_interrupted() {
         let mut bots = Bots::default();
         let id = bots.add(&with("Watcher", |d| d.check = Some(Check::new("slow.sh", Some(600)))), NOON, &utc).unwrap();
         bots.claim_now(id, NOON, &HashMap::new()).unwrap();
-        assert!(bots.settle(NOON + routines::START_LIMIT_MS + 1, &HashMap::new()).is_empty());
+        assert!(bots.settle(NOON + botrun::STALE_AFTER_MS + 1, &HashMap::new()).is_empty());
         assert!(bots.find(id).unwrap().running());
-        let late = NOON + routines::START_LIMIT_MS + 600_000 + 1;
+        let late = NOON + botrun::STALE_AFTER_MS + 600_000 + 1;
         assert_eq!(bots.settle(late, &HashMap::new()), vec![id]);
-        assert_eq!(bots.find(id).unwrap().history[0].result, RunResult::Failed);
+        assert_eq!(bots.find(id).unwrap().history[0].note, botrun::INTERRUPTED);
         let plain = bots.add(&draft("Plain"), NOON, &utc).unwrap();
         bots.claim_now(plain, NOON, &HashMap::new()).unwrap();
-        assert_eq!(bots.settle(NOON + routines::START_LIMIT_MS + 1, &HashMap::new()), vec![plain]);
+        assert!(bots.settle(NOON + routines::START_LIMIT_MS + 1, &HashMap::new()).is_empty(), "a turn takes minutes");
+        let asking = Asking { at: NOON, chat: false, session: "s".into(), asked: Vec::new() };
+        bots.set_asking(plain, Some(asking)).unwrap();
+        assert!(bots.settle(NOON + botrun::STALE_AFTER_MS + 1, &HashMap::new()).is_empty(), "it waits for the user");
+        bots.set_asking(plain, None).unwrap();
+        assert_eq!(bots.settle(NOON + botrun::STALE_AFTER_MS + 1, &HashMap::new()), vec![plain]);
     }
 
     #[test]
@@ -1889,7 +1943,7 @@ mod tests {
         let settled = settle(&home, NOON + 3 * 24 * HOUR, &HashMap::new()).unwrap();
         assert_eq!(settled.len(), 2);
         let bots = load(&home);
-        assert_eq!(bots.find(never).unwrap().history[0].note, routines::NEVER_STARTED);
+        assert_eq!(bots.find(never).unwrap().history[0].note, botrun::INTERRUPTED);
         assert_eq!(bots.find(long).unwrap().history[0].note, "still running after 48h");
         let run = &bots.find(broken).unwrap().history[0];
         assert_eq!(

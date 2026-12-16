@@ -279,6 +279,9 @@ impl Hub {
         let Some(bot) = turn.bot.as_ref().and_then(|bot| bots.find(bot.id)) else {
             return self.close_group_turn(group.id, turn.id, bots::UNKNOWN, GroupStatus::Failed, None, &[]);
         };
+        if bot.chat_agent.is_none() {
+            return self.headless_group_settled(group.id, turn, bot.id);
+        }
         if bot.chat_agent.is_some_and(|agent| self.state(agent).is_none()) {
             self.snapshot();
         }
@@ -300,7 +303,7 @@ impl Hub {
         }
     }
 
-    fn handoffs_in(reply: &str, group: &Group, bots: &Bots) -> Vec<BotRef> {
+    pub(super) fn handoffs_in(reply: &str, group: &Group, bots: &Bots) -> Vec<BotRef> {
         let members: Vec<&Bot> = group.members.iter().filter_map(|member| bots.find(*member)).collect();
         let named: Vec<(u64, &str)> = members.iter().map(|bot| (bot.id, bot.name.as_str())).collect();
         match groups::address(reply, &named) {
@@ -313,7 +316,7 @@ impl Hub {
         }
     }
 
-    fn close_group_turn(
+    pub(super) fn close_group_turn(
         &self,
         group: u64,
         turn: u64,
@@ -354,18 +357,9 @@ impl Hub {
             (claim.from.clone(), claim.text.clone())
         };
         let prompt = groups::turn_prompt(group, &bot.name, &others, &chat.recap(claim.id), &from, &text);
-        let alive = self.live_chat_agent(bot);
-        if alive.is_none() && bot.chat_agent.is_some() {
-            let _ = bots::attach_chat(home, bot.id, None);
-        }
-        let delivered = match alive {
-            Some(agent) => self.type_into_chat_agent(agent, &prompt),
-            None => {
-                let task = format!("{}\n\n{prompt}", bots::task(home, bot));
-                crate::pwa::actions::start_bot_chat(self, bot, task)
-                    .and_then(|record| bots::attach_chat(home, bot.id, Some(record.id)))
-            }
-        };
+        let task = format!("{}\n\n{prompt}", bots::task(home, bot));
+        let purpose = super::bot_turns::Purpose::Group { group: group.id, turn: claim.id };
+        let delivered = self.spawn_bot_turn(bot.clone(), crate::botrun::Turn::new(task), purpose);
         if let Err(problem) = delivered {
             self.close_group_turn(group.id, claim.id, &problem, GroupStatus::Failed, None, &[]);
         }
@@ -378,11 +372,12 @@ impl Hub {
             return Start::Refuse(why);
         }
         let talking = botchat::load(self.store.home(), id).thinking().is_some();
-        let working = self.live_chat_agent(bot).is_some_and(|agent| self.state(agent) == Some(AgentState::Working));
-        if talking || working || self.waiting_agent(bot).is_some() { Start::Wait } else { Start::Ready }
+        let working = self.turn_busy(id, super::bot_turns::TurnKind::Group)
+            || self.live_chat_agent(bot).is_some_and(|agent| self.state(agent) == Some(AgentState::Working));
+        if talking || working || self.waiting_on(bot).is_some() { Start::Wait } else { Start::Ready }
     }
 
-    fn broadcast_group_chat(&self, id: u64) {
+    pub(super) fn broadcast_group_chat(&self, id: u64) {
         let messages = groupchat::load(self.store.home(), id).tail(None);
         self.broadcast(&BridgeMsg::GroupChat { id, messages });
     }

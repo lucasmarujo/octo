@@ -6,9 +6,9 @@ use std::sync::{Arc, LazyLock, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::botchat::{self, Status};
+use crate::botchat::Status;
 use crate::botcheck;
-use crate::bots::{self, Autonomy, Bot};
+use crate::bots;
 use crate::browser;
 use crate::channels;
 use crate::chat::{self, ChatPage};
@@ -22,9 +22,7 @@ use crate::handoff::{self, Handoff};
 use crate::holder::term::HOLDER_SCROLLBACK;
 use crate::launch;
 use crate::launch::LaunchMode;
-use crate::model::{
-    AgentId, AgentKind, AgentRecord, AgentState, BotAccess, ModelChoice, NewAgent, Worktree, validate_agent_name,
-};
+use crate::model::{AgentId, AgentKind, AgentRecord, AgentState, ModelChoice, NewAgent, Worktree, validate_agent_name};
 use crate::models;
 use crate::orchestrator::{relay, runner};
 use crate::paths::{expand_tilde, user_home};
@@ -41,7 +39,6 @@ use crate::pwa::protocol::{
 };
 use crate::pwa::screen;
 use crate::queue;
-use crate::routines;
 use crate::search::{self, Target, Want};
 use crate::skills;
 use crate::spend;
@@ -57,7 +54,7 @@ use crate::tui::app::{
     MAX_RACERS, first_line, merge_message, parse_race, race_header, read_tail, review_task, reviewer_for,
 };
 use crate::tui::format::default_agent_name;
-use crate::util::{local_offset_ms, now_ms};
+use crate::util::now_ms;
 use crate::worktree;
 
 pub const MAX_DIFF_BYTES: usize = 512 * 1024;
@@ -1069,43 +1066,6 @@ fn prepare_named(hub: &Hub, request: StartRequest, named: Option<String>) -> Res
         remote_control: remote_control && kind == AgentKind::Claude,
         choice: ModelChoice { model, effort, profile: profile.map(|profile| profile.usage()), access: None },
     })
-}
-
-pub(crate) fn start_bot(hub: &Hub, bot: &Bot, at: u64) -> Result<AgentRecord, String> {
-    let session = hub.routine_session();
-    let name = routines::agent_name(&bot.name, at, local_offset_ms(at), |name| hub.name_taken(&session, name));
-    launch_bot(hub, bot, session, name, bots::task(hub.store().home(), bot))
-}
-
-pub(crate) fn start_bot_chat(hub: &Hub, bot: &Bot, task: String) -> Result<AgentRecord, String> {
-    let session = hub.routine_session();
-    let name = botchat::agent_name(&bot.name, |name| hub.name_taken(&session, name));
-    launch_bot(hub, bot, session, name, task)
-}
-
-fn launch_bot(hub: &Hub, bot: &Bot, session: String, name: String, task: String) -> Result<AgentRecord, String> {
-    let level = bot.effective_autonomy();
-    let request = StartRequest {
-        kind: bot.agent,
-        session,
-        cwd: bot.folder.clone(),
-        task,
-        worktree: true,
-        bypass: level == Autonomy::FullAccess,
-        remote_control: false,
-        model: bot.model.clone(),
-        effort: bot.effort.clone(),
-        attachments: Vec::new(),
-        profile: None,
-    };
-    let mut launch = prepare_named(hub, request, Some(name))?;
-    launch.choice.access = Some(BotAccess {
-        level,
-        memory: bot.memory.then(|| bot.memory_dir(hub.store().home())),
-        connectors: bot.connectors.clone(),
-        notes: Vec::new(),
-    });
-    launch.run(hub).map_err(|err| format!("could not start the agent: {err}"))
 }
 
 pub(crate) fn start(hub: &Arc<Hub>, request: StartRequest, reply: &Sender<Event>) {

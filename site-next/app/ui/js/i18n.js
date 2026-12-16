@@ -1218,6 +1218,8 @@ export const PT = {
   'Saved turned off. You pick when to start it.': 'Salvo desligado. Você escolhe quando começar.',
   'Edit and save': 'Editar e salvar',
   'Edit with AI': 'Editar com IA',
+  'Running its task…': 'Executando a tarefa…',
+  'Run': 'Execução',
   'Edit {name} with AI': 'Editar {name} com IA',
   'Say what should change. You review the result before anything is saved.': 'Diga o que deve mudar. Você revisa o resultado antes de salvar.',
   'Run every weekday at 9:00 instead': 'Rodar nos dias úteis às 9:00',

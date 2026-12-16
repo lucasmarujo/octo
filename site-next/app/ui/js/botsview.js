@@ -267,7 +267,7 @@ async function deleteBot(bot) {
 
 function approval(bot, withSession) {
   const agent = findAgent(bot.waiting);
-  const command = agent ? hubText(agent.activity || '') : '';
+  const command = bot.asking || (agent ? hubText(agent.activity || '') : '');
   const answer = (message) => {
     send(message(bot.id));
     afterAction();
@@ -829,7 +829,7 @@ function messageNode(bot, message) {
     h(
       'div',
       { class: 'bot-msg-body' },
-      h('div', { class: 'bot-msg-head' }, h('strong', { style: `color:${botColor(bot)}` }, bot.name), h('span', { class: 'bots-when' }, timeText(message.at)), message.cost ? h('span', { class: 'bots-when' }, money(message.cost)) : null),
+      h('div', { class: 'bot-msg-head' }, h('strong', { style: `color:${botColor(bot)}` }, bot.name), message.run ? h('span', { class: 'bot-run-tag' }, svg(ICON_PLAY), t('Run')) : null, h('span', { class: 'bots-when' }, timeText(message.at)), message.cost ? h('span', { class: 'bots-when' }, money(message.cost)) : null),
       message.status === 'thinking'
         ? h('div', { class: 'bot-thinking', role: 'status' }, h('span', { class: 'bot-dotpulse' }), h('span', null, t('Thinking…')))
         : h('div', { class: `bot-text${failed ? ' t-red' : ''}` }, message.text),
@@ -837,8 +837,8 @@ function messageNode(bot, message) {
   );
 }
 
-function thinkingNode(bot) {
-  return h('div', { class: 'bot-msg bot thinking', role: 'status' }, liveMascot('chat', bot, 'working', 30), h('div', { class: 'bot-thinking' }, h('span', { class: 'bot-dotpulse' }), h('span', null, t('Thinking…'))));
+function thinkingNode(bot, text = t('Thinking…')) {
+  return h('div', { class: 'bot-msg bot thinking', role: 'status' }, liveMascot('chat', bot, 'working', 30), h('div', { class: 'bot-thinking' }, h('span', { class: 'bot-dotpulse' }), h('span', null, text)));
 }
 
 function chatHeader(bot) {
@@ -918,7 +918,8 @@ function paintChat() {
     chat.head.replaceChildren(chatHeader(bot));
   }
   const blocked = chatBlocked(bot, messages);
-  const logSignature = JSON.stringify([messages, needsYou(bot), bot.waiting, bot.name, language()]);
+  const working = bot.running && !needsYou(bot) && !thinking(messages);
+  const logSignature = JSON.stringify([messages, needsYou(bot), bot.waiting, bot.asking, working, bot.name, language()]);
   if (chat.signature !== logSignature) {
     chat.signature = logSignature;
     const near = chat.log.scrollHeight - chat.log.scrollTop - chat.log.clientHeight < NEAR_BOTTOM_PX;
@@ -929,6 +930,7 @@ function paintChat() {
       ...(empty ? [h('p', { class: 'bots-note bot-empty' }, t('Say something to {name}. It answers in its own folder.', { name: bot.name }))] : []),
       ...shown.map((message) => messageNode(bot, message)),
       thinking(messages) ? thinkingNode(bot) : null,
+      working ? thinkingNode(bot, t('Running its task…')) : null,
       needsYou(bot) ? approval(bot, true) : null,
     ];
     chat.log.replaceChildren(...nodes.filter(Boolean));

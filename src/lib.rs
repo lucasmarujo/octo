@@ -2,6 +2,7 @@ pub mod agent_updates;
 pub mod botchat;
 pub mod botcheck;
 pub mod botdraft;
+pub mod botrun;
 pub mod bots;
 pub mod browser;
 pub mod call;

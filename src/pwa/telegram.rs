@@ -99,7 +99,7 @@ pub trait Desk: Send + Sync {
     fn run(&self, bot: u64) -> Result<(), String>;
     fn last_run(&self, bot: u64) -> Option<RunLine>;
     fn answer(&self, bot: u64, allow: bool) -> Result<(), String>;
-    fn pending(&self, agent: AgentId) -> String;
+    fn pending(&self, bot: u64, agent: AgentId) -> String;
 }
 
 pub struct HubDesk(Weak<Hub>);
@@ -153,8 +153,8 @@ impl Desk for HubDesk {
         self.hub()?.answer_bot(bot, allow)
     }
 
-    fn pending(&self, agent: AgentId) -> String {
-        self.hub().map(|hub| hub.pending_request(agent)).unwrap_or_default()
+    fn pending(&self, bot: u64, agent: AgentId) -> String {
+        self.hub().map(|hub| hub.bot_request(bot, agent)).unwrap_or_default()
     }
 }
 
@@ -607,7 +607,7 @@ impl<D: Desk> Service<D> {
             let Ok(bytes) = random_bytes::<ASK_ID_BYTES>() else { continue };
             let id = to_hex(&bytes);
             let buttons = [("Approve", button_data(APPROVE, &id)), ("Deny", button_data(DENY, &id))];
-            let text = approval_text(&bot.name, &self.desk.pending(agent));
+            let text = approval_text(&bot.name, &self.desk.pending(bot.id, agent));
             let sent = targets.iter().filter(|chat| api.send_message(**chat, &text, &buttons).is_ok()).count();
             if sent > 0 {
                 let mut state = lock(&self.state);
@@ -751,7 +751,7 @@ mod tests {
             Ok(())
         }
 
-        fn pending(&self, _agent: AgentId) -> String {
+        fn pending(&self, _bot: u64, _agent: AgentId) -> String {
             lock(&self.0).pending.clone()
         }
     }
@@ -761,7 +761,7 @@ mod tests {
     }
 
     fn reply(text: &str, status: Status, at: u64) -> botchat::Message {
-        botchat::Message { id: 2, at, author: Author::Bot, text: text.into(), status, cost: None }
+        botchat::Message { id: 2, at, author: Author::Bot, text: text.into(), status, cost: None, run: false }
     }
 
     fn open_file_vault(home: &Home) -> io::Result<Vault> {

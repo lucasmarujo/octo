@@ -24,6 +24,7 @@ const VFT_APP: u32 = 1;
 const STRING_TABLE: &str = "040904B0";
 const TRANSLATION: u32 = 0x04B0_0409;
 const BINARY_NODE: u16 = 0;
+const MAIN_STACK_BYTES: u32 = 8 * 1024 * 1024;
 const TEXT_NODE: u16 = 1;
 
 fn main() -> io::Result<()> {
@@ -38,6 +39,7 @@ fn main() -> io::Result<()> {
     let res = out.join("orkai.res");
     fs::write(&res, resource_file(&fs::read(ICON)?)?)?;
     println!("cargo:rustc-link-arg-bins={}", res.display());
+    println!("cargo:rustc-link-arg-bins=/STACK:{MAIN_STACK_BYTES}");
     Ok(())
 }
 

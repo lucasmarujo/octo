@@ -25,6 +25,14 @@ use crate::tui::format::duration_short;
 use crate::util::now_ms;
 
 pub const CALL_TIMEOUT: Duration = Duration::from_secs(120);
+pub const BOT_TURN_TIMEOUT: Duration = Duration::from_secs(crate::botrun::TURN_TIMEOUT.as_secs() + 120);
+
+pub fn timeout_of(message: &PhoneMsg) -> Duration {
+    match message {
+        PhoneMsg::RunBot { .. } => BOT_TURN_TIMEOUT,
+        _ => CALL_TIMEOUT,
+    }
+}
 
 #[derive(Debug)]
 pub struct Reported;

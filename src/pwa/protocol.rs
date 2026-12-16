@@ -1117,6 +1117,8 @@ pub struct BotView {
     pub running: bool,
     #[serde(default)]
     pub waiting: Option<AgentId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asking: Option<String>,
     #[serde(default)]
     pub last: Option<RunView>,
     #[serde(default)]
@@ -2176,6 +2178,7 @@ mod tests {
             last_run: Some(1_000),
             running: false,
             waiting: Some(7),
+            asking: Some("Write: a.txt".into()),
             last: Some(run.clone()),
             history: vec![run],
             created_at: 1,

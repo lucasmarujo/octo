@@ -58,6 +58,8 @@ pub struct Message {
     pub status: Status,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cost: Option<u64>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub run: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
@@ -94,7 +96,15 @@ impl Chat {
         }
         for (author, text, status) in [(Author::User, text, Status::Done), (Author::Bot, "", Status::Thinking)] {
             self.next += 1;
-            self.messages.push(Message { id: self.next, at: now, author, text: text.to_string(), status, cost: None });
+            self.messages.push(Message {
+                id: self.next,
+                at: now,
+                author,
+                text: text.to_string(),
+                status,
+                cost: None,
+                run: false,
+            });
         }
         self.trim();
         Ok(now)
@@ -112,6 +122,15 @@ impl Chat {
         }
         self.trim();
         true
+    }
+
+    pub fn report(&mut self, text: &str, status: Status, cost: Option<u64>, now: u64) {
+        self.next += 1;
+        let text: String = text.trim().chars().take(MAX_REPLY_CHARS).collect();
+        let message = Message { id: self.next, at: now, author: Author::Bot, text, status, cost, run: true };
+        let at = if self.thinking().is_some() { self.messages.len() - 1 } else { self.messages.len() };
+        self.messages.insert(at, message);
+        self.trim();
     }
 
     pub fn clear(&mut self) {
