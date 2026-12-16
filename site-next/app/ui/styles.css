@@ -415,6 +415,10 @@ button.side-title:hover, button.side-title[aria-current="true"] { color: var(--c
 .agent-dot.done { background: var(--color-done); }
 .agent-dot.lost { background: var(--color-lost); }
 .agent-dot.idle { border: 1.5px solid var(--color-text-faint); background: transparent; }
+.agent-spinner { position: relative; display: inline-block; flex-shrink: 0; width: 14px; height: 14px; color: var(--color-working); animation: agent-spin 1s steps(12) infinite; }
+.agent-spinner i { position: absolute; top: 0.5px; left: 6.25px; width: 1.5px; height: 4.25px; border-radius: 1px; background: currentColor; transform-origin: 0.75px 6.5px; }
+@keyframes agent-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .agent-spinner { animation: none; } }
 .summary-icon { display: flex; align-items: center; justify-content: center; width: 14px; height: 14px; flex-shrink: 0; color: var(--color-text); }
 .summary-icon svg { display: block; width: 14px; height: 14px; }
 .summary-mark { font-family: var(--font-mono); font-size: 11px; font-weight: 600; line-height: 14px; }

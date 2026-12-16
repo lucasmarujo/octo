@@ -402,10 +402,11 @@ export function agentMeta(agent, now) {
   const since = agent.stateSince || agent.startedAt || 0;
   const age = since ? shortAge(now - since) : '';
   const tick = (dot, quiet) => ({ dot, text: age, tone: 'faint', quiet, since });
-  if (agent.starting) return tick('working', false);
+  const spinning = () => ({ ...tick('working', false), spin: true });
+  if (agent.starting) return spinning();
   if (agent.state === 'paused') return { dot: 'waiting', text: t('asks'), tone: 'waiting', quiet: false, since: 0 };
   if (agent.state === 'done') return { dot: 'done', text: t('ready'), tone: 'done', quiet: false, since: 0 };
-  if (agent.state === 'working') return tick('working', false);
+  if (agent.state === 'working') return spinning();
   if (agent.state === 'lost') return tick('lost', true);
   if (agent.kind === 'terminal' && alive(agent)) return tick('working', false);
   return tick('idle', true);

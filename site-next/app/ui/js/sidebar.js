@@ -116,6 +116,17 @@ function summaryIcon(kind) {
 
 const sessionColor = (list) => (list.length && list[0].color ? list[0].color : 'var(--color-text-faint)');
 
+const SPINNER_SPOKES = 12;
+
+function workingSpinner() {
+  const spokes = Array.from({ length: SPINNER_SPOKES }, (_, index) => {
+    const angle = (index * 360) / SPINNER_SPOKES;
+    const opacity = (0.25 + (0.75 * index) / (SPINNER_SPOKES - 1)).toFixed(2);
+    return h('i', { style: `transform: rotate(${angle}deg); opacity: ${opacity}` });
+  });
+  return h('span', { class: 'agent-spinner', role: 'img', 'aria-label': t('working') }, ...spokes);
+}
+
 function summaryLine(agent, onOpen) {
   const meta = agentMeta(agent, now());
   const classes = ['summary', meta.quiet ? 'quiet' : '', state.active === agent.id ? 'active' : ''].filter(Boolean);
@@ -128,7 +139,7 @@ function summaryLine(agent, onOpen) {
       onclick: () => onOpen(agent),
       oncontextmenu: (event) => agentMenu(event, agent),
     },
-    h('span', { class: 'summary-dot' }, h('span', { class: `agent-dot ${meta.dot}` })),
+    h('span', { class: 'summary-dot' }, meta.spin ? workingSpinner() : h('span', { class: `agent-dot ${meta.dot}` })),
     summaryIcon(agent.kind),
     h('span', { class: 'summary-text' }, agent.name),
     h('span', { class: `summary-meta ${meta.tone}`, dataset: meta.since ? { since: String(meta.since) } : {} }, meta.text),
