@@ -238,6 +238,10 @@ pub enum PhoneMsg {
         folder: String,
         agent: AgentKind,
     },
+    ReviseBot {
+        id: u64,
+        change: String,
+    },
     Groups,
     Group {
         id: u64,
@@ -1562,6 +1566,10 @@ mod tests {
                     folder: "/w".into(),
                     agent: AgentKind::Claude,
                 },
+            ),
+            (
+                r#"{"type":"reviseBot","id":4,"change":"post on Slack too"}"#,
+                PhoneMsg::ReviseBot { id: 4, change: "post on Slack too".into() },
             ),
             (r#"{"type":"groups"}"#, PhoneMsg::Groups),
             (r#"{"type":"group","id":3}"#, PhoneMsg::Group { id: 3, limit: None }),

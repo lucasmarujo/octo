@@ -17,6 +17,12 @@ import {
 const CUSTOM_MARK = 'custom-';
 const GITHUB = 'github';
 const GITHUB_TOKEN_DOCS = 'https://docs.github.com/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens';
+const X = 'x';
+const X_TOKEN_DOCS = 'https://docs.x.com/tools/mcp';
+const KEY_GUIDES = {
+  [GITHUB]: { label: 'GitHub personal access token', link: GITHUB_TOKEN_DOCS, how: 'How to create a GitHub token' },
+  [X]: { label: 'X access token', link: X_TOKEN_DOCS, how: 'How to get an X token' },
+};
 
 const store = { catalog: [], connections: [], loaded: false };
 const checks = new Map();
@@ -267,20 +273,20 @@ function keyTitle() {
 function drawKey() {
   const { target } = flow;
   const values = flow.values;
-  const github = target.id === GITHUB;
-  const keyLabel = github ? t('GitHub personal access token') : t('Key');
+  const guide = Object.hasOwn(KEY_GUIDES, target.id) ? KEY_GUIDES[target.id] : null;
+  const keyLabel = guide ? t(guide.label) : t('Key');
   const name = h('input', { class: 'field', type: 'text', spellcheck: 'false', autocomplete: 'off', maxlength: String(MAX_CONNECTOR_NAME), value: values.name, placeholder: t('Internal wiki'), oninput: (event) => { values.name = event.target.value; } });
   const url = h('input', { class: 'field', type: 'text', spellcheck: 'false', autocomplete: 'off', inputmode: 'url', value: values.url, placeholder: 'https://wiki.example.com/mcp', oninput: (event) => { values.url = event.target.value; } });
   const header = h('input', { class: 'field', type: 'text', spellcheck: 'false', autocomplete: 'off', value: values.header, placeholder: 'Authorization', oninput: (event) => { values.header = event.target.value; } });
-  const key = h('input', { class: 'field connector-key', type: 'password', spellcheck: 'false', autocomplete: 'off', 'aria-label': github ? keyLabel : t('API key') });
+  const key = h('input', { class: 'field connector-key', type: 'password', spellcheck: 'false', autocomplete: 'off', 'aria-label': guide ? keyLabel : t('API key') });
   const reveal = h('button', { class: 'link-button connector-reveal', type: 'button', 'aria-pressed': 'false', onclick: () => {
     const shown = key.type === 'password';
     key.type = shown ? 'text' : 'password';
     reveal.textContent = shown ? t('Hide') : t('Show');
     reveal.setAttribute('aria-pressed', String(shown));
   } }, t('Show'));
-  const keyHelp = github
-    ? h('button', { class: 'link-button', type: 'button', onclick: () => invoke('open_link', { url: GITHUB_TOKEN_DOCS }).catch((err) => toast(String(err), 'warn')) }, t('How to create a GitHub token'))
+  const keyHelp = guide
+    ? h('button', { class: 'link-button', type: 'button', onclick: () => invoke('open_link', { url: guide.link }).catch((err) => toast(String(err), 'warn')) }, t(guide.how))
     : labeled(t('Header name'), header, t('Empty sends Authorization: Bearer with the key'));
   const keyFields = h('div', { class: 'connector-fields', hidden: values.auth !== AUTH_API_KEY }, keyHelp, h('div', { class: 'connector-field' }, h('span', { class: 'bots-label' }, keyLabel), h('div', { class: 'connector-key-row' }, key, reveal)));
   const kind = target.custom ? segmented(KEY_AUTHS.map(([auth, text]) => [auth, t(text)]), values.auth, (auth) => { values.auth = auth; keyFields.hidden = auth !== AUTH_API_KEY; flow.refs.note.hidden = auth !== AUTH_API_KEY; }, t('Sign-in')) : null;
@@ -376,7 +382,7 @@ function submitKey() {
 }
 
 function openKey(target) {
-  flow = { kind: 'key', target: { ...target }, step: 'form', awaiting: false, created: false, problem: '', refs: null, values: { name: target.custom ? '' : target.name, url: target.url || '', header: target.id === GITHUB ? '' : target.header || '', auth: target.custom ? AUTH_API_KEY : target.auth } };
+  flow = { kind: 'key', target: { ...target }, step: 'form', awaiting: false, created: false, problem: '', refs: null, values: { name: target.custom ? '' : target.name, url: target.url || '', header: Object.hasOwn(KEY_GUIDES, target.id) ? '' : target.header || '', auth: target.custom ? AUTH_API_KEY : target.auth } };
   drawKey();
 }
 

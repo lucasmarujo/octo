@@ -21,7 +21,7 @@ import { webhookControl } from './webhookview.js';
 import {
   ALL_TEMPLATES, AUTONOMY_LEVELS, AVATAR_STYLES, BOTS_REFRESH_MS, BOTS_TAB, CANDIDATES, CHAT_POLL_MS, DRAFT_WAIT_MS, MAX_BOTS, MAX_BOT_FOLDER, MAX_BOT_NAME, MAX_BOT_SCHEDULES, MAX_CHECK_COMMAND, MAX_CHECK_TIMEOUT, MAX_SENTENCE, MOODS_SHOWN,
   afterSaveMessages, approveBotMessage, autonomyChip, autonomyHint, autonomyText, avatarMessage, botMessage, botMood, botStatus, botTemplatesMessage, botsMessage, botsOf, capShare, categoryCounts, categoryLabel, chatBlocked, chatHint, chatMessage, clearChatMessage, confinementWarning, copyForm, deleteBotMessage,
-  denyBotMessage, describeAsk, describeReply, describeTimeout, draftFromSentenceMessage, emptyForm, filterTemplates, formFromDraft, formFromTemplate, formOf, isPaused, lastLine, mergeChat, needsCount, needsYou, newDescribe, newScheduleEntry, pauseBotMessage, resumeBotMessage, runBotMessage, runGlyph, runTotals, sayMessage,
+  denyBotMessage, describeAsk, describeReply, describeMessage, describeTimeout, emptyForm, filterTemplates, formFromDraft, formFromTemplate, formOf, isPaused, lastLine, mergeChat, needsCount, needsYou, newDescribe, newRevision, newScheduleEntry, pauseBotMessage, resumeBotMessage, runBotMessage, runGlyph, runTotals, sayMessage,
   saveBotMessage, saveOffCapable, scheduleLine, statusColor, templateAutonomy, templateWhen, templatesOf, thinking, triggerText, updateBotMessage, validateForm, validateSay, validateSentence,
 } from './bots.js';
 
@@ -39,6 +39,7 @@ const openRuns = new Set();
 let screen = { name: 'list' };
 let editor = null;
 let wanted = null;
+let wantedSource = null;
 let saving = null;
 let gallery = { category: ALL_TEMPLATES, query: '' };
 let describe = null;
@@ -151,8 +152,10 @@ export function onBot(view) {
     redrawEditor();
   }
   if (wanted === view.id && screen.name === 'edit') {
+    const source = wantedSource;
     wanted = null;
-    openEditor(view);
+    wantedSource = null;
+    openEditor(view, source);
   }
 }
 
@@ -186,6 +189,7 @@ function go(next) {
   chat = null;
   editor = null;
   wanted = null;
+  wantedSource = null;
   saving = null;
   dropMascots('page');
   if (state.active !== BOTS_TAB) return;
@@ -207,7 +211,10 @@ function go(next) {
     const bot = botById(next.id);
     if (bot && bot.history && bot.history.length) openRuns.add(runKey(bot, bot.history[0]));
   }
-  if (next.name === 'edit' && next.id !== null && next.id !== undefined) wanted = next.id;
+  if (next.name === 'edit' && next.id !== null && next.id !== undefined) {
+    wanted = next.id;
+    wantedSource = next.source || null;
+  }
   if (next.name === 'templates') gallery = { category: ALL_TEMPLATES, query: '' };
   if (next.name === 'edit' && (next.id === null || next.id === undefined)) openEditor(null, next.source || null);
   renderBots();
@@ -468,6 +475,7 @@ function runTone(run, waiting) {
 function historyScreen(bot) {
   const buttons = [
     h('button', { class: 'button', type: 'button', onclick: () => go({ name: 'chat', id: bot.id }) }, t('Chat')),
+    h('button', { class: 'button', type: 'button', onclick: () => openRevision(bot) }, ...headIcon(ICON_SPARK, t('Edit with AI'))),
     h('button', { class: 'button', type: 'button', onclick: () => go({ name: 'edit', id: bot.id }) }, t('Edit')),
     runButton(bot, 'button primary'),
   ];
@@ -490,7 +498,7 @@ function redrawEditor() {
 }
 
 function editorStart(bot, source, kinds) {
-  if (bot) return { form: formOf(bot), avatar: { seed: seedOf(bot), color: bot.avatarColor || null, style: bot.avatarStyle || 'flat' } };
+  if (bot) return { form: source && source.kind === 'revision' ? formFromDraft(source.draft) : formOf(bot), avatar: { seed: seedOf(bot), color: bot.avatarColor || null, style: bot.avatarStyle || 'flat' } };
   if (source && source.kind === 'template') return { form: formFromTemplate(source.template, kinds[0] || ''), avatar: { seed: source.template.avatarSeed, color: source.template.avatarColor, style: 'flat' } };
   if (source && source.kind === 'draft') return { form: formFromDraft(source.draft), avatar: { seed: source.seed, color: null, style: 'flat' } };
   if (source && source.kind === 'copy') return { form: copyForm(source.bot), avatar: { seed: randomSeed(), color: source.bot.avatarColor || null, style: source.bot.avatarStyle || 'flat' } };
@@ -507,7 +515,8 @@ function openEditor(bot, source = null) {
     kinds,
     avatar,
     shapes: candidates(avatar.seed, CANDIDATES),
-    source: source && source.kind === 'copy' ? null : source,
+    source: source && (source.kind === 'copy' || source.kind === 'revision') ? null : source,
+    revision: source && source.kind === 'revision' ? source : null,
     turnOn: false,
     touched: false,
     problem: '',
@@ -577,8 +586,14 @@ function requiredTag() {
   return editor.source ? [' ', h('span', { class: 'bots-required' }, t('required'))] : [];
 }
 
+function revisionBanner(revision) {
+  const notes = revision.notes.map((note) => h('span', { class: 'bots-source-note' }, hubText(note)));
+  return h('div', { class: 'bots-source' }, svg(ICON_SPARK), h('div', { class: 'bots-source-text' }, h('strong', null, t('Changed with AI')), h('span', null, ` — ${t('review the change, then save')}`)), ...notes);
+}
+
 function sourceBanner() {
-  const { source } = editor;
+  const { source, revision } = editor;
+  if (revision) return revisionBanner(revision);
   if (!source) return null;
   const from = source.kind === 'template' ? t('From template') : t('From your description');
   const name = source.kind === 'template' ? source.template.name : source.draft.name;
@@ -838,6 +853,7 @@ function chatHeader(bot) {
     h('span', { class: 'bots-chip static' }, h('span', { class: 'bots-chip-dot', style: `background:${bot.effectiveAutonomy === 'fullAccess' ? 'var(--color-lost)' : 'var(--color-waiting)'}` }), autonomyChip(bot.effectiveAutonomy || bot.autonomy)),
     spent,
     h('button', { class: 'button', type: 'button', onclick: () => go({ name: 'history', id: bot.id }) }, t('History')),
+    h('button', { class: 'button', type: 'button', onclick: () => openRevision(bot) }, ...headIcon(ICON_SPARK, t('Edit with AI'))),
     h('button', { class: 'button', type: 'button', onclick: () => go({ name: 'edit', id: bot.id }) }, t('Edit')),
     h('button', { class: 'link-button', type: 'button', onclick: clear }, t('Clear')),
   ];
@@ -1016,7 +1032,13 @@ function describeHead(title, text, closable) {
 
 const describeFoot = (note, ...buttons) => h('div', { class: 'describe-foot' }, h('span', { class: 'describe-foot-note' }, note), h('div', { class: 'describe-buttons' }, ...buttons));
 
-const describeIntro = (closable) => describeHead(t('Describe your bot'), t('Octo drafts the name, instructions and schedule. You review it before anything is created.'), closable);
+const revisedBot = () => (describe && describe.revising !== null && describe.revising !== undefined ? botById(describe.revising) : null);
+
+function describeIntro(closable) {
+  const bot = revisedBot();
+  if (bot) return describeHead(t('Edit {name} with AI', { name: bot.name }), t('Say what should change. You review the result before anything is saved.'), closable);
+  return describeHead(t('Describe your bot'), t('Octo drafts the name, instructions and schedule. You review it before anything is created.'), closable);
+}
 
 const describeCancel = () => h('button', { class: 'button', type: 'button', onclick: closeDescribe }, t('Cancel'));
 
@@ -1059,7 +1081,7 @@ function browseDescribeFolder() {
 function runDescribe() {
   describe = describeAsk(describe);
   paintDescribe();
-  send(draftFromSentenceMessage(describe.sentence, describe.folder, describe.agent));
+  send(describeMessage(describe));
   clearTimeout(describeTimer);
   describeTimer = setTimeout(() => {
     describe = describeTimeout(describe);
@@ -1088,8 +1110,12 @@ const countText = (sentence) => `${[...sentence].length} / ${MAX_SENTENCE}`;
 function describeInput() {
   const kinds = profileKinds(state.overview && state.overview.kinds);
   const counter = h('span', { class: 'describe-count' }, countText(describe.sentence));
-  const area = h('textarea', { class: 'describe-area', 'data-focus': '', maxlength: String(MAX_SENTENCE), spellcheck: 'false', 'aria-label': t('Describe what the bot should do, in one sentence'), oninput: (event) => { describe.sentence = event.target.value; counter.textContent = countText(describe.sentence); } }, describe.sentence);
-  const examples = [t('Summarize new issues every morning'), t('Check my docs for broken links each night'), t('Draft release notes every Friday'), t('Tell me about new security advisories')];
+  const area = h('textarea', { class: 'describe-area', 'data-focus': '', maxlength: String(MAX_SENTENCE), spellcheck: 'false', 'aria-label': prompt, oninput: (event) => { describe.sentence = event.target.value; counter.textContent = countText(describe.sentence); } }, describe.sentence);
+  const revising = Boolean(revisedBot());
+  const examples = revising
+    ? [t('Run every weekday at 9:00 instead'), t('Also post a summary on Slack'), t('Keep the report shorter'), t('Ask me before changing any file')]
+    : [t('Summarize new issues every morning'), t('Check my docs for broken links each night'), t('Draft release notes every Friday'), t('Tell me about new security advisories')];
+  const prompt = revising ? t('What should change in this bot?') : t('Describe what the bot should do, in one sentence');
   const folder = h('input', { class: 'describe-folder-input', type: 'text', spellcheck: 'false', value: describe.folder, maxlength: String(MAX_BOT_FOLDER), placeholder: t('Choose a folder…'), 'aria-label': t('Project folder'), oninput: (event) => { describe.folder = event.target.value; } });
   const agent = h('select', { class: 'field', 'aria-label': t('Agent'), onchange: (event) => { describe.agent = event.target.value; } }, ...kinds.map((kind) => h('option', { value: kind, selected: kind === describe.agent }, label(kind))));
   const problem = h('p', { class: 'bots-problem', role: 'alert' });
@@ -1104,9 +1130,9 @@ function describeInput() {
   };
   return [
     describeIntro(true),
-    h('div', { class: 'describe-field' }, h('span', { class: 'describe-label' }, t('Describe what the bot should do, in one sentence')), h('div', { class: 'describe-box' }, area, counter)),
+    h('div', { class: 'describe-field' }, h('span', { class: 'describe-label' }, prompt), h('div', { class: 'describe-box' }, area, counter)),
     h('div', { class: 'describe-field' }, h('span', { class: 'describe-caps' }, t('Examples')), h('div', { class: 'describe-examples' }, ...examples.map((text) => h('button', { class: 'describe-example', type: 'button', onclick: () => { describe.sentence = text; area.value = text; counter.textContent = countText(text); area.focus(); } }, text)))),
-    h(
+    revising ? null : h(
       'div',
       { class: 'describe-pickers' },
       h('div', { class: 'describe-field describe-folder' }, h('span', { class: 'describe-label' }, t('Project folder')), h('div', { class: 'describe-folder-box' }, folder, h('button', { class: 'link-button', type: 'button', onclick: browseDescribeFolder }, t('Browse')))),
@@ -1114,7 +1140,7 @@ function describeInput() {
     ),
     problem,
     engineNote(),
-    describeFoot(t('Nothing is created until you save the draft.'), describeCancel(), draftButton(t('Draft it'), submit)),
+    describeFoot(revising ? t('Nothing changes until you save.') : t('Nothing is created until you save the draft.'), describeCancel(), draftButton(revising ? t('Propose the change') : t('Draft it'), submit)),
   ];
 }
 
@@ -1132,13 +1158,13 @@ function describeThinking() {
       h(
         'div',
         { class: 'describe-working-body' },
-        h('div', { class: 'describe-working-line' }, h('span', { class: 'bots-glyph describe-spin', dataset: { spin: '1' } }, '⠹'), h('strong', null, t('Drafting your bot…')), h('span', { class: 'describe-hint' }, t('{agent} · usually under 20 s', { agent: label(describe.agent) }))),
+        h('div', { class: 'describe-working-line' }, h('span', { class: 'bots-glyph describe-spin', dataset: { spin: '1' } }, '⠹'), h('strong', null, revisedBot() ? t('Changing your bot…') : t('Drafting your bot…')), h('span', { class: 'describe-hint' }, t('{agent} · usually under 20 s', { agent: label(describe.agent) }))),
         h('span', { class: 'describe-bar', style: 'width:90%' }),
         h('span', { class: 'describe-bar', style: 'width:62%' }),
       ),
     ),
     engineNote(),
-    describeFoot(t('Nothing is created until you save the draft.'), describeCancel()),
+    describeFoot(revisedBot() ? t('Nothing changes until you save.') : t('Nothing is created until you save the draft.'), describeCancel()),
   ];
 }
 
@@ -1169,13 +1195,13 @@ function describeDraft() {
   );
   const noteBox = notes.length ? h('div', { class: 'describe-notes' }, h('span', { class: 'describe-caps' }, t('Notes from the draft')), ...notes.map((note) => h('div', { class: 'describe-note' }, h('span', { class: 'describe-note-mark' }, '!'), h('span', null, hubText(note))))) : null;
   return [
-    describeHead(t('Here is the draft'), t('Nothing is created yet. Edit it, or save it as it is.'), true),
+    revisedBot() ? describeHead(t('Here is the change'), t('Nothing is saved yet. Review it in the editor before you save.'), true) : describeHead(t('Here is the draft'), t('Nothing is created yet. Edit it, or save it as it is.'), true),
     h('div', { class: 'describe-summary' }, stillMascot({ avatarSeed: seed, avatarColor: null }, 'idle', 56), h('div', { class: 'describe-summary-text' }, h('strong', null, draft.name), h('span', null, folderLine))),
     h('div', { class: 'describe-field' }, h('span', { class: 'describe-label' }, t('Instructions')), instructionsPreview(draft.instructions)),
     kind,
     connectorPills(draft),
     noteBox,
-    describeFoot(t('Saved turned off. You pick when to start it.'), h('button', { class: 'button', type: 'button', onclick: () => { describe = { ...describe, status: 'input' }; paintDescribe(); } }, t('Try again')), h('button', { class: 'button primary', type: 'button', 'data-focus': '', onclick: editDraft }, t('Edit and save'))),
+    describeFoot(revisedBot() ? t('The bot keeps running as it is until you save.') : t('Saved turned off. You pick when to start it.'), h('button', { class: 'button', type: 'button', onclick: () => { describe = { ...describe, status: 'input' }; paintDescribe(); } }, t('Try again')), h('button', { class: 'button primary', type: 'button', 'data-focus': '', onclick: editDraft }, t('Edit and save'))),
   ];
 }
 
@@ -1184,7 +1210,7 @@ function describeError() {
   const detail = describe.problem ? `${capitalized(hubText(describe.problem))}. ${hint}` : hint;
   return [
     describeIntro(false),
-    h('div', { class: 'describe-error', role: 'alert' }, h('span', { class: 'describe-error-mark' }, '×'), h('div', { class: 'describe-error-text' }, h('strong', null, t('Could not draft the bot. Nothing was created.')), h('span', null, detail))),
+    h('div', { class: 'describe-error', role: 'alert' }, h('span', { class: 'describe-error-mark' }, '×'), h('div', { class: 'describe-error-text' }, h('strong', null, revisedBot() ? t('Could not change the bot. Nothing was saved.') : t('Could not draft the bot. Nothing was created.')), h('span', null, detail))),
     h('div', { class: 'describe-box' }, h('p', { class: 'describe-readonly' }, describe.sentence)),
     engineNote(),
     describeFoot(t('Your description is kept.'), describeCancel(), draftButton(t('Try again'), runDescribe)),
@@ -1201,9 +1227,24 @@ function paintDescribe() {
 }
 
 function editDraft() {
-  const { draft, notes, seed } = describe;
+  const { draft, notes, seed, revising } = describe;
   closeDescribe();
+  if (revising !== null && revising !== undefined) {
+    go({ name: 'edit', id: revising, source: { kind: 'revision', draft, notes } });
+    return;
+  }
   go({ name: 'edit', id: null, source: { kind: 'draft', draft, notes, seed } });
+}
+
+export function openRevision(bot) {
+  const dialog = $('dialog');
+  if (describe) endDescribe();
+  describe = { ...newRevision(bot), seed: seedOf(bot) };
+  askConnectors();
+  dialog.classList.add('describe-dialog');
+  dialog.addEventListener('close', onDescribeClose);
+  paintDescribe();
+  if (!dialog.open) dialog.showModal();
 }
 
 export function openDescribe() {

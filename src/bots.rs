@@ -238,6 +238,24 @@ impl Draft {
         }
     }
 
+    pub fn of(bot: &Bot) -> Self {
+        Draft {
+            name: bot.name.clone(),
+            instructions: bot.instructions.clone(),
+            agent: bot.agent,
+            model: bot.model.clone(),
+            effort: bot.effort.clone(),
+            folder: bot.folder.clone(),
+            memory: bot.memory,
+            autonomy: bot.autonomy,
+            triggers: bot.triggers.clone(),
+            connectors: bot.connectors.clone(),
+            daily_cap: bot.daily_cap,
+            missed: bot.missed,
+            check: bot.check.clone(),
+        }
+    }
+
     pub fn over(bot: &Bot, routine: &routines::Draft) -> Self {
         let same_agent = bot.agent == routine.agent;
         let mut schedules = bot.triggers.schedules.clone();

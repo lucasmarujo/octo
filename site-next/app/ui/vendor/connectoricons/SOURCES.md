@@ -41,6 +41,7 @@ The marks drawn by `desktop/ui/js/connectoricons.js` for the apps of `src/connec
 | miro | Miro | Simple Icons 16.40.0 (CC0 1.0), path and brand color of the `miro` icon. |
 | webflow | Webflow | Simple Icons 16.40.0 (CC0 1.0), path and brand color of the `webflow` icon. |
 | wix | Wix | Simple Icons 16.40.0 (CC0 1.0), path and brand color of the `wix` icon. |
+| x | X | The X logo as published by Simple Icons (CC0 1.0): https://simpleicons.org/?q=x, the same mark as X's brand toolkit (https://about.x.com/en/who-we-are/brand-toolkit). |
 | slack | Slack | Official Slack mark, the file the vendor site serves as its logo: https://a.slack-edge.com/1f40066/marketing/img/nav/logo.svg (https://slack.com). Clip path left out. |
 | intercom | Intercom (US) | Simple Icons 16.40.0 (CC0 1.0), path and brand color of the `intercom` icon. |
 | resend | Resend | Simple Icons 16.40.0 (CC0 1.0), path and brand color of the `resend` icon. |

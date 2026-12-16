@@ -282,6 +282,10 @@ pub fn handle_from(hub: &Arc<Hub>, message: PhoneMsg, reply: &Sender<Event>, ori
             let (hub, reply) = (Arc::clone(hub), reply.clone());
             spawn("orkai-bot-draft", move || send_draft(hub.draft_from_sentence(&sentence, &folder, agent), &reply));
         }
+        PhoneMsg::ReviseBot { id, change } => {
+            let (hub, reply) = (Arc::clone(hub), reply.clone());
+            spawn("orkai-bot-revise", move || send_draft(hub.revise_bot(id, &change), &reply));
+        }
         PhoneMsg::Connectors => send_connectors(hub, reply),
         PhoneMsg::ConnectConnector { id, url, name, auth, api_key, header } => {
             let (hub, reply) = (Arc::clone(hub), reply.clone());

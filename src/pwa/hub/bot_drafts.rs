@@ -6,6 +6,7 @@ use crate::templates;
 
 const DRAFT_TICKET: u64 = u64::MAX - 1;
 const MAX_DRAFTS_AT_ONCE: usize = 2;
+const NO_BOT: &str = "that bot no longer exists";
 pub(super) const DRAFT_BUSY: &str = "Another draft is still being written. Try again in a moment.";
 
 pub(super) struct DraftSlot<'a>(&'a AtomicUsize);
@@ -33,11 +34,25 @@ impl Hub {
     ) -> Result<(bots::Draft, Vec<String>), String> {
         let catalog = connectors::load()?;
         let gallery = templates::load()?;
-        let ask = |prompt: &str| {
-            let _slot = self.take_draft_slot()?;
-            let call = Call { ticket: DRAFT_TICKET, kind: agent, model: None, prompt };
-            CliEngine::with_timeout(self.store.home(), DRAFT_WAIT).ask(self.launcher().config(), &call)
-        };
-        botdraft::draft_from_sentence(ask, sentence, folder, agent, &catalog, &gallery)
+        botdraft::draft_from_sentence(
+            |prompt| self.ask_drafter(agent, prompt),
+            sentence,
+            folder,
+            agent,
+            &catalog,
+            &gallery,
+        )
+    }
+
+    pub fn revise_bot(&self, id: u64, change: &str) -> Result<(bots::Draft, Vec<String>), String> {
+        let current = self.bots().find(id).map(bots::Draft::of).ok_or(NO_BOT)?;
+        let catalog = connectors::load()?;
+        botdraft::revise(|prompt| self.ask_drafter(current.agent, prompt), &current, change, &catalog)
+    }
+
+    fn ask_drafter(&self, agent: AgentKind, prompt: &str) -> Result<String, String> {
+        let _slot = self.take_draft_slot()?;
+        let call = Call { ticket: DRAFT_TICKET, kind: agent, model: None, prompt };
+        CliEngine::with_timeout(self.store.home(), DRAFT_WAIT).ask(self.launcher().config(), &call)
     }
 }

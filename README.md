@@ -108,7 +108,7 @@ A bot is an agent with memory that works on its own: on a schedule, by hand, fro
 - Start from one of 15 templates, or describe the bot in one sentence and review the draft.
 - Choose if it asks before acting, and set how much it can spend per day.
 - Group bots in one chat and hand work over with `@`.
-- **Connectors** give bots the tools of GitHub, Linear, Sentry, Notion and other apps (39 in the catalog), or of any
+- **Connectors** give bots the tools of GitHub, Linear, Sentry, Notion, X and other apps (40 in the catalog), or of any
   MCP server. Secrets stay in the system keychain, or in an encrypted file where there is none.
 
 <p align="center">

@@ -168,6 +168,15 @@ pub struct BotDraft {
     save: bool,
 }
 
+#[derive(Args, Debug, PartialEq, Eq)]
+pub struct BotRevise {
+    id: u64,
+    #[arg(required = true, help = "The change you want, in a sentence")]
+    change: Vec<String>,
+    #[arg(short, long, help = "Apply the proposed change without asking")]
+    yes: bool,
+}
+
 #[derive(Args, Debug, Default, PartialEq, Eq)]
 pub struct BotCheck {
     #[arg(
@@ -259,6 +268,8 @@ pub enum BotCommand {
     Draft(Box<BotDraft>),
     #[command(about = "Change a bot, keeping what is not given")]
     Edit(Box<BotEdit>),
+    #[command(about = "Ask the bot's agent to change a bot from one sentence, to review before it is applied")]
+    Revise(Box<BotRevise>),
     #[command(about = "Delete a bot and its memory")]
     Rm { id: u64 },
     #[command(about = "Run a bot right now")]
@@ -333,6 +344,13 @@ impl BotCommand {
                 },
                 save: if draft.save { Save::Always } else { Save::Never },
                 avatar: None,
+                target: None,
+            }),
+            BotCommand::Revise(revise) => Request::Draft(Drafting {
+                ask: PhoneMsg::ReviseBot { id: revise.id, change: revise.change.join(" ") },
+                save: if revise.yes { Save::Always } else { Save::Ask },
+                avatar: None,
+                target: Some(revise.id),
             }),
             BotCommand::Add(add) if add.template.is_some() => {
                 let id = add.template.unwrap_or_default();
@@ -346,6 +364,7 @@ impl BotCommand {
                     },
                     save,
                     avatar,
+                    target: None,
                 })
             }
             BotCommand::Add(add) => Request::Message(PhoneMsg::SaveBot {

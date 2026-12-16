@@ -30,6 +30,7 @@
   {"id": "slack", "name": "Slack", "category": "communication", "url": "https://mcp.slack.com/mcp", "transport": "streamable_http", "auth": "oauth", "docs": "https://docs.slack.dev/ai/slack-mcp-server/"},
   {"id": "intercom", "name": "Intercom (US)", "category": "communication", "url": "https://mcp.intercom.com/mcp", "transport": "streamable_http", "auth": "oauth", "docs": "https://developers.intercom.com/docs/guides/mcp"},
   {"id": "resend", "name": "Resend", "category": "communication", "url": "https://mcp.resend.com/mcp", "transport": "streamable_http", "auth": "oauth", "docs": "https://resend.com/docs/mcp-server"},
+  {"id": "x", "name": "X", "category": "communication", "url": "https://api.x.com/mcp", "transport": "streamable_http", "auth": "api_key", "docs": "https://docs.x.com/tools/mcp"},
   {"id": "fireflies", "name": "Fireflies", "category": "communication", "url": "https://api.fireflies.ai/mcp", "transport": "streamable_http", "auth": "oauth", "docs": "https://docs.fireflies.ai/getting-started/mcp-configuration"},
   {"id": "hubspot", "name": "HubSpot", "category": "crm", "url": "https://mcp.hubspot.com", "transport": "streamable_http", "auth": "oauth", "docs": "https://developers.hubspot.com/mcp"},
   {"id": "box", "name": "Box", "category": "storage", "url": "https://mcp.box.com", "transport": "streamable_http", "auth": "oauth", "docs": "https://developer.box.com/guides/box-mcp/remote/"},

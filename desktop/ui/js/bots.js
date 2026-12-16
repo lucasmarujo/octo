@@ -349,6 +349,7 @@ const WORK_WEEK = [1, 2, 3, 4, 5];
 
 export const botTemplatesMessage = () => ({ type: 'botTemplates' });
 export const draftFromSentenceMessage = (sentence, folder, agent) => ({ type: 'draftFromSentence', sentence: sentence.trim(), folder: folder.trim(), agent });
+export const reviseBotMessage = (id, change) => ({ type: 'reviseBot', id, change: change.trim() });
 
 export const templatesOf = (message) => (message && Array.isArray(message.templates) ? message.templates.filter(Boolean) : []);
 
@@ -421,15 +422,22 @@ export function validateSentence(sentence, folder) {
 }
 
 export function newDescribe(folder, agent) {
-  return { status: 'input', sentence: '', folder, agent, draft: null, notes: [], problem: '' };
+  return { status: 'input', sentence: '', folder, agent, draft: null, notes: [], problem: '', revising: null };
 }
+
+export const newRevision = (bot) => ({ ...newDescribe(bot.folder, bot.agent), revising: bot.id });
+
+export const describeMessage = (current) => (current.revising === null || current.revising === undefined
+  ? draftFromSentenceMessage(current.sentence, current.folder, current.agent)
+  : reviseBotMessage(current.revising, current.sentence));
 
 export function describeAsk(current) {
   return { ...current, status: 'thinking', draft: null, notes: [], problem: '' };
 }
 
 const DRAFT_PROBLEMS = [
-  /^describe the bot /,
+  /^describe the (bot|change) /,
+  /^that bot no longer exists/,
   /^the agent (did not answer with a bot description|proposed )/,
   /^another draft is still being written/i,
   /^(give the bot a name|a bot name can have|choose the folder of the bot|that folder path is too long|write what the bot should do|the instructions can have|a bot needs an AI agent|that (model name|effort level|connector name) is not valid|that agent has no effort setting|choose when the bot runs|a bot can have up to|the daily spending cap)/,

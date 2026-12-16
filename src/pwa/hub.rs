@@ -7354,6 +7354,17 @@ mod tests {
     }
 
     #[test]
+    fn a_revision_of_a_bot_that_is_gone_or_with_an_empty_change_asks_no_agent() {
+        let dir = std::env::temp_dir().join(format!("orkai-hub-bot-revise-{}-{}", std::process::id(), now_ms()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (_store, _record, hub) = hub_with_kinds(&dir, vec![AgentKind::Claude]);
+        assert_eq!(hub.revise_bot(99, "post on Slack").unwrap_err(), "that bot no longer exists");
+        let id = hub.save_bot(&bot_draft(&dir, AgentKind::Claude), false).unwrap();
+        assert!(hub.revise_bot(id, "   ").unwrap_err().starts_with("describe the change"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn a_bot_or_routine_in_a_folder_outside_a_git_repository_is_refused_when_saved() {
         let dir = std::env::temp_dir().join(format!("orkai-hub-bot-norepo-{}-{}", std::process::id(), now_ms()));
         let (_store, _record, hub) = hub_with_kinds(&dir, vec![AgentKind::Claude]);

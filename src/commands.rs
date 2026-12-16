@@ -1443,12 +1443,19 @@ mod tests {
         assert_eq!((sentence.ask, sentence.save), (ask, Save::Never));
         let Request::Draft(saved) = parsed(&["bot", "draft", "x", "--save"]).unwrap() else { panic!() };
         assert_eq!(saved.save, Save::Always);
+        let Request::Draft(revise) = parsed(&["bot", "revise", "3", "post", "on", "Slack"]).unwrap() else { panic!() };
+        let ask = PhoneMsg::ReviseBot { id: 3, change: "post on Slack".into() };
+        assert_eq!((revise.ask, revise.save, revise.target, revise.avatar), (ask, Save::Ask, Some(3), None));
+        let Request::Draft(applied) = parsed(&["bot", "revise", "3", "x", "--yes"]).unwrap() else { panic!() };
+        assert_eq!(applied.save, Save::Always);
         for refused in [
             &["bot", "add"][..],
             &["bot", "add", "name", "--template", "x"],
             &["bot", "add", "--template", "x", "-i", "text"],
             &["bot", "add", "--template", "x", "--daily", "09:00"],
             &["bot", "draft"],
+            &["bot", "revise", "3"],
+            &["bot", "revise", "x", "change"],
         ] {
             assert!(parsed(refused).is_err(), "{refused:?}");
         }

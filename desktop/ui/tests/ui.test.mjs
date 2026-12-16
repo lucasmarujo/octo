@@ -6612,7 +6612,7 @@ const connectorCatalog = () => JSON.parse(rust('src/connectors/catalog.json'));
 test('every app of the catalog has a bundled official mark, or is listed as one without', async () => {
   const { CONNECTOR_ICONS, NO_OFFICIAL_MARK, connectorIcon, hasConnectorIcon, iconTone } = await import('../js/connectoricons.js');
   const ids = connectorCatalog().map((entry) => entry.id);
-  assert.equal(ids.length, 39);
+  assert.equal(ids.length, 40);
   for (const id of ids) assert.ok(hasConnectorIcon(id) || NO_OFFICIAL_MARK.includes(id), `no icon and not listed as without one: ${id}`);
   for (const id of NO_OFFICIAL_MARK) assert.ok(ids.includes(id) && !hasConnectorIcon(id), `${id} is listed but has an icon or is not in the catalog`);
   for (const id of Object.keys(CONNECTOR_ICONS)) assert.ok(ids.includes(id), `an icon for an app that is not in the catalog: ${id}`);
@@ -6654,7 +6654,7 @@ test('the sources note lists every app, the license and that the marks are trade
 test('the catalog is searched by name, id and category, and filtered by category chip', async () => {
   const { ALL_CATEGORIES, categoriesOf, filterCatalog } = await import('../js/connectors.js');
   const catalog = connectorCatalog();
-  assert.equal(filterCatalog(catalog, '', ALL_CATEGORIES).length, 39);
+  assert.equal(filterCatalog(catalog, '', ALL_CATEGORIES).length, 40);
   assert.deepEqual(filterCatalog(catalog, 'git', ALL_CATEGORIES).map((entry) => entry.id), ['github', 'gitlab']);
   assert.deepEqual(filterCatalog(catalog, '  GITHUB ', ALL_CATEGORIES).map((entry) => entry.id), ['github']);
   assert.deepEqual(filterCatalog(catalog, 'jira', ALL_CATEGORIES).map((entry) => entry.id), ['atlassian'].filter((id) => catalog.find((entry) => entry.id === id).name.toLowerCase().includes('jira')));
@@ -6895,7 +6895,7 @@ test('the Connectors page draws a card per app with the real icon, the auth badg
   assert.equal(byClass('spend-title')[0].text, 'Connectors');
   assert.match(byClass('spend-subtitle')[0].text, /1 connected · 1 needs login/);
   const cards = byClass('connector-card');
-  assert.equal(cards.length, 39);
+  assert.equal(cards.length, 40);
   const card = (id) => cards.find((one) => one.dataset.id === id);
   assert.equal(card('github').dataset.state, 'working');
   assert.equal(card('supabase').dataset.state, 'needsLogin');
@@ -7564,6 +7564,25 @@ const TEMPLATES = [
   { id: 'papers', name: 'Paper reader', category: 'research', description: 'Reads papers.', instructions: 'Read.', schedule: { kind: 'every', hours: 6 }, autonomy: 'fullAccess', connectors: [], avatarSeed: 'papers', avatarColor: '#8b5cf6' },
 ];
 
+test('editing a bot with AI asks the core for a revision of that bot and opens its own editor with the result', async () => {
+  const bots = await import('../js/bots.js');
+  assert.deepEqual(bots.reviseBotMessage(4, ' post on Slack too '), { type: 'reviseBot', id: 4, change: 'post on Slack too' });
+  const revision = { ...bots.newRevision({ id: 4, folder: '/w', agent: 'codex' }), sentence: 'shorter' };
+  assert.deepEqual([revision.revising, revision.folder, revision.agent, revision.status], [4, '/w', 'codex', 'input']);
+  assert.deepEqual(bots.describeMessage(revision), { type: 'reviseBot', id: 4, change: 'shorter' });
+  assert.deepEqual(bots.describeMessage({ ...bots.newDescribe('/w', 'claude'), sentence: 'x' }), { type: 'draftFromSentence', sentence: 'x', folder: '/w', agent: 'claude' });
+  const thinking = bots.describeAsk(revision);
+  for (const text of ['describe the change you want in a sentence', 'that bot no longer exists']) {
+    assert.equal(bots.describeReply(thinking, { type: 'notice', tone: 'warn', text }).status, 'error', text);
+  }
+  const view = readFileSync(join(REPO, 'desktop/ui/js/botsview.js'), 'utf8');
+  assert.match(view, /go\(\{ name: 'edit', id: revising, source: \{ kind: 'revision', draft, notes \} \}\)/);
+  assert.match(view, /if \(bot\) return \{ form: source && source\.kind === 'revision' \? formFromDraft\(source\.draft\) : formOf\(bot\)/);
+  assert.equal((view.match(/onclick: \(\) => openRevision\(bot\)/g) || []).length, 2, 'the button is on the chat and on the history of a bot');
+  const { PT } = await import('../js/i18n.js');
+  for (const text of ['Edit with AI', 'Edit {name} with AI', 'What should change in this bot?', 'Propose the change', 'Changed with AI']) assert.ok(Object.hasOwn(PT, text), text);
+});
+
 test('the template messages have the shape of the core and the sentence is bounded', async () => {
   const bots = await import('../js/bots.js');
   assert.deepEqual(bots.botTemplatesMessage(), { type: 'botTemplates' });
@@ -7837,7 +7856,7 @@ test('a bot in the sidebar says what it is doing, and its right click has the ac
   assert.match(view, /oncontextmenu: \(event\) => botMenu\(event, bot\)/);
   for (const item of ["sideItem\\(t\\('Run now'\\), \\(\\) => runNow\\(bot\\), \\{ disabled: bot\\.running \\}\\)", "sideItem\\(t\\('Run history'\\), \\(\\) => openBot\\(bot\\.id, 'history'\\)\\)", "sideItem\\(t\\('Duplicate'\\), \\(\\) => duplicateBot\\(bot\\)\\)", "\\{ danger: true \\}"]) assert.match(view, new RegExp(item));
   assert.match(view, /if \(source && source\.kind === 'copy'\) return \{ form: copyForm\(source\.bot\)/, 'the copy opens in the editor and is saved as a new bot');
-  assert.match(view, /source: source && source\.kind === 'copy' \? null : source,/, 'a copy is a plain new bot, not a template or a draft');
+  assert.match(view, /source: source && \(source\.kind === 'copy' \|\| source\.kind === 'revision'\) \? null : source,/, 'a copy or a revision is not a template or a draft');
   const { PT } = await import('../js/i18n.js');
   for (const text of ['Running · {time}', 'Next at {time}', 'Next: {when}', '{name} copy', 'Run history', 'Duplicate', 'Delete bot', 'Resume', 'Pause']) assert.ok(Object.hasOwn(PT, text), text);
 });

@@ -62,6 +62,7 @@ const PARITY: &[(&str, Parity)] = &[
     ("BotTemplates", Parity::Command(&["bot", "templates"])),
     ("DraftFromTemplate", Parity::Command(&["bot", "add", "--template", "standup-summary"])),
     ("DraftFromSentence", Parity::Command(&["bot", "draft", "watch", "my", "pull", "requests"])),
+    ("ReviseBot", Parity::Command(&["bot", "revise", "1", "post", "on", "slack", "too"])),
     ("Groups", Parity::Command(&["group", "list"])),
     ("Group", Parity::Command(&["group", "show", "1"])),
     ("SaveGroup", Parity::Command(&["group", "add", "name", "--bot", "1"])),

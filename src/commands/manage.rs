@@ -15,7 +15,7 @@ use crate::routines::{self, Missed, Routine, Schedule};
 use crate::util::now_ms;
 use crate::views::{self, SavedView};
 
-const WEEKDAYS: [&str; 7] = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+pub(crate) const WEEKDAYS: [&str; 7] = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
 const MINUTES_PER_HOUR: u16 = 60;
 const HOURS_PER_DAY: u16 = 24;
 const MS_PER_MINUTE: u64 = 60_000;
@@ -93,7 +93,7 @@ fn target(text: &str) -> Result<Target, String> {
     }
 }
 
-fn clock(at: u16) -> String {
+pub(crate) fn clock(at: u16) -> String {
     format!("{:02}:{:02}", at / MINUTES_PER_HOUR, at % MINUTES_PER_HOUR)
 }
 
