@@ -16,7 +16,8 @@ final-status-level = "flaky"
 
 [test-groups]
 live-agents = { max-threads = 4 }
-one-installer = { max-threads = 1 }
+core-installer = { max-threads = 1 }
+app-installer = { max-threads = 1 }
 
 [[profile.default.overrides]]
 filter = "binary(pwa_e2e) | binary(holder_e2e) | binary(tui_e2e) | binary(macos_app_e2e)"
@@ -27,9 +28,17 @@ filter = "binary(pwa_e2e) | binary(holder_e2e) | binary(tui_e2e) | binary(macos_
 test-group = "live-agents"
 
 [[profile.default.overrides]]
-filter = "binary(installer_e2e) | binary(msix_e2e)"
-test-group = "one-installer"
+filter = "package(orkai) & binary(installer_e2e)"
+test-group = "core-installer"
 
 [[profile.ci.overrides]]
-filter = "binary(installer_e2e) | binary(msix_e2e)"
-test-group = "one-installer"
+filter = "package(orkai) & binary(installer_e2e)"
+test-group = "core-installer"
+
+[[profile.default.overrides]]
+filter = "package(orkai-desktop) & (binary(installer_e2e) | binary(msix_e2e))"
+test-group = "app-installer"
+
+[[profile.ci.overrides]]
+filter = "package(orkai-desktop) & (binary(installer_e2e) | binary(msix_e2e))"
+test-group = "app-installer"
