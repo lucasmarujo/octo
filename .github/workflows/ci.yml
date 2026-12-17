@@ -58,6 +58,7 @@ jobs:
         os: [ubuntu-latest, macos-latest, windows-latest]
         shard: [1/3, 2/3, 3/3]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -80,6 +81,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -131,6 +133,7 @@ jobs:
   installers:
     name: installers windows
     runs-on: windows-latest
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
       - name: Let the Windows runner skip its virus scan
