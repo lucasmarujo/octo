@@ -5,7 +5,7 @@ import { filterContext, focusFacts } from './filter.js';
 import { outsideFocus } from './focus.js';
 import { currentScope } from './focusmenu.js';
 import { DESKTOP_CHANNEL, alertFires, quietHere, rulesOf } from './mute.js';
-import { renderBoard, renderHead, spinBoard, stopOrRemove, tickBoard } from './board.js';
+import { renderBoard, renderHead, stopOrRemove, tickBoard } from './board.js';
 import { mark, usesKai } from './brand.js';
 import { checksAlert, checksNotice, detectChecksAlerts } from './pr.js';
 import { detectRoutineAlerts, failedRoutineAlert, failedRoutineNotice, freshRoutineFailures, readRoutineSeen, ROUTINE_SEEN_KEY, routineAlert, routineNotice } from './routines.js';
@@ -785,7 +785,6 @@ function spin() {
   state.frame += 1;
   const text = SPINNER[state.frame % SPINNER.length];
   for (const node of document.querySelectorAll('#bots-view [data-spin], #bots-nav [data-spin], .tabs [data-spin], #menu [data-spin], .agent-title [data-spin], #list [data-spin], #grid [data-spin], #dialog [data-spin], #details [data-spin], #octo-view [data-spin]')) node.textContent = text;
-  spinBoard();
   spinSidebar();
 }
 
