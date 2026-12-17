@@ -56,5 +56,5 @@ windows = { version = "0.61", features = ["Foundation_Collections", "Media_Contr
 [profile.release]
 opt-level = 3
 lto = "thin"
-codegen-units = 1
+codegen-units = 16
 strip = true

@@ -567,11 +567,16 @@ mod tests {
         let home = scratch("bounded");
         let many: Vec<Spent> = (0..MAX_KEYS_PER_AGENT + 50).map(|n| usage(MARCH, &format!("k{n}"), 1)).collect();
         record(&home, &who(1), &many).unwrap();
+        let mut crowded: Seen = fsutil::read_json(&seen_file(&home)).unwrap();
         for agent in 2..(MAX_SEEN_AGENTS as AgentId + 10) {
-            record(&home, &who(agent), &[usage(MARCH + u64::from(agent), "x", 1)]).unwrap();
+            crowded.agents.insert(agent, Recent { last: MARCH + u64::from(agent), keys: vec![u64::from(agent)] });
         }
+        fsutil::write_json_atomic(&seen_file(&home), &crowded).unwrap();
+        let newest = MAX_SEEN_AGENTS as AgentId + 10;
+        record(&home, &who(newest), &[usage(MARCH + 999_999, "x", 1)]).unwrap();
         let seen: Seen = fsutil::read_json(&seen_file(&home)).unwrap();
-        assert!(seen.agents.len() <= MAX_SEEN_AGENTS);
+        assert_eq!(seen.agents.len(), MAX_SEEN_AGENTS);
+        assert!(seen.agents.contains_key(&newest) && !seen.agents.contains_key(&1), "the oldest agents are forgotten");
         assert!(seen.agents.values().all(|recent| recent.keys.len() <= MAX_KEYS_PER_AGENT));
         fs::remove_dir_all(home.root()).unwrap();
     }

@@ -687,6 +687,34 @@ mod tests {
         String::from_utf8_lossy(&output.stdout).trim().to_string()
     }
 
+    fn many_empty_commits(repo: &Path, count: usize) {
+        let branch = git_in(repo, &["symbolic-ref", "HEAD"]);
+        let parent = git_in(repo, &["rev-parse", "HEAD"]);
+        let start = now_ms() / 1_000 + 1;
+        let mut stream = String::new();
+        for index in 0..count {
+            let message = format!("more {index}");
+            stream.push_str(&format!(
+                "commit {branch}\ncommitter orkai <orkai@example.com> {} +0000\ndata {}\n{message}\n",
+                start + index as u64,
+                message.len()
+            ));
+            if index == 0 {
+                stream.push_str(&format!("from {parent}\n"));
+            }
+            stream.push('\n');
+        }
+        let mut child = Command::new("git")
+            .args(["fast-import", "--quiet"])
+            .current_dir(repo)
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        std::io::Write::write_all(child.stdin.as_mut().unwrap(), stream.as_bytes()).unwrap();
+        drop(child.stdin.take());
+        assert!(child.wait().unwrap().success(), "git fast-import failed");
+    }
+
     fn repo() -> Repo {
         let dir = std::env::temp_dir().join(format!(
             "orkai-worktree-{}-{}-{}",
@@ -865,9 +893,7 @@ mod tests {
         assert_eq!(subjects(&main), ["main moved on", "second on main: tabs | panes", "init"]);
         assert!(main.iter().all(|commit| !commit.on_branch), "an agent outside a worktree has no branch of its own");
 
-        for index in 0..MAX_LOG_COMMITS {
-            git_in(&r.repo, &["commit", "-q", "--allow-empty", "-m", &format!("more {index}")]);
-        }
+        many_empty_commits(&r.repo, MAX_LOG_COMMITS);
         let latest = log(&r.repo, None).unwrap();
         assert_eq!(latest.len(), MAX_LOG_COMMITS, "only the latest commits are read");
         assert_eq!(latest[0].subject, format!("more {}", MAX_LOG_COMMITS - 1));

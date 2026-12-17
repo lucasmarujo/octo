@@ -1,0 +1,26 @@
+[store]
+dir = "target/nextest"
+
+[profile.default]
+slow-timeout = { period = "60s", terminate-after = 5 }
+leak-timeout = "500ms"
+fail-fast = false
+
+[profile.ci]
+retries = 2
+slow-timeout = { period = "60s", terminate-after = 4 }
+leak-timeout = "500ms"
+fail-fast = false
+status-level = "fail"
+final-status-level = "flaky"
+
+[test-groups]
+live-agents = { max-threads = 4 }
+
+[[profile.default.overrides]]
+filter = "binary(pwa_e2e) | binary(holder_e2e) | binary(tui_e2e) | binary(macos_app_e2e)"
+test-group = "live-agents"
+
+[[profile.ci.overrides]]
+filter = "binary(pwa_e2e) | binary(holder_e2e) | binary(tui_e2e) | binary(macos_app_e2e)"
+test-group = "live-agents"
