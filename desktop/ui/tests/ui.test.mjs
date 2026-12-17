@@ -647,6 +647,26 @@ test('the overview header is one bar of 48px with the session, the search, Filte
   assert.match(filterbar, /if \(\$\('head-filters'\)\.hidden\) return false;/, 'ctrl K still finds the search');
 });
 
+test('the list groups agents by folder, with rows of 28px, subagents indented and the stop on hover in place of the worktree', async () => {
+  const list = readFileSync(join(REPO, 'desktop/ui/js/list.js'), 'utf8');
+  const css = readFileSync(join(REPO, 'desktop/ui/styles.css'), 'utf8');
+  const html = readFileSync(join(REPO, 'desktop/ui/index.html'), 'utf8');
+  assert.match(html, /data-i18n="Agent">Agent<\/span>\s*<span class="cell-kind caps" data-i18n="Type">Type<\/span>\s*<span class="cell-state caps" data-i18n="In state">In state<\/span>\s*<span class="cell-alive caps" data-i18n="Total time">Total time<\/span>\s*<span class="cell-doing caps" data-i18n="Activity">Activity<\/span>\s*<span class="cell-worktree caps" data-i18n="Worktree">Worktree<\/span>/);
+  assert.match(list, /h\('span', \{ class: 'list-folder', style: `color:\$\{group\.color\}` \}, svg\(ICON_FOLDER\)\),\n\s+h\('span', \{ class: 'list-project', style: `--project:\$\{group\.color\}` \}, group\.project\),\n\s+h\('span', \{ class: 'list-count' \}, String\(group\.agents\.length\)\),/, 'each folder has its icon, its name in its color and its count');
+  assert.match(list, /h\('span', \{ class: 'cell-name t-muted' \}, h\('span', \{ class: 'sub-arrow t-faint' \}, '↳'\), line\.role\),/, 'a subagent is indented under the name of its agent');
+  assert.match(list, /h\('span', \{ class: 'cell-waiting' \}, t\('Waiting'\)\), h\('span', \{ class: 't-text' \}, agent\.activity\)/, 'an agent that waits says so before its question');
+  assert.match(list, /if \(mark\.spin\) return h\('span', \{ class: 'cell-glyph' \}, workingRing\(\)\);/);
+  assert.match(css, /\.row \{[^}]*height: 28px; padding: 0 14px;/);
+  assert.match(css, /\.row\.sub \{ height: 22px;/);
+  assert.match(css, /\.list-group \{[^}]*height: 29px; padding: 0 14px;/);
+  assert.match(css, /\.row:hover \.cell-worktree \{ opacity: 0; \}/, 'the worktree gives its place to the stop button');
+  assert.match(css, /\.row:hover \.card-tools, \.tile:hover \.card-tools \{ opacity: 1;/);
+  const { PT } = await import('../js/i18n.js');
+  assert.equal(PT['In state'], 'No estado');
+  assert.equal(PT['Total time'], 'Tempo total');
+  assert.equal(PT.Waiting, 'Aguardando');
+});
+
 test('the empty state shows only when a filter hides every agent of a session that has some', async () => {
   const { emptyFilter, parseFilter, showsNoMatch } = await import('../js/filter.js');
   assert.ok(showsNoMatch(parseFilter('is:done'), 3, 0));

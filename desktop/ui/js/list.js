@@ -1,8 +1,8 @@
 import { $, h, keep, place, svg } from './dom.js';
-import { tools } from './board.js';
+import { tools, workingRing } from './board.js';
 import { activity, alive, changeParts, duration, elapsed, glyph, groupByProject, kindColor, label, nameTone, subagentLine, testMark } from './format.js';
 import { t } from './i18n.js';
-import { ICON_BELL, ICON_BELL_OFF, ICON_BRANCH } from './icons.js';
+import { ICON_BELL, ICON_BELL_OFF, ICON_BRANCH, ICON_FOLDER, ICON_WAITING } from './icons.js';
 import { continuedNotes } from './handoff.js';
 import { agentMute, muteFlag, muteNote, muteSignature, rulesOf } from './mute.js';
 import { canMute, openAgentMuteMenu, openProjectMuteMenu } from './mutemenu.js';
@@ -23,14 +23,20 @@ function aliveTime(agent) {
 
 function doing(agent) {
   if (agent.state === 'paused' && !agent.starting) {
-    return h('div', { class: 'cell-doing t-yellow' }, `${t('Waiting for you')} · `, h('span', { class: 't-text' }, agent.activity));
+    return h('div', { class: 'cell-doing', title: agent.activity }, h('span', { class: 'cell-waiting' }, t('Waiting')), h('span', { class: 't-text' }, agent.activity));
   }
   const text = activity(agent);
   return h('div', { class: `cell-doing ${text.tone}${agent.kind === 'terminal' ? ' mono' : ''}`, title: text.text }, text.text);
 }
 
-function row(agent, index, handlers) {
+function stateMark(agent) {
+  if (agent.state === 'paused' && !agent.starting) return h('span', { class: 'cell-glyph t-yellow' }, svg(ICON_WAITING));
   const mark = glyph(agent, state.frame);
+  if (mark.spin) return h('span', { class: 'cell-glyph' }, workingRing());
+  return h('span', { class: `cell-glyph glyph ${mark.tone}` }, mark.text);
+}
+
+function row(agent, index, handlers) {
   const time = stateTime(agent);
   const waiting = agent.state === 'paused' && !agent.starting;
   const classes = ['row', waiting ? 'waiting' : '', agent.state === 'lost' ? 'lost' : ''].filter(Boolean).join(' ');
@@ -38,8 +44,8 @@ function row(agent, index, handlers) {
     'div',
     { class: classes, role: 'button', tabindex: '0', dataset: { agent: String(agent.id) }, onclick: () => handlers.open(agent), oncontextmenu: (event) => openAgentMuteMenu(event, agent) },
     h('span', { class: 'cell-index' }, String(index + 1)),
-    h('span', { class: `cell-glyph glyph ${mark.tone}`, dataset: mark.spin ? { spin: '1' } : {} }, mark.text),
-    h('span', { class: `cell-name ${waiting ? 't-yellow' : nameTone(agent)}`, title: [agent.name, ...continuedNotes(agent), (tokenReading(agent) || {}).text].filter(Boolean).join(' · ') }, agent.name, muteFlag(rulesOf(state.overview), agent, now())),
+    stateMark(agent),
+    h('span', { class: `cell-name ${waiting ? 't-yellow' : agent.state === 'done' ? 't-green' : nameTone(agent)}`, title: [agent.name, ...continuedNotes(agent), (tokenReading(agent) || {}).text].filter(Boolean).join(' · ') }, agent.name, muteFlag(rulesOf(state.overview), agent, now())),
     h('span', { class: 'cell-kind', style: `color:${kindColor(agent.kind)}` }, label(agent.kind)),
     h('span', { class: `cell-state ${time ? time.tone : ''}` }, time ? time.text : ''),
     h('span', { class: 'cell-alive' }, aliveTime(agent)),
@@ -52,9 +58,10 @@ function row(agent, index, handlers) {
 function worktreeCell(agent) {
   const parts = changeParts(agent.changes);
   const test = testMark(agent.test);
-  if (!agent.branch) return h('div', { class: 'cell-worktree' });
-  if (!parts) return h('div', { class: 'cell-worktree' }, h('span', { class: 'branch', title: agent.branch }, svg(ICON_BRANCH), agent.branch), test ? h('span', { class: test.tone }, test.text) : null);
-  return h('div', { class: 'cell-worktree', title: agent.branch }, ...parts.map((part) => h('span', { class: part.tone }, part.text)), test ? h('span', { class: test.tone }, test.text) : null);
+  const branch = agent.branch || agent.folderBranch;
+  if (!branch) return h('div', { class: 'cell-worktree' });
+  if (!parts) return h('div', { class: 'cell-worktree' }, h('span', { class: 'branch', title: branch }, svg(ICON_BRANCH), branch), test ? h('span', { class: test.tone }, test.text) : null);
+  return h('div', { class: 'cell-worktree', title: branch }, ...parts.map((part) => h('span', { class: part.tone }, part.text)), test ? h('span', { class: test.tone }, test.text) : null);
 }
 
 function subRow(sub) {
@@ -63,8 +70,8 @@ function subRow(sub) {
     'div',
     { class: 'row sub' },
     h('span', { class: 'cell-index' }),
-    h('span', { class: 'cell-glyph t-faint' }, '↳'),
-    h('span', { class: 'cell-name t-muted' }, line.role),
+    h('span', { class: 'cell-glyph' }),
+    h('span', { class: 'cell-name t-muted' }, h('span', { class: 'sub-arrow t-faint' }, '↳'), line.role),
     h('span', { class: 'cell-kind' }),
     h('span', { class: 'cell-state t-faint' }, line.time),
     h('span', { class: 'cell-alive' }),
@@ -83,7 +90,7 @@ function groupHead(group) {
   return h(
     'div',
     { class: 'list-group' },
-    h('span', { class: 'swatch', style: `background:${group.color}` }),
+    h('span', { class: 'list-folder', style: `color:${group.color}` }, svg(ICON_FOLDER)),
     h('span', { class: 'list-project', style: `--project:${group.color}` }, group.project),
     h('span', { class: 'list-count' }, String(group.agents.length)),
     canMute() ? muteButton(group) : null,
@@ -91,7 +98,7 @@ function groupHead(group) {
 }
 
 function rowSignature(agent, index) {
-  return JSON.stringify([index, agent.name, agent.kind, agent.state, agent.starting, agent.activity, agent.branch, agent.exit, agent.changes, agent.test, agent.continuedIn, agent.continuedFrom, agent.tokens, muteSignature(rulesOf(state.overview), agent, now())]);
+  return JSON.stringify([index, agent.name, agent.kind, agent.state, agent.starting, agent.activity, agent.branch, agent.folderBranch, agent.exit, agent.changes, agent.test, agent.continuedIn, agent.continuedFrom, agent.tokens, muteSignature(rulesOf(state.overview), agent, now())]);
 }
 
 export function renderList(handlers) {
