@@ -2504,11 +2504,12 @@ test('the overview and Octo are fixed tabs above the sidebar and leave the strip
   assert.match(tabs, /const ids = \[\.\.\.Object\.keys\(actions\.pages\)\.filter\(\(id\) => !FIXED_TABS\.includes\(id\)\), \.\.\.agents\(\)\.map\(\(agent\) => agent\.id\)\];/, 'nor offers it in the tabs menu');
   assert.match(tabs, /\$\('open-overview'\)\.setAttribute\('aria-current', String\(state\.active === null\)\);\n\s*\$\('open-overview'\)\.classList\.toggle\('active', state\.active === null\);/, 'the overview tab is marked while it is on screen');
   const html = readFileSync(join(REPO, 'desktop/ui/index.html'), 'utf8');
-  assert.match(html, /<header class="titlebar" data-tauri-drag-region>\s*<nav class="fixed-tabs"[^>]*data-tauri-drag-region>\s*<button id="open-overview" class="tab fixed-tab active" type="button" aria-current="true">[\s\S]*?<button id="open-octo" class="tab fixed-tab" type="button" aria-current="false">[\s\S]*?<\/nav>\s*<nav id="tabs" class="tabs"/, 'the two fixed tabs open the title bar, before the tabs of the agents');
+  assert.match(html, /<header class="titlebar" data-tauri-drag-region>\s*<nav class="fixed-tabs"[^>]*data-tauri-drag-region>\s*<button id="open-octo" class="tab fixed-tab" type="button" aria-current="false">[\s\S]*?<button id="open-overview" class="tab fixed-tab active" type="button" aria-current="true">[\s\S]*?<\/nav>\s*<nav id="tabs" class="tabs"/, 'the two fixed tabs open the title bar, Octo first, before the tabs of the agents');
   const sidebarHtml = html.slice(html.indexOf('<aside class="sidebar">'), html.indexOf('</aside>'));
   assert.doesNotMatch(sidebarHtml, /open-overview|open-octo/, 'and are not entries of the sidebar');
   const css = readFileSync(join(REPO, 'desktop/ui/styles.css'), 'utf8');
   assert.match(css, /\.fixed-tabs \{[^}]*width: var\(--sidebar\);[^}]*border-right: 1px solid var\(--color-border\);[^}]*\}/, 'as wide as the sidebar, so its line runs up to the top of the window');
+  assert.match(css, /\.fixed-tab \{ position: relative; z-index: 1; flex: 1 1 0; justify-content: center; min-width: 0; \}/, 'the two share the whole width of the sidebar');
   assert.match(css, /:root\[data-sidebar="collapsed"\] \.fixed-tabs, :root\[data-sidebar="closing"\] \.fixed-tabs \{ width: 56px;/, 'and shrinking with it');
   assert.match(css, /:root\[data-sidebar="collapsed"\] \.fixed-tab \.tab-label, [^{]*\{ display: none; \}/, 'to just their icons');
   assert.match(css, /:root\[data-sidebar="closing"\] \.fixed-tabs, :root\[data-sidebar="opening"\] \.fixed-tabs \{ transition: width var\(--motion-slow\)/, 'at the pace of the sidebar');

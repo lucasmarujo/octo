@@ -238,7 +238,7 @@ h1, p { margin: 0; }
 .tabs { position: relative; z-index: 1; display: flex; align-items: flex-end; gap: 2px; flex: 0 1 auto; height: 100%; min-width: 0; padding: 0 12px; overflow: hidden; }
 .tabs-menu { margin: 0 8px 0 4px; }
 .fixed-tabs { position: relative; z-index: 2; display: flex; align-items: flex-end; gap: 2px; flex-shrink: 0; width: var(--sidebar); height: 100%; padding: 0 12px; border-right: 1px solid var(--color-border); overflow: hidden; }
-.fixed-tab { position: relative; z-index: 1; min-width: 0; }
+.fixed-tab { position: relative; z-index: 1; flex: 1 1 0; justify-content: center; min-width: 0; }
 .fixed-tab .tab-label { font-size: 13px; }
 .fixed-tab-icon { display: flex; align-items: center; justify-content: center; width: 16px; height: 16px; flex-shrink: 0; }
 .fixed-tab-icon svg { width: 15px; height: 15px; }
@@ -246,7 +246,7 @@ h1, p { margin: 0; }
 #open-overview.active .fixed-tab-icon { color: var(--color-accent); }
 :root[data-sidebar="collapsed"] .fixed-tabs, :root[data-sidebar="closing"] .fixed-tabs { width: 56px; justify-content: center; padding: 0 4px; }
 :root[data-sidebar="closing"] .fixed-tabs, :root[data-sidebar="opening"] .fixed-tabs { transition: width var(--motion-slow) var(--ease-out), padding var(--motion-slow) var(--ease-out); }
-:root[data-sidebar="collapsed"] .fixed-tab { justify-content: center; width: 23px; min-width: 23px; padding: 0; }
+:root[data-sidebar="collapsed"] .fixed-tab { min-width: 0; padding: 0; }
 :root[data-sidebar="collapsed"] .fixed-tab .tab-label, :root[data-sidebar="collapsed"] .fixed-tab::before, :root[data-sidebar="collapsed"] .fixed-tab::after { display: none; }
 :root[data-sidebar="collapsed"] .fixed-tab .tab-badge { position: absolute; top: 3px; right: 0; min-width: 7px; width: 7px; height: 7px; padding: 0; font-size: 0; }
 :root[data-window-controls="native"] .fixed-tabs { padding-left: 84px; }
