@@ -7,6 +7,22 @@ const SEEN_KEY = 'octo.notesSeen';
 
 export const NOTES = [
   {
+    version: '0.2.76',
+    date: '2026-12-17',
+    en: [
+      'Overview and Octo sit in the title bar above the sidebar, flat in its tone, and stack one under the other when it is collapsed.',
+      'Dictation pastes the whole sentence at once, with no stray letters, and puts your clipboard back.',
+      'X signs in with OAuth: give the Client ID of your X app once, then just log in.',
+      'Edit with AI and describing a new bot open again.',
+    ],
+    'pt-BR': [
+      'A Visão geral e o Octo ficam no topo, acima da barra lateral, na mesma cor dela, e um embaixo do outro quando ela está recolhida.',
+      'O ditado cola a frase inteira de uma vez, sem letras soltas, e devolve o que estava na sua área de transferência.',
+      'O X entra por OAuth: informe uma vez o Client ID do seu app do X e depois é só fazer login.',
+      'Editar com IA e descrever um bot novo voltam a abrir.',
+    ],
+  },
+  {
     version: '0.2.75',
     date: '2026-12-16',
     en: [
