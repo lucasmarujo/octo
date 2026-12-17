@@ -7,6 +7,24 @@ const SEEN_KEY = 'octo.notesSeen';
 
 export const NOTES = [
   {
+    version: '0.2.74',
+    date: '2026-12-16',
+    en: [
+      'Bots work inside their own chat: a run or a message is a quiet call of the agent, its answer lands in the chat, and no session opens among yours.',
+      'A bot that asks before acting shows what it wants to do, and goes on as soon as you approve.',
+      'Edit a bot with AI: say what to change and Octo proposes the new version for you to check.',
+      'X joins the connectors.',
+      'A working agent spins in the sidebar, and the bar under the window is gone.',
+    ],
+    'pt-BR': [
+      'Os bots trabalham dentro da própria conversa: uma execução ou mensagem é uma chamada discreta do agente, a resposta chega na conversa e nenhuma sessão abre entre as suas.',
+      'Um bot que pede antes de agir mostra o que quer fazer e segue assim que você aprova.',
+      'Edite um bot com IA: diga o que mudar e o Octo propõe a nova versão para você conferir.',
+      'O X entra nos conectores.',
+      'Um agente trabalhando gira na barra lateral, e a barra embaixo da janela saiu.',
+    ],
+  },
+  {
     version: '0.2.73',
     date: '2026-12-15',
     en: [
