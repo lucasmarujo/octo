@@ -7,6 +7,22 @@ const SEEN_KEY = 'octo.notesSeen';
 
 export const NOTES = [
   {
+    version: '0.2.78',
+    date: '2026-12-17',
+    en: [
+      'Octo picks the option in a Claude permission menu with a single key, and no longer types 1 into the message box.',
+      'Text left in the message box is stashed before Octo answers, and a message you are still writing is left alone.',
+      'A Claude agent whose subagent asks for permission shows as waiting for you, even after its own turn ended.',
+      'Closing Octo really ends it with the dictation pill on, so dictation no longer pastes twice.',
+    ],
+    'pt-BR': [
+      'O Octo escolhe a opção no menu de permissão do Claude com uma tecla só, e não digita mais 1 na caixa de mensagem.',
+      'Texto esquecido na caixa de mensagem é guardado antes de o Octo responder, e uma mensagem que você ainda está escrevendo fica intacta.',
+      'Um agente Claude cujo subagente pede permissão aparece esperando você, mesmo depois de o turno dele acabar.',
+      'Fechar o Octo encerra de verdade com a bolinha do ditado ligada, então o ditado não cola mais duas vezes.',
+    ],
+  },
+  {
     version: '0.2.77',
     date: '2026-12-17',
     en: [
