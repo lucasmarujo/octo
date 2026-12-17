@@ -183,27 +183,44 @@
             <div id="grid" class="grid" hidden></div>
             <form id="composer" class="composer" autocomplete="off">
               <div id="palette" class="palette" role="listbox" hidden></div>
-              <div class="composer-line">
-                <span class="caret"></span>
-                <textarea id="task" class="task" rows="1" placeholder="Write a task…" data-i18n-placeholder="Write a task…" spellcheck="false"></textarea>
-                <div class="composer-hints">
-                  <span><b>/</b> <span data-i18n="commands &amp; skills">commands &amp; skills</span></span>
-                  <span><b>!</b> <span data-i18n="run in a terminal">run in a terminal</span></span>
-                  <span><b>ctrl ↑</b> <span data-i18n="history">history</span></span>
-                </div>
-              </div>
               <div id="attachments" class="attachments" hidden></div>
-              <div class="composer-options">
-                <button id="profile" class="chip" type="button" aria-haspopup="menu" hidden></button>
-                <button id="who" class="chip" type="button" aria-haspopup="menu"></button>
-                <button id="model" class="chip" type="button" aria-haspopup="menu" hidden></button>
-                <button id="effort" class="chip" type="button" aria-haspopup="menu" hidden></button>
-                <button id="where" class="chip" type="button"></button>
-                <button id="options" class="toggle options-button" type="button" aria-haspopup="menu" aria-expanded="false" aria-pressed="false"></button>
-                <button id="attach" class="toggle options-button" type="button" aria-pressed="false"></button>
-                <div class="grow"></div>
-                <span class="hint">⇧↵ <span data-i18n="new line">new line</span></span>
-                <button id="launch" class="button primary" type="submit"><span data-i18n="Launch">Launch</span> <span class="mono">↵</span></button>
+              <div class="composer-row">
+                <button id="attach" class="composer-attach" type="button" aria-pressed="false"></button>
+                <div class="composer-line">
+                  <span class="caret"></span>
+                  <textarea id="task" class="task" rows="1" placeholder="Write a task…" data-i18n-placeholder="Write a task…" spellcheck="false"></textarea>
+                  <span class="composer-hint" aria-hidden="true"><span data-i18n="Write a task or use">Write a task or use</span> <span class="slash-key">/</span> <span data-i18n="to see commands">to see commands</span></span>
+                </div>
+                <button id="where" class="composer-pick" type="button"></button>
+                <span class="composer-divider"></span>
+                <button id="who" class="composer-pick" type="button" aria-haspopup="menu"></button>
+                <div class="composer-tools">
+                  <span id="option-marks" class="option-marks"></span>
+                  <div class="options-anchor">
+                    <button id="options" class="options-button" type="button" aria-haspopup="dialog" aria-expanded="false" aria-pressed="false" data-tip-off></button>
+                    <div id="options-summary" class="options-summary" aria-hidden="true"></div>
+                  </div>
+                </div>
+                <button id="launch" class="button primary composer-launch" type="submit"><span data-i18n="Launch">Launch</span><span id="launch-key" class="launch-key"></span></button>
+              </div>
+              <div id="options-panel" class="options-panel" role="dialog" aria-label="Task options" data-i18n-label="Task options" hidden>
+                <div class="options-panel-head">
+                  <span class="options-panel-title" data-i18n="Task options">Task options</span>
+                  <button id="options-close" class="icon-button" type="button" aria-label="Close" data-i18n-label="Close"></button>
+                </div>
+                <div id="profile-row" class="options-field" hidden>
+                  <span data-i18n="Profile">Profile</span>
+                  <button id="profile" class="options-select" type="button" aria-haspopup="menu"></button>
+                </div>
+                <div id="model-row" class="options-field">
+                  <span data-i18n="Model">Model</span>
+                  <button id="model" class="options-select" type="button" aria-haspopup="menu"></button>
+                </div>
+                <div id="effort-row" class="options-effort">
+                  <span data-i18n="Effort">Effort</span>
+                  <div id="effort" class="segmented effort-choices" role="group" aria-label="Effort" data-i18n-label="Effort"></div>
+                </div>
+                <div id="option-rows" class="option-rows"></div>
               </div>
             </form>
           </section>

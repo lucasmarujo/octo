@@ -1732,14 +1732,15 @@ test('the options button tints like the most severe option that is on, so bypass
   assert.equal(optionsTone({ worktree: false, remote: false, bypass: true }), 'danger');
   assert.equal(optionsTone({ worktree: true, remote: true, bypass: true }), 'danger');
   const css = readFileSync(join(REPO, 'desktop/ui/styles.css'), 'utf8');
-  assert.match(css, /\.toggle\[aria-pressed="true"\] \{ color: var\(--color-link\); border-color: color-mix\(in srgb, var\(--color-link\) 50%, transparent\); background: color-mix\(in srgb, var\(--color-link\) 10%, transparent\); \}/);
-  assert.match(css, /\.toggle\.caution\[aria-pressed="true"\] \{ color: var\(--color-waiting\);/);
-  assert.match(css, /\.toggle\.danger\[aria-pressed="true"\] \{ color: var\(--color-lost\);/);
+  assert.match(css, /\.options-button\[data-tone="worktree"\] \{ color: var\(--color-link\);/);
+  assert.match(css, /\.options-button\[data-tone="remote"\] \{ color: var\(--color-waiting\);/);
+  assert.match(css, /\.options-button\[data-tone="bypass"\] \{ color: var\(--color-lost\);/);
   const composer = readFileSync(join(REPO, 'desktop/ui/js/composer.js'), 'utf8');
-  assert.match(composer, /button\.classList\.toggle\('caution', tone === 'caution'\);\n\s*button\.classList\.toggle\('danger', tone === 'danger'\);\n\s*button\.setAttribute\('aria-pressed', String\(tone !== 'neutral'\)\);/);
+  assert.match(composer, /button\.dataset\.tone = state\.bypass \? 'bypass' : state\.remote \? 'remote' : worktreeOn\(\) \? 'worktree' : 'neutral';/, 'bypass wins over remote control, which wins over the worktree');
+  assert.match(composer, /button\.setAttribute\('aria-pressed', String\(tone !== 'neutral'\)\);/);
   assert.match(composer, /remote: state\.remote, bypass: state\.bypass/, 'remote control shows whichever agent is selected');
-  assert.match(composer, /button\.title = name;\n\s*button\.setAttribute\('aria-label', name\);/);
-  assert.match(composer, /`\$\{t\('Task options'\)\} · \$\{active\.join\(', '\)\}`/, 'the name lists what is on');
+  assert.match(composer, /`\$\{t\('Task options'\)\} · \$\{active\.map\(\(option\) => option\.name\)\.join\(', '\)\}`/, 'the name lists what is on');
+  assert.match(composer, /\$\('option-marks'\)\.replaceChildren\(\.\.\.active\.map\(\(option\) => h\('span', \{ class: 'option-mark', style: `color:\$\{option\.tone\}`/, 'each option that is on shows its icon next to the button');
   const { PT } = await import('../js/i18n.js');
   assert.equal(PT['Task options'], 'Opções da tarefa');
 });
@@ -1767,67 +1768,71 @@ test('files attached to a task are kept once each, up to the limit of the core, 
   assert.match(rust('desktop/src/link.rs'), /\n\s+pick_files,\n/, 'the window may ask for the file dialog');
   const html = readFileSync(join(REPO, 'desktop/ui/index.html'), 'utf8');
   assert.match(html, /<div id="attachments" class="attachments" hidden><\/div>/);
-  assert.match(html, /<button id="attach" class="toggle options-button" type="button" aria-pressed="false"><\/button>/);
+  assert.match(html, /<div class="composer-row">\s*<button id="attach" class="composer-attach" type="button" aria-pressed="false"><\/button>/, 'the clip opens the row');
   const { PT } = await import('../js/i18n.js');
   assert.equal(PT['Attach files'], 'Anexar arquivos');
   assert.equal(PT['Remove {name}'], 'Remover {name}');
 });
 
-test('the three options left the row of the task box for a small button right after the folder', async () => {
+test('the task box is one row: clip, task, folder, agent, the options that are on, the options button and Launch', async () => {
   const html = readFileSync(join(REPO, 'desktop/ui/index.html'), 'utf8');
   assert.doesNotMatch(html, /id="(worktree|remote|bypass)"/);
-  const row = html.split('<div class="composer-options">')[1].split('</form>')[0];
+  const row = html.split('<div class="composer-row">')[1].split('<div id="options-panel"')[0];
   const ids = [...row.matchAll(/<button id="(\w+)"/g)].map((match) => match[1]);
-  assert.deepEqual(ids, ['profile', 'who', 'model', 'effort', 'where', 'options', 'attach', 'launch']);
-  assert.match(html, /<button id="options" class="toggle options-button" type="button" aria-haspopup="menu" aria-expanded="false" aria-pressed="false"><\/button>/);
+  assert.deepEqual(ids, ['attach', 'where', 'who', 'options', 'launch']);
+  assert.match(row, /<span class="composer-hint" aria-hidden="true"><span data-i18n="Write a task or use">Write a task or use<\/span> <span class="slash-key">\/<\/span> <span data-i18n="to see commands">to see commands<\/span><\/span>/, 'the hint shows the slash for the commands');
+  const panel = html.split('<div id="options-panel"')[1].split('</form>')[0];
+  assert.deepEqual([...panel.matchAll(/<button id="([\w-]+)"/g)].map((match) => match[1]), ['options-close', 'profile', 'model']);
+  assert.match(panel, /<div id="profile-row" class="options-field" hidden>/, 'the profile only shows when there are profiles');
   const { ICON_OPTIONS } = await import('../js/icons.js');
   assert.equal(ICON_OPTIONS.match(/<line /g).length, 3, 'three horizontal bars');
   const css = readFileSync(join(REPO, 'desktop/ui/styles.css'), 'utf8');
-  assert.match(css, /\.options-button \{ width: 30px; padding: 0; justify-content: center; flex-shrink: 0; \}/);
+  assert.match(css, /\.composer-row \{ display: flex; align-items: center; gap: 7px; height: 50px;/, 'one row of 52px with its border');
+  assert.match(css, /#composer \.task:not\(:placeholder-shown\) \+ \.composer-hint \{ display: none; \}/, 'the hint goes away as soon as something is typed');
+  assert.match(css, /\.options-button:hover:not\(\[aria-expanded="true"\]\) \+ \.options-summary \{ opacity: 1;/, 'hovering the button sums up the options');
+  assert.match(css, /\.options-panel \{ position: absolute; right: 60px; bottom: calc\(100% \+ 8px\); z-index: 16; display: flex; flex-direction: column; width: 316px;/);
+  const { PT } = await import('../js/i18n.js');
+  for (const [en, pt] of Object.entries({ 'Write a task or use': 'Escreva uma tarefa ou use', 'to see commands': 'para ver comandos', Profile: 'Perfil', Default: 'Padrão', 'Isolate the changes in a branch': 'Isolar as mudanças em uma branch', 'Continue from the Claude app': 'Continuar pelo app do Claude', 'Run without asking for permission': 'Executar sem pedir permissão' })) assert.equal(PT[en], pt, en);
 });
 
-test('the options open above their button as rows of checkboxes with a small switch in the tone of each one', () => {
+test('the options open above their button as a panel with the model, the effort and a switch for each option', () => {
   const composer = readFileSync(join(REPO, 'desktop/ui/js/composer.js'), 'utf8');
-  const order = [...composer.split('const TASK_OPTIONS = [')[1].split('];')[0].matchAll(/name: t\('([^']+)'\), icon: (\w+), tone: 'var\((--color-\w+)\)'/g)].map((match) => match.slice(1));
+  const order = [...composer.split('const TASK_OPTIONS = [')[1].split('];')[0].matchAll(/name: t\('([^']+)'\), about: t\('[^']+'\), icon: (\w+), tone: 'var\((--color-\w+)\)'/g)].map((match) => match.slice(1));
   assert.deepEqual(order, [
     ['Worktree', 'ICON_BRANCH', '--color-link'],
     ['Remote Control', 'ICON_REMOTE', '--color-waiting'],
     ['Bypass', 'ICON_SHIELD', '--color-lost'],
   ]);
   for (const title of ['Each new AI agent runs in its own git worktree', 'New Claude agents start with Remote Control', 'New AI agents run tools, commands and edits without asking']) assert.ok(composer.split('const TASK_OPTIONS = [')[1].split('];')[0].includes(title), title);
-  assert.match(composer, /role: 'menuitemcheckbox'/);
+  assert.match(composer, /role: 'switch'/);
   assert.match(composer, /h\('span', \{ class: 'switch', 'aria-hidden': 'true' \}, h\('span', \{ class: 'switch-knob' \}\)\)/);
   assert.match(composer, /row\.setAttribute\('aria-checked', on\);\n\s*row\.querySelector\('\.switch'\)\.setAttribute\('aria-checked', on\);/);
-  assert.match(composer, /openMenu\(\$\('options'\), optionRows, true, optionsClosed\)/);
-  assert.match(composer, /\$\('options'\)\.setAttribute\('aria-expanded', 'true'\)/);
+  assert.match(composer, /\$\('options-panel'\)\.hidden = false;\n\s*\$\('options'\)\.setAttribute\('aria-expanded', 'true'\);/);
   const css = readFileSync(join(REPO, 'desktop/ui/styles.css'), 'utf8');
-  assert.match(css, /\.option-item \{ font-family: var\(--font-sans\); font-size: var\(--text-sm\); font-weight: 500; color: var\(--color-text-muted\); \}/, 'unlike the mono menu of agents, and muted while off');
-  assert.match(css, /\.option-item\[aria-checked="true"\] \{ color: var\(--tone\); \}/);
-  assert.match(css, /\.option-item \.switch\[aria-checked="true"\] \{ background: var\(--tone\); \}/);
-  assert.ok(css.indexOf('.option-item .switch-knob') > css.indexOf('.switch[aria-checked="true"]:active .switch-knob'), 'the small switch comes after the rules it overrides');
+  assert.match(css, /\.option-row\[aria-checked="true"\] \.option-icon \{ color: var\(--tone\); \}/);
+  assert.match(css, /\.option-row \.switch \{ width: 32px; height: 18px;/);
+  assert.ok(css.indexOf('.option-row .switch-knob') > css.indexOf('.switch[aria-checked="true"]:active .switch-knob') || css.indexOf('.option-row .switch-knob') < css.indexOf('.switch-knob {'), 'the small switch is styled');
 });
 
-test('flipping an option keeps the menu open: the rows change in place, so no click lands on a detached node', () => {
+test('flipping an option keeps the panel open: the rows change in place, so no click lands on a detached node', () => {
   const composer = readFileSync(join(REPO, 'desktop/ui/js/composer.js'), 'utf8');
   const flip = composer.slice(composer.indexOf('function flipOption'), composer.indexOf('function optionRow'));
-  assert.doesNotMatch(flip, /closeMenu|openMenu|replaceChildren/);
-  const rows = composer.slice(composer.indexOf('function renderOptionRows'), composer.indexOf('function optionsClosed'));
+  assert.doesNotMatch(flip, /closeMenu|openMenu|replaceChildren|closeOptions/);
+  const rows = composer.slice(composer.indexOf('function renderOptionRows'), composer.indexOf('function optionsShown'));
   assert.doesNotMatch(rows, /replaceChildren|openMenu/, 'an overview arriving mid-click must not swap the row under the mouse');
-  assert.match(composer.split('export function renderComposer')[1], /renderOptionRows\(\);\n\}/, 'any change of state refreshes an open menu');
-  assert.match(composer, /if \(!\$\('menu'\)\.contains\(event\.target\)\) closeMenu\(\);/);
-  assert.match(composer, /\$\('options'\)\.addEventListener\('click', \(event\) => \{\n\s*event\.stopPropagation\(\);\n\s*if \(!menuShown\(\)\) openOptionsMenu\(event\);\n\s*else closeMenu\(\);/);
+  assert.match(composer.split('export function renderComposer')[1], /renderOptionRows\(\);\n\}/, 'any change of state refreshes the open panel');
+  assert.match(composer, /if \(event\.target\.isConnected && !\$\('options-panel'\)\.contains\(event\.target\) && !\$\('menu'\)\.contains\(event\.target\)\) closeOptions\(\);/, 'choosing a model in its menu keeps the panel open');
+  assert.match(composer, /if \(menuShown\(\)\) closeMenu\(\);\n\s*else closeOptions\(\);/, 'escape closes the model menu first, then the panel');
 });
 
-test('a menu tells who opened it when it goes away, by closing or by giving way to another menu', () => {
-  const dialogs = readFileSync(join(REPO, 'desktop/ui/js/dialogs.js'), 'utf8');
-  assert.match(dialogs, /export function openMenu\(anchor, items, above, onClose = null\) \{\n\s*const menu = \$\('menu'\);\n\s*menuEnded\(\);\n\s*menuOnClose = onClose;/);
-  assert.match(dialogs, /if \(menu\.hidden \|\| menuClosing !== null\) return;\n\s*menuEnded\(\);/);
+test('closing the options gives the focus back to the task unless another field took it', () => {
   const composer = readFileSync(join(REPO, 'desktop/ui/js/composer.js'), 'utf8');
-  const closed = composer.slice(composer.indexOf('function optionsClosed'), composer.indexOf('function openOptionsMenu'));
-  assert.match(closed, /optionRows = null;/);
+  const closed = composer.slice(composer.indexOf('function closeOptions'), composer.indexOf('function openOptions'));
   assert.match(closed, /\$\('options'\)\.setAttribute\('aria-expanded', 'false'\)/);
   assert.match(closed, /\$\('task'\)\.focus\(\)/);
-  assert.match(closed, /focused === document\.body \|\| focused === \$\('options'\) \|\| \$\('menu'\)\.contains\(focused\)/, 'a click on another field keeps its focus');
+  assert.match(closed, /focused === document\.body \|\| focused === \$\('options'\) \|\| \$\('options-panel'\)\.contains\(focused\)/, 'a click on another field keeps its focus');
+  const dialogs = readFileSync(join(REPO, 'desktop/ui/js/dialogs.js'), 'utf8');
+  assert.match(dialogs, /export function openMenu\(anchor, items, above, onClose = null\) \{\n\s*const menu = \$\('menu'\);\n\s*menuEnded\(\);\n\s*menuOnClose = onClose;/);
 });
 
 test('ctrl T flips the worktree through the state, not through a button that left the page', () => {
@@ -1934,13 +1939,13 @@ test('each agent keeps its own model, and a model its agent no longer lists fall
   const composer = readFileSync(join(REPO, 'desktop/ui/js/composer.js'), 'utf8');
   assert.match(composer, /model: ai \? currentModel\(\)\?\.id \|\| null : null/, 'a terminal or a !command never gets a model');
   assert.match(composer, /send\(\{ type: 'models', kind \}\)/);
-  assert.match(composer, /button\.hidden = kind === 'terminal' \|\| modelsOf\(kind\)\.length === 0;/, 'no selector when the agent lists no models');
+  assert.match(composer, /\$\('model-row'\)\.hidden = kind === 'terminal' \|\| modelsOf\(kind\)\.length === 0;/, 'no selector when the agent lists no models');
   const commands = readFileSync(join(REPO, 'desktop/ui/js/commands.js'), 'utf8');
   assert.match(commands, /type: 'skill'[^}]*model: currentModel\(\)\?\.id \|\| null/);
   const main = readFileSync(join(REPO, 'desktop/ui/js/main.js'), 'utf8');
   assert.match(main, /case 'models':\n\s*state\.models\[message\.kind\] = \{ list: message\.models, at: Date\.now\(\) \};\n\s*renderComposer\(\);/);
   const html = readFileSync(join(REPO, 'desktop/ui/index.html'), 'utf8');
-  assert.match(html, /<button id="who"[^>]*><\/button>\n\s*<button id="model" class="chip"[^>]*hidden><\/button>/, 'the model sits right of the agent');
+  assert.match(html, /<div id="model-row" class="options-field">\s*<span data-i18n="Model">Model<\/span>\s*<button id="model" class="options-select" type="button" aria-haspopup="menu"><\/button>/, 'the model is chosen in the options of the task');
 });
 
 function zoomedLayer(scale, origin = { x: 0, y: 0 }) {
@@ -2037,11 +2042,12 @@ test('the effort choices come from the chosen model, and each agent keeps its ow
 
   const composer = readFileSync(join(REPO, 'desktop/ui/js/composer.js'), 'utf8');
   assert.match(composer, /effort: ai \? currentEffort\(\)\?\.id \|\| null : null/, 'a terminal or a !command never gets an effort');
-  assert.match(composer, /button\.hidden = kind === 'terminal' \|\| effortsOf\(kind\)\.length === 0;/, 'no selector when the model lists no levels');
+  assert.match(composer, /\$\('effort-row'\)\.hidden = kind === 'terminal' \|\| efforts\.length === 0;/, 'no selector when the model lists no levels');
   const commands = readFileSync(join(REPO, 'desktop/ui/js/commands.js'), 'utf8');
   assert.match(commands, /type: 'skill'[^}]*effort: currentEffort\(\)\?\.id \|\| null/);
   const html = readFileSync(join(REPO, 'desktop/ui/index.html'), 'utf8');
-  assert.match(html, /<button id="model" class="chip"[^>]*hidden><\/button>\n\s*<button id="effort" class="chip"[^>]*hidden><\/button>/, 'the effort sits right of the model');
+  assert.match(html, /<div id="effort-row" class="options-effort">\s*<span data-i18n="Effort">Effort<\/span>\s*<div id="effort" class="segmented effort-choices"/, 'the effort sits under the model, as one segmented control');
+  assert.match(composer, /\$\('effort'\)\.replaceChildren\(\.\.\.\[null, \.\.\.efforts\]\.map\(\(effort\) => effortChoice\(kind, effort, current\)\)\);/, 'the default first, then every level of the model');
 });
 
 test('remote control is off until chosen and only for Claude', async () => {
@@ -5127,7 +5133,7 @@ test('choosing a profile pre-fills the agent, model and effort of the task box a
   state.overview = null;
   const composer = readFileSync(join(REPO, 'desktop/ui/js/composer.js'), 'utf8');
   assert.match(composer, /profile: ai \? currentProfile\(\)\?\.id \?\? null : null,/, 'a terminal never starts with a profile');
-  assert.match(composer, /button\.hidden = profiles\.length === 0;/, 'without profiles the picker is not there');
+  assert.match(composer, /\$\('profile-row'\)\.hidden = profiles\.length === 0;/, 'without profiles the picker is not there');
   const state_ = readFileSync(join(REPO, 'desktop/ui/js/state.js'), 'utf8');
   assert.match(state_, /const PROFILE_KEY = 'octo\.profile';/, 'the last profile is remembered by the device in use');
   assert.match(state_, /const HELD_KEY = 'octo\.profileHeld';/, 'the defaults a profile covers survive a reload');

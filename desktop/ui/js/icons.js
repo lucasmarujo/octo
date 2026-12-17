@@ -28,6 +28,7 @@ export const ICON_ATTACH = lucide('attach-file', 12, 2.2, '<path class="e0" d="M
 
 export const ICON_RING = lucideStatic(12, 3.4, '<circle cx="12" cy="12" r="9" stroke-opacity="0.3"/><path d="M12 3a9 9 0 0 1 9 9"/>');
 export const ICON_WAITING = lucideStatic(13, 3, '<path d="M8 5v14M16 5v14"/>');
+export const ICON_ENTER = lucideStatic(14, 2, '<path d="M20.25 4.875v7.5a2.25 2.25 0 0 1-2.25 2.25H3.75m4.875-4.875L3.75 14.625 8.625 19.5"/>');
 export const ICON_STOP = lucideStatic(12, 2.2, '<rect width="18" height="18" x="3" y="3" rx="2"/>');
 
 export const ICON_TRASH = lucide('delete', 12, 2.2, '<g class="e0"><path d="M3 6h18"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></g><path class="e3" d="M19 8v12c0 1-1 2-2 2H7c-1 0-2-1-2-2V8"/><line class="e4" x1="10" x2="10" y1="11" y2="17"/><line class="e5" x1="14" x2="14" y1="11" y2="17"/>');

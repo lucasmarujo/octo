@@ -5,7 +5,7 @@ import { closeMenu, menuShown, openMenu } from './dialogs.js';
 import { pickFolder } from './folders.js';
 import { MAX_ATTACHMENTS, fileName, kindColor, label, optionsTone, withAttachments } from './format.js';
 import { t } from './i18n.js';
-import { ICON_ATTACH, ICON_BRANCH, ICON_CHEVRON_DOWN, ICON_CLOSE, ICON_OPTIONS, ICON_REMOTE, ICON_SHIELD } from './icons.js';
+import { ICON_ATTACH, ICON_BRANCH, ICON_CHEVRON_DOWN, ICON_CLOSE, ICON_ENTER, ICON_FOLDER, ICON_OPTIONS, ICON_REMOTE, ICON_SHIELD, ICON_TERMINAL, providerIcon } from './icons.js';
 import { flash } from './motion.js';
 import { profileLine, profilesOf } from './profiles.js';
 import {
@@ -37,9 +37,9 @@ const SKILLS_TTL_MS = 5000;
 const MODELS_TTL_MS = 60_000;
 const LIVE_TERMINAL = '.term-frame[data-status="live"], .grid-term[data-status="live"]';
 const TASK_OPTIONS = [
-  { name: t('Worktree'), icon: ICON_BRANCH, tone: 'var(--color-link)', title: t('Each new AI agent runs in its own git worktree and octo/<name> branch'), on: worktreeOn, set: setWorktree },
-  { name: t('Remote Control'), icon: ICON_REMOTE, tone: 'var(--color-waiting)', title: t('New Claude agents start with Remote Control: continue them from claude.ai or the Claude app'), on: () => state.remote, set: setRemote },
-  { name: t('Bypass'), icon: ICON_SHIELD, tone: 'var(--color-lost)', title: t('New AI agents run tools, commands and edits without asking. Only in folders you trust.'), on: () => state.bypass, set: setBypass },
+  { key: 'worktree', name: t('Worktree'), about: t('Isolate the changes in a branch'), icon: ICON_BRANCH, tone: 'var(--color-link)', title: t('Each new AI agent runs in its own git worktree and octo/<name> branch'), on: worktreeOn, set: setWorktree },
+  { key: 'remote', name: t('Remote Control'), about: t('Continue from the Claude app'), icon: ICON_REMOTE, tone: 'var(--color-waiting)', title: t('New Claude agents start with Remote Control: continue them from claude.ai or the Claude app'), on: () => state.remote, set: setRemote },
+  { key: 'bypass', name: t('Bypass'), about: t('Run without asking for permission'), icon: ICON_SHIELD, tone: 'var(--color-lost)', title: t('New AI agents run tools, commands and edits without asking. Only in folders you trust.'), on: () => state.bypass, set: setBypass },
 ];
 
 let runCommand = () => false;
@@ -47,6 +47,11 @@ let paletteItems = [];
 let paletteIndex = 0;
 let paletteWord = null;
 let optionRows = null;
+
+function kindIcon(kind) {
+  const provider = providerIcon(kind);
+  return h('span', { class: 'pick-icon', style: `color:${kindColor(kind)}` }, svg(provider || ICON_TERMINAL));
+}
 
 export function setCommandRunner(run) {
   runCommand = run;
@@ -201,10 +206,10 @@ function openProfileMenu() {
 function renderProfile() {
   const button = $('profile');
   const profiles = profilesOf(state.overview);
-  button.hidden = profiles.length === 0;
+  $('profile-row').hidden = profiles.length === 0;
   const current = currentProfile();
   const name = current ? current.name : t('No profile');
-  button.replaceChildren(h('span', { class: 'value' }, name), svg(ICON_CHEVRON_DOWN));
+  button.replaceChildren(h('span', { class: `value${current ? '' : ' t-muted'}` }, name), svg(ICON_CHEVRON_DOWN));
   button.setAttribute('aria-label', `${t('Profile the agent starts with')}: ${name}`);
   button.title = current ? profileLine(current) : t('Profile the agent starts with');
 }
@@ -237,53 +242,39 @@ function openModelMenu() {
   openMenu($('model'), items, true);
 }
 
-function effortItem(kind, effort, current) {
+function effortChoice(kind, effort, current) {
   const active = (effort ? effort.id : null) === (current ? current.id : null);
   return h(
     'button',
     {
-      class: `menu-item${active ? ' active' : ''}`,
       type: 'button',
-      role: 'menuitem',
+      'aria-pressed': String(active),
       title: effort ? effort.description || effort.name : t('Whatever the agent is set to use'),
       onclick: () => {
         setEffort(kind, effort ? effort.id : null);
-        closeMenu();
         renderComposer();
-        $('task').focus();
       },
     },
-    h('span', null, effort ? effort.name : t('Default effort')),
-    active ? h('span', { class: 'check' }, '✓') : null,
+    effort ? effort.name : t('Default'),
   );
-}
-
-function openEffortMenu() {
-  const kind = currentWho();
-  const current = currentEffort();
-  const items = [effortItem(kind, null, current), ...effortsOf(kind).map((effort) => effortItem(kind, effort, current))];
-  openMenu($('effort'), items, true);
 }
 
 function renderEffort() {
   const kind = currentWho();
-  const button = $('effort');
-  button.hidden = kind === 'terminal' || effortsOf(kind).length === 0;
+  const efforts = effortsOf(kind);
+  $('effort-row').hidden = kind === 'terminal' || efforts.length === 0;
   const current = currentEffort();
-  const name = current ? current.name : t('Default effort');
-  button.replaceChildren(h('span', { class: 'value' }, name), svg(ICON_CHEVRON_DOWN));
-  button.setAttribute('aria-label', `${t('Effort the agent starts with')}: ${name}`);
-  button.title = t('Effort the agent starts with');
+  $('effort').replaceChildren(...[null, ...efforts].map((effort) => effortChoice(kind, effort, current)));
 }
 
 function renderModel() {
   askModels();
   const kind = currentWho();
   const button = $('model');
-  button.hidden = kind === 'terminal' || modelsOf(kind).length === 0;
+  $('model-row').hidden = kind === 'terminal' || modelsOf(kind).length === 0;
   const current = currentModel();
   const name = current ? current.name : t('Default model');
-  button.replaceChildren(h('span', { class: 'value' }, name), svg(ICON_CHEVRON_DOWN));
+  button.replaceChildren(kindIcon(kind), h('span', { class: 'value' }, name), svg(ICON_CHEVRON_DOWN));
   button.setAttribute('aria-label', `${t('Model the agent starts with')}: ${name}`);
   button.title = t('Model the agent starts with');
 }
@@ -302,21 +293,20 @@ function optionRow(option) {
   return h(
     'button',
     {
-      class: 'menu-item option-item',
+      class: 'option-row',
       type: 'button',
-      role: 'menuitemcheckbox',
+      role: 'switch',
       title: option.title,
       style: `--tone:${option.tone}`,
       onclick: () => flipOption(option),
     },
-    svg(option.icon),
-    h('span', null, option.name),
+    h('span', { class: 'option-icon' }, svg(option.icon)),
+    h('span', { class: 'option-text' }, h('span', { class: 'option-name' }, option.name), h('span', { class: 'option-about' }, option.about)),
     h('span', { class: 'switch', 'aria-hidden': 'true' }, h('span', { class: 'switch-knob' })),
   );
 }
 
 function renderOptionRows() {
-  if (!optionRows) return;
   optionRows.forEach((row, index) => {
     const on = String(TASK_OPTIONS[index].on());
     row.setAttribute('aria-checked', on);
@@ -324,31 +314,44 @@ function renderOptionRows() {
   });
 }
 
-function optionsClosed() {
-  optionRows = null;
-  $('options').setAttribute('aria-expanded', 'false');
-  const focused = document.activeElement;
-  if (focused === document.body || focused === $('options') || $('menu').contains(focused)) $('task').focus();
+function optionsShown() {
+  return !$('options-panel').hidden;
 }
 
-function openOptionsMenu(event) {
-  optionRows = TASK_OPTIONS.map(optionRow);
+function closeOptions() {
+  if (!optionsShown()) return;
+  $('options-panel').hidden = true;
+  $('options').setAttribute('aria-expanded', 'false');
+  const focused = document.activeElement;
+  if (focused === document.body || focused === $('options') || $('options-panel').contains(focused) || focused === null) $('task').focus();
+}
+
+function openOptions(event) {
+  closeMenu();
   renderOptionRows();
-  openMenu($('options'), optionRows, true, optionsClosed);
+  $('options-panel').hidden = false;
   $('options').setAttribute('aria-expanded', 'true');
-  if (event.detail === 0) optionRows[0].focus();
+  if (event.detail === 0) $('options-panel').querySelector('button:not([hidden]), .options-field:not([hidden]) button').focus();
+}
+
+function optionsSummary() {
+  const kind = currentWho();
+  if (kind === 'terminal') return label(kind);
+  const model = currentModel();
+  const effort = currentEffort();
+  return [model ? model.name : t('Default model'), effortsOf(kind).length ? (effort ? effort.name : t('Default effort')) : null].filter(Boolean).join(' · ');
 }
 
 function renderOptionsButton() {
   const tone = optionsTone({ worktree: worktreeOn(), remote: state.remote, bypass: state.bypass });
-  const active = TASK_OPTIONS.filter((option) => option.on()).map((option) => option.name);
-  const name = active.length ? `${t('Task options')} · ${active.join(', ')}` : t('Task options');
+  const active = TASK_OPTIONS.filter((option) => option.on());
+  const name = active.length ? `${t('Task options')} · ${active.map((option) => option.name).join(', ')}` : t('Task options');
   const button = $('options');
-  button.classList.toggle('caution', tone === 'caution');
-  button.classList.toggle('danger', tone === 'danger');
+  button.dataset.tone = state.bypass ? 'bypass' : state.remote ? 'remote' : worktreeOn() ? 'worktree' : 'neutral';
   button.setAttribute('aria-pressed', String(tone !== 'neutral'));
-  button.title = name;
   button.setAttribute('aria-label', name);
+  $('option-marks').replaceChildren(...active.map((option) => h('span', { class: 'option-mark', style: `color:${option.tone}`, title: option.name }, svg(option.icon))));
+  $('options-summary').replaceChildren(h('span', { class: 'options-summary-title' }, t('Task options')), h('span', { class: 'options-summary-text' }, optionsSummary()));
 }
 
 function attach(paths) {
@@ -397,7 +400,7 @@ function renderAttachments() {
   const files = state.attachments;
   const name = files.length ? t('Attach files · {count} attached', { count: files.length }) : t('Attach files');
   const button = $('attach');
-  button.hidden = !ai;
+  button.disabled = !ai;
   button.setAttribute('aria-pressed', String(files.length > 0));
   button.setAttribute('aria-label', name);
   button.title = files.length ? name : t('Attach files to the task, or drop them here');
@@ -513,15 +516,12 @@ function onKey(event) {
 export function renderComposer() {
   const who = currentWho();
   renderProfile();
-  $('who').replaceChildren(
-    h('span', { class: 'value', style: `color:${kindColor(who)}` }, label(who)),
-    svg(ICON_CHEVRON_DOWN),
-  );
+  $('who').replaceChildren(kindIcon(who), h('span', { class: 'value' }, label(who)), svg(ICON_CHEVRON_DOWN));
   $('who').setAttribute('aria-label', `${t('Who runs the task')}: ${label(who)}`);
   $('who').title = t('Who runs the task');
   renderModel();
   renderEffort();
-  $('where').replaceChildren(h('span', { class: 'value path' }, currentWhere()));
+  $('where').replaceChildren(h('span', { class: 'pick-icon' }, svg(ICON_FOLDER)), h('span', { class: 'value' }, fileName(currentWhere()) || currentWhere()), svg(ICON_CHEVRON_DOWN));
   $('where').setAttribute('aria-label', `${t('Where the task runs')}: ${currentWhere()}`);
   $('where').title = currentWhere();
   renderOptionsButton();
@@ -551,11 +551,6 @@ export function initComposer() {
     if (!menuShown()) openModelMenu();
     else closeMenu();
   });
-  $('effort').addEventListener('click', (event) => {
-    event.stopPropagation();
-    if (!menuShown()) openEffortMenu();
-    else closeMenu();
-  });
   $('where').addEventListener('click', () =>
     pickFolder(currentWhere(), (path) => {
       setWhere(path);
@@ -565,16 +560,24 @@ export function initComposer() {
   $('options').replaceChildren(svg(ICON_OPTIONS));
   $('options').addEventListener('click', (event) => {
     event.stopPropagation();
-    if (!menuShown()) openOptionsMenu(event);
-    else closeMenu();
+    if (optionsShown()) closeOptions();
+    else openOptions(event);
   });
+  optionRows = TASK_OPTIONS.map(optionRow);
+  $('option-rows').replaceChildren(...optionRows);
+  $('options-close').replaceChildren(svg(ICON_CLOSE));
+  $('options-close').addEventListener('click', closeOptions);
+  $('launch-key').replaceChildren(svg(ICON_ENTER));
   $('attach').replaceChildren(svg(ICON_ATTACH));
   $('attach').addEventListener('click', chooseFiles);
   onFileDrop(onDrop);
   document.addEventListener('click', (event) => {
     if (!$('menu').contains(event.target)) closeMenu();
+    if (event.target.isConnected && !$('options-panel').contains(event.target) && !$('menu').contains(event.target)) closeOptions();
   });
   document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') closeMenu();
+    if (event.key !== 'Escape') return;
+    if (menuShown()) closeMenu();
+    else closeOptions();
   });
 }
