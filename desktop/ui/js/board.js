@@ -16,6 +16,7 @@ import {
   changeParts,
   column,
   elapsed,
+  glyph,
   idleRunning,
   idleStopped,
   isWorktreeBranch,
@@ -27,7 +28,7 @@ import {
   testMark,
 } from './format.js';
 import { t } from './i18n.js';
-import { ICON_BRANCH, ICON_CHECK, ICON_RING, ICON_STOP, ICON_TERMINAL, ICON_TRASH, providerIcon } from './icons.js';
+import { ICON_BRANCH, ICON_CHECK, ICON_RING, ICON_STOP, ICON_TERMINAL, ICON_TRASH, ICON_WAITING, providerIcon } from './icons.js';
 import { mark, usesKai } from './brand.js';
 import { sleeping } from './kai.js';
 import { KEEP_DAYS } from './trash.js';
@@ -74,6 +75,13 @@ export function agentIcon(agent) {
 
 export function workingRing() {
   return h('span', { class: 'working-ring', role: 'img', 'aria-label': t('working') }, svg(ICON_RING));
+}
+
+export function stateGlyph(agent, className) {
+  if (agent.state === 'paused' && !agent.starting) return h('span', { class: `${className} state-glyph t-yellow` }, svg(ICON_WAITING));
+  const mark = glyph(agent, state.frame);
+  if (mark.spin) return h('span', { class: `${className} state-glyph` }, workingRing());
+  return h('span', { class: `${className} state-glyph glyph ${mark.tone}` }, mark.text);
 }
 
 function branchNode(agent) {

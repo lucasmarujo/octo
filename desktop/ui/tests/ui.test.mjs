@@ -655,7 +655,8 @@ test('the list groups agents by folder, with rows of 28px, subagents indented an
   assert.match(list, /h\('span', \{ class: 'list-folder', style: `color:\$\{group\.color\}` \}, svg\(ICON_FOLDER\)\),\n\s+h\('span', \{ class: 'list-project', style: `--project:\$\{group\.color\}` \}, group\.project\),\n\s+h\('span', \{ class: 'list-count' \}, String\(group\.agents\.length\)\),/, 'each folder has its icon, its name in its color and its count');
   assert.match(list, /h\('span', \{ class: 'cell-name t-muted' \}, h\('span', \{ class: 'sub-arrow t-faint' \}, '↳'\), line\.role\),/, 'a subagent is indented under the name of its agent');
   assert.match(list, /h\('span', \{ class: 'cell-waiting' \}, t\('Waiting'\)\), h\('span', \{ class: 't-text' \}, agent\.activity\)/, 'an agent that waits says so before its question');
-  assert.match(list, /if \(mark\.spin\) return h\('span', \{ class: 'cell-glyph' \}, workingRing\(\)\);/);
+  const board = readFileSync(join(REPO, 'desktop/ui/js/board.js'), 'utf8');
+  assert.match(board, /if \(mark\.spin\) return h\('span', \{ class: `\$\{className\} state-glyph` \}, workingRing\(\)\);/, 'a ring for what works, a pause for what waits');
   assert.match(css, /\.row \{[^}]*height: 28px; padding: 0 14px;/);
   assert.match(css, /\.row\.sub \{ height: 22px;/);
   assert.match(css, /\.list-group \{[^}]*height: 29px; padding: 0 14px;/);
@@ -665,6 +666,17 @@ test('the list groups agents by folder, with rows of 28px, subagents indented an
   assert.equal(PT['In state'], 'No estado');
   assert.equal(PT['Total time'], 'Tempo total');
   assert.equal(PT.Waiting, 'Aguardando');
+});
+
+test('the grid sits edge to edge with 1px lines, a header of 26px and the same state marks as the list', () => {
+  const grid = readFileSync(join(REPO, 'desktop/ui/js/grid.js'), 'utf8');
+  const list = readFileSync(join(REPO, 'desktop/ui/js/list.js'), 'utf8');
+  const css = readFileSync(join(REPO, 'desktop/ui/styles.css'), 'utf8');
+  assert.match(grid, /stateGlyph\(agent, 'tile-glyph'\),\n\s+h\('span', \{ class: 'tile-name' \}, agent\.name\),\n\s+h\('span', \{ class: 'tile-kind'/, 'state, name, kind and then the time');
+  assert.match(list, /stateGlyph\(agent, 'cell-glyph'\),/);
+  assert.match(css, /\.grid:has\(> \.tile\) \{ background: var\(--color-border\); \}/, 'no margin and no rounded frame, only the lines between tiles');
+  assert.match(css, /\.tile-head \{ display: flex; align-items: center; gap: 7px; height: 26px; padding: 0 9px;/);
+  assert.match(css, /\.tile\[data-column="idle"\] \.tile-head \{ background: var\(--color-surface\);/, 'an idle tile has a gray header');
 });
 
 test('the empty state shows only when a filter hides every agent of a session that has some', async () => {

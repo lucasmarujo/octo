@@ -1,8 +1,8 @@
 import { $, h, keep, place, svg } from './dom.js';
-import { tools, workingRing } from './board.js';
-import { activity, alive, changeParts, duration, elapsed, glyph, groupByProject, kindColor, label, nameTone, subagentLine, testMark } from './format.js';
+import { stateGlyph, tools } from './board.js';
+import { activity, alive, changeParts, duration, elapsed, groupByProject, kindColor, label, nameTone, subagentLine, testMark } from './format.js';
 import { t } from './i18n.js';
-import { ICON_BELL, ICON_BELL_OFF, ICON_BRANCH, ICON_FOLDER, ICON_WAITING } from './icons.js';
+import { ICON_BELL, ICON_BELL_OFF, ICON_BRANCH, ICON_FOLDER } from './icons.js';
 import { continuedNotes } from './handoff.js';
 import { agentMute, muteFlag, muteNote, muteSignature, rulesOf } from './mute.js';
 import { canMute, openAgentMuteMenu, openProjectMuteMenu } from './mutemenu.js';
@@ -29,13 +29,6 @@ function doing(agent) {
   return h('div', { class: `cell-doing ${text.tone}${agent.kind === 'terminal' ? ' mono' : ''}`, title: text.text }, text.text);
 }
 
-function stateMark(agent) {
-  if (agent.state === 'paused' && !agent.starting) return h('span', { class: 'cell-glyph t-yellow' }, svg(ICON_WAITING));
-  const mark = glyph(agent, state.frame);
-  if (mark.spin) return h('span', { class: 'cell-glyph' }, workingRing());
-  return h('span', { class: `cell-glyph glyph ${mark.tone}` }, mark.text);
-}
-
 function row(agent, index, handlers) {
   const time = stateTime(agent);
   const waiting = agent.state === 'paused' && !agent.starting;
@@ -44,7 +37,7 @@ function row(agent, index, handlers) {
     'div',
     { class: classes, role: 'button', tabindex: '0', dataset: { agent: String(agent.id) }, onclick: () => handlers.open(agent), oncontextmenu: (event) => openAgentMuteMenu(event, agent) },
     h('span', { class: 'cell-index' }, String(index + 1)),
-    stateMark(agent),
+    stateGlyph(agent, 'cell-glyph'),
     h('span', { class: `cell-name ${waiting ? 't-yellow' : agent.state === 'done' ? 't-green' : nameTone(agent)}`, title: [agent.name, ...continuedNotes(agent), (tokenReading(agent) || {}).text].filter(Boolean).join(' · ') }, agent.name, muteFlag(rulesOf(state.overview), agent, now())),
     h('span', { class: 'cell-kind', style: `color:${kindColor(agent.kind)}` }, label(agent.kind)),
     h('span', { class: `cell-state ${time ? time.tone : ''}` }, time ? time.text : ''),

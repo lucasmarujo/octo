@@ -1,7 +1,7 @@
 import { deviceStorage } from './device.js';
 import { $, h, keep, place, svg } from './dom.js';
-import { tools } from './board.js';
-import { DEFAULT_SORT, activity, alive, arrangeGrid, column, elapsed, glyph, gridShape, kindColor, label, previewRows } from './format.js';
+import { stateGlyph, tools } from './board.js';
+import { DEFAULT_SORT, activity, alive, arrangeGrid, column, elapsed, gridShape, kindColor, label, previewRows } from './format.js';
 import { t } from './i18n.js';
 import { ICON_EXPAND, ICON_PLUS } from './icons.js';
 import { noMatches } from './filterbar.js';
@@ -58,7 +58,6 @@ function openInTab(agent, handlers) {
 }
 
 function tile(agent, handlers) {
-  const mark = glyph(agent, state.frame);
   const time = elapsed(agent, now());
   const classes = agent.state === 'lost' ? 'tile lost' : 'tile';
   const toolbar = tools(agent);
@@ -70,7 +69,7 @@ function tile(agent, handlers) {
     h(
       'div',
       { class: 'tile-head' },
-      h('span', { class: `glyph ${mark.tone}`, dataset: mark.spin ? { spin: '1' } : {} }, mark.text),
+      stateGlyph(agent, 'tile-glyph'),
       h('span', { class: 'tile-name' }, agent.name),
       h('span', { class: 'tile-kind', style: `color:${kindColor(agent.kind)}` }, label(agent.kind)),
       h('span', { class: `tile-time ${time ? time.tone : ''}` }, time ? time.text : ''),
