@@ -567,8 +567,10 @@ export function renderOverviewNav() {
   if (note.dataset.signature === signature) return;
   note.dataset.signature = signature;
   note.replaceChildren(
-    [state.session, plural(list.length, t('agent'), t('agents'))].filter(Boolean).join(' · '),
-    waiting ? h('span', { class: 't-yellow' }, ` · ${waiting === 1 ? t('{count} needs you', { count: waiting }) : t('{count} need you', { count: waiting })}`) : null,
+    ...[
+      [state.session, plural(list.length, t('agent'), t('agents'))].filter(Boolean).join(' · '),
+      waiting ? h('span', { class: 't-yellow' }, ` · ${waiting === 1 ? t('{count} needs you', { count: waiting }) : t('{count} need you', { count: waiting })}`) : null,
+    ].filter(Boolean),
   );
 }
 

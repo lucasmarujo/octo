@@ -272,8 +272,10 @@ export function renderOctoNav() {
   if (mode.dataset.signature === signature) return;
   mode.dataset.signature = signature;
   mode.replaceChildren(
-    h('span', { class: counts.mode ? 'orchestrator-mode-name' : null }, counts.mode ? MODE_NAMES[counts.mode] : t('Off')),
-    counts.mode ? ` · ${t('{count} decisions today', { count: counts.handled })}` : null,
+    ...[
+      h('span', { class: counts.mode ? 'orchestrator-mode-name' : null }, counts.mode ? MODE_NAMES[counts.mode] : t('Off')),
+      counts.mode ? ` · ${t('{count} decisions today', { count: counts.handled })}` : null,
+    ].filter(Boolean),
   );
   mode.classList.toggle('off', !counts.mode);
   $('open-octo').setAttribute('aria-current', String(active));

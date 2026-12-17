@@ -700,6 +700,15 @@ test('docked on a side the island stands up: a column of 40px closed and a panel
   assert.deepEqual(islandShape({ width: 500, height: 36 }, { width: 400, height: 450 }, null, true, { edge: 'bottom', offset: 500 }, viewport).shown, { x: 300, y: 350, width: 400, height: 450 });
 });
 
+test('the fixed entries of the sidebar never write null when nobody waits or Octo is off', () => {
+  const sidebar = readFileSync(join(REPO, 'desktop/ui/js/sidebar.js'), 'utf8');
+  const octo = readFileSync(join(REPO, 'desktop/ui/js/octo.js'), 'utf8');
+  const note = sidebar.slice(sidebar.indexOf('export function renderOverviewNav'), sidebar.indexOf('export function renderSidebar'));
+  assert.match(note, /note\.replaceChildren\(\n\s+\.\.\.\[[\s\S]*?\]\.filter\(Boolean\),\n\s+\);/, 'replaceChildren writes a null child as the text "null"');
+  const nav = octo.slice(octo.indexOf('export function renderOctoNav'), octo.indexOf('export function openOcto'));
+  assert.match(nav, /mode\.replaceChildren\(\n\s+\.\.\.\[[\s\S]*?\]\.filter\(Boolean\),\n\s+\);/);
+});
+
 test('the empty state shows only when a filter hides every agent of a session that has some', async () => {
   const { emptyFilter, parseFilter, showsNoMatch } = await import('../js/filter.js');
   assert.ok(showsNoMatch(parseFilter('is:done'), 3, 0));
