@@ -27,7 +27,9 @@ export const connectorsCapable = (version, remote) => !remote || versionAtLeast(
 
 export const connectorsMessage = () => ({ type: 'connectors' });
 
-export function connectMessage({ id, url, name, auth, apiKey, header }) {
+export const APP_CALLBACK = 'http://127.0.0.1:8737/callback';
+
+export function connectMessage({ id, url, name, auth, apiKey, header, clientId, clientSecret }) {
   const message = { type: 'connectConnector' };
   if (id) message.id = id;
   if (url) message.url = url;
@@ -35,6 +37,8 @@ export function connectMessage({ id, url, name, auth, apiKey, header }) {
   if (auth) message.auth = auth;
   if (apiKey) message.apiKey = apiKey;
   if (header) message.header = header;
+  if (clientId) message.clientId = clientId;
+  if (clientId && clientSecret) message.clientSecret = clientSecret;
   return message;
 }
 

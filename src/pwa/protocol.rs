@@ -532,6 +532,10 @@ pub enum PhoneMsg {
         api_key: Option<ApiKey>,
         #[serde(default)]
         header: Option<String>,
+        #[serde(default)]
+        client_id: Option<String>,
+        #[serde(default)]
+        client_secret: Option<ApiKey>,
     },
     DisconnectConnector {
         id: String,
@@ -1483,6 +1487,8 @@ mod tests {
                     auth: None,
                     api_key: None,
                     header: None,
+                    client_id: None,
+                    client_secret: None,
                 },
             ),
             (
@@ -1494,6 +1500,21 @@ mod tests {
                     auth: Some(Auth::ApiKey),
                     api_key: Some(ApiKey::new("k")),
                     header: Some("X-Key".into()),
+                    client_id: None,
+                    client_secret: None,
+                },
+            ),
+            (
+                r#"{"type":"connectConnector","id":"x","clientId":"abc","clientSecret":"s"}"#,
+                PhoneMsg::ConnectConnector {
+                    id: Some("x".into()),
+                    url: None,
+                    name: None,
+                    auth: None,
+                    api_key: None,
+                    header: None,
+                    client_id: Some("abc".into()),
+                    client_secret: Some(ApiKey::new("s")),
                 },
             ),
             (r#"{"type":"disconnectConnector","id":"github"}"#, PhoneMsg::DisconnectConnector { id: "github".into() }),
@@ -2033,8 +2054,11 @@ mod tests {
             auth: Some(Auth::ApiKey),
             api_key: Some(ApiKey::new("sk-very-secret")),
             header: None,
+            client_id: Some("abc".into()),
+            client_secret: Some(ApiKey::new("cs-very-secret")),
         };
-        assert!(!format!("{message:?}").contains("sk-very-secret"));
+        let printed = format!("{message:?}");
+        assert!(!printed.contains("sk-very-secret") && !printed.contains("cs-very-secret"));
     }
 
     #[test]

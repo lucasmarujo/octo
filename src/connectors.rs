@@ -97,6 +97,12 @@ pub struct CatalogEntry {
     pub transport: Transport,
     pub auth: Auth,
     pub docs: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub scopes: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_id: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub needs_app: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Eq)]

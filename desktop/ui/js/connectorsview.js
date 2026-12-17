@@ -10,7 +10,7 @@ import { toast } from './toast.js';
 import { invoke, send } from './transport.js';
 import {
   ALL_CATEGORIES, AUTH_API_KEY, AUTH_NONE, AUTH_OAUTH, CONNECTORS_TAB, LOGIN_POLL_MS, MAX_CONNECTOR_NAME, SEARCH_DEBOUNCE_MS, TEST_WAIT_MS,
-  agoText, authLabel, categoriesOf, categoryLabel, clockText, connectMessage, connectedRows, connectionByUrl, connectionFor, connectorState, connectorsMessage, connectorsOf, disconnectMessage,
+  APP_CALLBACK, agoText, authLabel, categoriesOf, categoryLabel, clockText, connectMessage, connectedRows, connectionByUrl, connectionFor, connectorState, connectorsMessage, connectorsOf, disconnectMessage,
   enabledMessage, filterCatalog, hostOf, isCustom, keyProblem, loginBaseline, loginDone, loginLeft, needsLoginCount, testMessage, usedByText, workingCount,
 } from './connectors.js';
 
@@ -18,10 +18,9 @@ const CUSTOM_MARK = 'custom-';
 const GITHUB = 'github';
 const GITHUB_TOKEN_DOCS = 'https://docs.github.com/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens';
 const X = 'x';
-const X_TOKEN_DOCS = 'https://docs.x.com/tools/mcp';
+const APP_CONSOLES = { [X]: 'https://developer.x.com/en/portal/dashboard' };
 const KEY_GUIDES = {
   [GITHUB]: { label: 'GitHub personal access token', link: GITHUB_TOKEN_DOCS, how: 'How to create a GitHub token' },
-  [X]: { label: 'X access token', link: X_TOKEN_DOCS, how: 'How to get an X token' },
 };
 
 const store = { catalog: [], connections: [], loaded: false };
@@ -182,10 +181,28 @@ function copyLink(url, button) {
   }, () => toast(t('Could not copy the link.'), 'warn'));
 }
 
+function appFields() {
+  const { app, target } = flow;
+  const saved = Boolean(connectionFor(store.connections, target.id));
+  const clientId = h('input', { class: 'field', type: 'text', spellcheck: 'false', autocomplete: 'off', value: app.clientId, placeholder: saved ? t('Saved') : '', 'aria-label': 'Client ID', oninput: (event) => { app.clientId = event.target.value; } });
+  const clientSecret = h('input', { class: 'field connector-key', type: 'password', spellcheck: 'false', autocomplete: 'off', value: app.clientSecret, 'aria-label': 'Client secret', oninput: (event) => { app.clientSecret = event.target.value; } });
+  const consoleUrl = Object.hasOwn(APP_CONSOLES, target.id) ? APP_CONSOLES[target.id] : target.docs;
+  return h(
+    'div',
+    { class: 'connector-fields' },
+    h('p', { class: 'dialog-text' }, t('{name} asks for an app of your own, made once in its developer console with this callback:', { name: target.name })),
+    h('div', { class: 'connector-link-row' }, h('input', { class: 'field connector-link-url mono', type: 'text', readonly: true, value: APP_CALLBACK, 'aria-label': t('Callback URL'), onfocus: (event) => event.target.select() }), h('button', { class: 'button', type: 'button', onclick: (event) => copyLink(APP_CALLBACK, event.currentTarget) }, svg(ICON_COPY), h('span', null, t('Copy')))),
+    consoleUrl ? h('button', { class: 'link-button', type: 'button', onclick: () => invoke('open_link', { url: consoleUrl }).catch((err) => toast(String(err), 'warn')) }, t('Open the developer console')) : null,
+    labeled('Client ID', clientId, saved ? t('Empty keeps the saved app') : null),
+    labeled(t('Client secret (optional)'), clientSecret, t('Stored in your system keychain. Never written to a bot folder or to logs.')),
+  );
+}
+
 function oauthBody() {
   const host = hostOf(flow.target.url);
   if (flow.step === 'start') {
     return [
+      flow.target.needsApp ? appFields() : null,
       h('p', { class: 'connector-note' }, svg(ICON_LOCK), h('span', null, t('You sign in on {host}. Octo never sees your password and keeps the token in your system keychain.', { host }))),
       h('p', { class: 'dialog-text' }, t('Your bots and agents will be able to use what this account allows. You can turn it off per bot.')),
     ];
@@ -251,12 +268,15 @@ function startOAuth() {
   flow.problem = '';
   clearInterval(flowTimer);
   flowTimer = setInterval(tickFlow, 1000);
-  send(target.id ? connectMessage({ id: target.id }) : connectMessage({ url: target.url, name: target.name, auth: AUTH_OAUTH }));
+  const app = target.needsApp ? { clientId: flow.app.clientId.trim(), clientSecret: flow.app.clientSecret.trim() } : {};
+  send(target.id ? connectMessage({ id: target.id, ...app }) : connectMessage({ url: target.url, name: target.name, auth: AUTH_OAUTH }));
   drawFlow();
 }
 
 function openOAuth(target) {
-  flow = { kind: 'oauth', target: { ...target }, step: 'start', awaiting: false, ticks: 0 };
+  const entry = store.catalog.find((one) => one.id === target.id);
+  const needsApp = Boolean(entry && entry.needs_app && !entry.client_id);
+  flow = { kind: 'oauth', target: { ...target, needsApp, docs: entry ? entry.docs : '' }, step: 'start', awaiting: false, ticks: 0, app: { clientId: '', clientSecret: '' } };
   drawFlow();
 }
 

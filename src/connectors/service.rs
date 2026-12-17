@@ -6,7 +6,7 @@ use super::connections::{
     self, ACCESS_TOKEN, API_KEY, CLIENT_SECRET, Connection, ConnectionView, REFRESH_TOKEN, Registration, Status,
 };
 use super::mcp_client::{self, Problem};
-use super::oauth::{self, Login, RefreshError, Tokens};
+use super::oauth::{self, App, Login, RefreshError, Tokens};
 use super::{ApiKey, Auth, CatalogEntry, Transport, load, parse_custom_url};
 use crate::orchestrator::relay;
 use crate::paths::Home;
@@ -29,6 +29,8 @@ const BAD_HEADER: &str = "the header name can only have letters, digits and dash
 const NO_LOGIN_NEEDED: &str = "this connector does not use OAuth";
 const DISABLED: &str = "that connector is disabled";
 const BAD_NAME: &str = "a connector name can have up to 60 characters";
+const BAD_CLIENT_ID: &str = "the Client ID must be one word of at most 200 characters";
+const MAX_CLIENT_ID_CHARS: usize = 200;
 
 pub fn needs_login(id: &str) -> String {
     format!("the login of {id} expired; sign in again with: octo connector add {id}")
@@ -49,6 +51,15 @@ pub struct Resolved {
     pub url: String,
     pub transport: Transport,
     pub auth: Auth,
+    pub scopes: Vec<String>,
+    pub client_id: Option<String>,
+    pub needs_app: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct GivenApp {
+    pub client_id: String,
+    pub client_secret: Option<ApiKey>,
 }
 
 fn from_entry(entry: &CatalogEntry) -> Resolved {
@@ -58,6 +69,22 @@ fn from_entry(entry: &CatalogEntry) -> Resolved {
         url: entry.url.clone(),
         transport: entry.transport,
         auth: entry.auth,
+        scopes: entry.scopes.clone(),
+        client_id: entry.client_id.clone(),
+        needs_app: entry.needs_app,
+    }
+}
+
+fn from_connection(connection: &Connection) -> Resolved {
+    Resolved {
+        id: connection.id.clone(),
+        name: connection.name.clone(),
+        url: connection.url.clone(),
+        transport: connection.transport,
+        auth: connection.auth,
+        scopes: Vec::new(),
+        client_id: None,
+        needs_app: false,
     }
 }
 
@@ -80,13 +107,7 @@ pub fn resolve(home: &Home, id: Option<&str>, url: Option<&str>, name: Option<&s
                 let known = connections::load(home);
                 match (catalog.iter().find(|entry| entry.id == id), known.find(id)) {
                     (Some(entry), _) => from_entry(entry),
-                    (None, Some(connection)) => Resolved {
-                        id: connection.id.clone(),
-                        name: connection.name.clone(),
-                        url: connection.url.clone(),
-                        transport: connection.transport,
-                        auth: connection.auth,
-                    },
+                    (None, Some(connection)) => from_connection(connection),
                     (None, None) => return Err(format!("\"{id}\" is not in the catalog; add it with its URL")),
                 }
             }
@@ -95,17 +116,20 @@ pub fn resolve(home: &Home, id: Option<&str>, url: Option<&str>, name: Option<&s
                 let known = connections::load(home);
                 match (catalog.iter().find(|entry| entry.url.eq_ignore_ascii_case(&url)), known.find_by_url(&url)) {
                     (Some(entry), _) => from_entry(entry),
-                    (None, Some(connection)) => Resolved {
-                        id: connection.id.clone(),
-                        name: connection.name.clone(),
-                        url: connection.url.clone(),
-                        transport: connection.transport,
-                        auth: connection.auth,
-                    },
+                    (None, Some(connection)) => from_connection(connection),
                     (None, None) => {
                         let (_, id) = connections::edit(home, |all| Ok(all.next_custom_id()))?;
                         let host = super::http::host_of(&url).to_string();
-                        Resolved { id, name: host, url, transport: Transport::StreamableHttp, auth: Auth::Oauth }
+                        Resolved {
+                            id,
+                            name: host,
+                            url,
+                            transport: Transport::StreamableHttp,
+                            auth: Auth::Oauth,
+                            scopes: Vec::new(),
+                            client_id: None,
+                            needs_app: false,
+                        }
                     }
                 }
             }
@@ -208,11 +232,59 @@ impl PendingLogin {
     }
 }
 
-pub fn begin_login(resolved: Resolved) -> Result<PendingLogin, String> {
+fn clean_client_id(client_id: &str) -> Result<String, String> {
+    let client_id = client_id.trim();
+    let valid = !client_id.is_empty()
+        && client_id.chars().count() <= MAX_CLIENT_ID_CHARS
+        && !client_id.chars().any(|c| c.is_control() || c.is_whitespace());
+    if valid { Ok(client_id.to_string()) } else { Err(BAD_CLIENT_ID.to_string()) }
+}
+
+pub fn app_for(
+    home: &Home,
+    vault: &Vault,
+    resolved: &Resolved,
+    given: Option<GivenApp>,
+    port: u16,
+) -> Result<Option<App>, String> {
+    if let Some(given) = given {
+        let client_secret = match given.client_secret.filter(|secret| !secret.expose().trim().is_empty()) {
+            Some(secret) => {
+                clean_key(&secret)?;
+                Some(Secret::new(secret.expose().trim()))
+            }
+            None => None,
+        };
+        return Ok(Some(App { client_id: clean_client_id(&given.client_id)?, client_secret, port }));
+    }
+    if let Some(client_id) = &resolved.client_id {
+        return Ok(Some(App { client_id: client_id.clone(), client_secret: None, port }));
+    }
+    if !resolved.needs_app {
+        return Ok(None);
+    }
+    match connections::load(home).find(&resolved.id).and_then(|connection| connection.registration.clone()) {
+        Some(registration) => Ok(Some(App {
+            client_id: registration.client_id,
+            client_secret: vault.get(&secret_name(&resolved.id, CLIENT_SECRET)).map_err(problem)?,
+            port,
+        })),
+        None => Err(needs_app(&resolved.name, port)),
+    }
+}
+
+pub fn needs_app(name: &str, port: u16) -> String {
+    format!(
+        "{name} does not let Octo sign up on its own: make an app in its developer console with {} as the callback, then give its Client ID",
+        oauth::app_redirect(port)
+    )
+}
+
+pub fn begin_login(resolved: Resolved, app: Option<App>) -> Result<PendingLogin, String> {
     if resolved.auth != Auth::Oauth {
         return Err(NO_LOGIN_NEEDED.to_string());
     }
-    Ok(PendingLogin { login: Login::begin(&resolved.url)?, resolved })
+    Ok(PendingLogin { login: Login::begin(&resolved.url, app, &resolved.scopes)?, resolved })
 }
 
 fn expiry(tokens: &Tokens, now: u64) -> Option<u64> {
@@ -257,6 +329,7 @@ pub fn finish_login(
         token_endpoint: login.metadata().token_endpoint.clone(),
         revocation_endpoint: login.metadata().revocation_endpoint.clone(),
         resource: login.metadata().resource.clone(),
+        secret_in_header: login.metadata().secret_in_header,
     });
     save(home, connection)
 }
@@ -316,6 +389,7 @@ fn renew(home: &Home, vault: &Vault, id: &str, now: u64) -> Result<Secret, Strin
         &registration.token_endpoint,
         &registration.client_id,
         client_secret.as_ref(),
+        registration.secret_in_header,
         &refresh_token,
         &registration.resource,
     ) {
@@ -469,12 +543,67 @@ mod tests {
     }
 
     fn sign_in(home: &Home, vault: &Vault, fake: &Fake) -> ConnectionView {
-        let pending = begin_login(custom(home, &fake.mcp_url())).unwrap();
+        let pending = begin_login(custom(home, &fake.mcp_url()), None).unwrap();
         let url = pending.url().to_string();
         let browser = thread::spawn(move || crate::connectors::fake::browse(&url).unwrap());
         let view = finish_login(home, vault, pending, None, Duration::from_secs(10)).unwrap();
         assert_eq!(browser.join().unwrap(), 200);
         view
+    }
+
+    #[test]
+    fn x_signs_in_with_an_app_given_once_and_reuses_it_on_the_next_login() {
+        let home = temp_home("own-app");
+        let vault = vault(&home);
+        let x = resolve(&home, Some("x"), None, None).unwrap();
+        assert_eq!(x.auth, Auth::Oauth, "X signs in with OAuth, never an access token");
+        assert!(x.needs_app && x.scopes.contains(&"offline.access".to_string()), "{:?}", x.scopes);
+        let err = app_for(&home, &vault, &x, None, oauth::APP_CALLBACK_PORT).unwrap_err();
+        assert!(err.contains("http://127.0.0.1:8737/callback") && err.contains("Client ID"), "{err}");
+        let given = GivenApp { client_id: " abc ".into(), client_secret: Some(ApiKey::new(" s ")) };
+        let app = app_for(&home, &vault, &x, Some(given), oauth::APP_CALLBACK_PORT).unwrap().unwrap();
+        assert_eq!((app.client_id.as_str(), app.port), ("abc", oauth::APP_CALLBACK_PORT));
+        assert_eq!(app.client_secret.unwrap().expose(), "s");
+        let blank = GivenApp { client_id: "abc".into(), client_secret: Some(ApiKey::new("  ")) };
+        assert!(app_for(&home, &vault, &x, Some(blank), 1).unwrap().unwrap().client_secret.is_none());
+        for bad in ["", "a b", "a\nb"] {
+            let given = GivenApp { client_id: bad.into(), client_secret: None };
+            assert_eq!(app_for(&home, &vault, &x, Some(given), 1).unwrap_err(), BAD_CLIENT_ID);
+        }
+        let mut built_in = x.clone();
+        built_in.client_id = Some("octo-app".into());
+        let app = app_for(&home, &vault, &built_in, None, 1).unwrap().unwrap();
+        assert_eq!((app.client_id.as_str(), app.client_secret.is_none()), ("octo-app", true), "nobody opens a console");
+        let linear = resolve(&home, Some("linear"), None, None).unwrap();
+        assert!(
+            app_for(&home, &vault, &linear, None, 1).unwrap().is_none(),
+            "a server that signs Octo up needs no app"
+        );
+
+        let fake = oauth_fake(Options {
+            no_dcr: true,
+            app_client: Some("my-app".into()),
+            app_secret: Some("s3cret".into()),
+            ..Options::default()
+        });
+        let mut mine = custom(&home, &fake.mcp_url());
+        mine.needs_app = true;
+        let free =
+            std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap().local_addr().unwrap().port();
+        let given = GivenApp { client_id: "my-app".into(), client_secret: Some(ApiKey::new("s3cret")) };
+        let app = app_for(&home, &vault, &mine, Some(given), free).unwrap();
+        let pending = begin_login(mine.clone(), app).unwrap();
+        let url = pending.url().to_string();
+        let browser = thread::spawn(move || crate::connectors::fake::browse(&url).unwrap());
+        let view = finish_login(&home, &vault, pending, None, Duration::from_secs(10)).unwrap();
+        assert_eq!(browser.join().unwrap(), 200);
+        assert_eq!(view.status, Status::Connected);
+        let saved = connections::load(&home).find(&mine.id).cloned().unwrap().registration.unwrap();
+        assert_eq!(saved.client_id, "my-app");
+        assert!(saved.secret_in_header, "the server takes the secret in the header");
+        let again = app_for(&home, &vault, &mine, None, free).unwrap().unwrap();
+        assert_eq!(again.client_id, "my-app", "signing in again needs nothing typed");
+        assert_eq!(again.client_secret.unwrap().expose(), "s3cret");
     }
 
     fn oauth_fake(options: Options) -> Fake {
@@ -630,7 +759,7 @@ mod tests {
         let home = temp_home("badstate");
         let vault = vault(&home);
         let fake = oauth_fake(Options::default());
-        let pending = begin_login(custom(&home, &fake.mcp_url())).unwrap();
+        let pending = begin_login(custom(&home, &fake.mcp_url()), None).unwrap();
         let (sender, lines) = mpsc::channel();
         sender.send("http://127.0.0.1:1/callback?code=x&state=wrong".to_string()).unwrap();
         let err = finish_login(&home, &vault, pending, Some(&lines), Duration::from_secs(5)).unwrap_err();

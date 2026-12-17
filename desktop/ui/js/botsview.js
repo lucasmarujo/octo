@@ -1112,12 +1112,12 @@ const countText = (sentence) => `${[...sentence].length} / ${MAX_SENTENCE}`;
 function describeInput() {
   const kinds = profileKinds(state.overview && state.overview.kinds);
   const counter = h('span', { class: 'describe-count' }, countText(describe.sentence));
-  const area = h('textarea', { class: 'describe-area', 'data-focus': '', maxlength: String(MAX_SENTENCE), spellcheck: 'false', 'aria-label': prompt, oninput: (event) => { describe.sentence = event.target.value; counter.textContent = countText(describe.sentence); } }, describe.sentence);
   const revising = Boolean(revisedBot());
   const examples = revising
     ? [t('Run every weekday at 9:00 instead'), t('Also post a summary on Slack'), t('Keep the report shorter'), t('Ask me before changing any file')]
     : [t('Summarize new issues every morning'), t('Check my docs for broken links each night'), t('Draft release notes every Friday'), t('Tell me about new security advisories')];
   const prompt = revising ? t('What should change in this bot?') : t('Describe what the bot should do, in one sentence');
+  const area = h('textarea', { class: 'describe-area', 'data-focus': '', maxlength: String(MAX_SENTENCE), spellcheck: 'false', 'aria-label': prompt, oninput: (event) => { describe.sentence = event.target.value; counter.textContent = countText(describe.sentence); } }, describe.sentence);
   const folder = h('input', { class: 'describe-folder-input', type: 'text', spellcheck: 'false', value: describe.folder, maxlength: String(MAX_BOT_FOLDER), placeholder: t('Choose a folder…'), 'aria-label': t('Project folder'), oninput: (event) => { describe.folder = event.target.value; } });
   const agent = h('select', { class: 'field', 'aria-label': t('Agent'), onchange: (event) => { describe.agent = event.target.value; } }, ...kinds.map((kind) => h('option', { value: kind, selected: kind === describe.agent }, label(kind))));
   const problem = h('p', { class: 'bots-problem', role: 'alert' });

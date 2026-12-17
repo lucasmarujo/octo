@@ -10,7 +10,8 @@ use super::local::refused;
 use super::{Local, Request};
 use crate::browser;
 use crate::cli::print_json;
-use crate::connectors::service::{self, LOGIN_TIMEOUT};
+use crate::connectors::oauth::APP_CALLBACK_PORT;
+use crate::connectors::service::{self, GivenApp, LOGIN_TIMEOUT};
 use crate::connectors::{self, ApiKey, Auth, Category};
 use crate::paths::Home;
 use crate::pwa::protocol::PhoneMsg;
@@ -48,6 +49,14 @@ pub struct ConnectorAdd {
     header: Option<String>,
     #[arg(long, help = "Do not open a browser; print the address to open anywhere and paste the answer here")]
     no_browser: bool,
+    #[arg(
+        long,
+        value_name = "ID",
+        help = "The Client ID of your own OAuth app, for a server Octo cannot sign up to on its own (like X); its callback is http://127.0.0.1:8737/callback"
+    )]
+    client_id: Option<String>,
+    #[arg(long, help = "Read the Client secret of that app from stdin (the secret is never taken as an argument)")]
+    client_secret_stdin: bool,
 }
 
 #[derive(Subcommand, Debug, PartialEq, Eq)]
@@ -141,12 +150,23 @@ impl ConnectorAdd {
         if self.header.is_some() && auth != Auth::ApiKey {
             return Err(refused("--header only goes with an API key".to_string()));
         }
+        if (self.client_id.is_some() || self.client_secret_stdin) && auth != Auth::Oauth {
+            return Err(refused("--client-id and --client-secret-stdin only go with OAuth".to_string()));
+        }
+        if self.client_secret_stdin && self.client_id.is_none() {
+            return Err(refused("--client-secret-stdin goes with --client-id".to_string()));
+        }
         let (id, url) =
             if self.target.contains(URL_MARK) { (None, Some(self.target)) } else { (Some(self.target), None) };
         Ok(match auth {
-            Auth::Oauth => {
-                Request::Local(Local::ConnectorLogin { id, url, name: self.name, no_browser: self.no_browser })
-            }
+            Auth::Oauth => Request::Local(Local::ConnectorLogin {
+                id,
+                url,
+                name: self.name,
+                no_browser: self.no_browser,
+                client_secret: if self.client_secret_stdin { Some(read_key(true)?) } else { None },
+                client_id: self.client_id,
+            }),
             Auth::ApiKey => Request::Message(PhoneMsg::ConnectConnector {
                 id,
                 url,
@@ -154,6 +174,8 @@ impl ConnectorAdd {
                 auth: Some(auth),
                 api_key: Some(read_key(self.api_key_stdin)?),
                 header: self.header,
+                client_id: None,
+                client_secret: None,
             }),
             Auth::None => Request::Message(PhoneMsg::ConnectConnector {
                 id,
@@ -162,6 +184,8 @@ impl ConnectorAdd {
                 auth: Some(auth),
                 api_key: None,
                 header: None,
+                client_id: None,
+                client_secret: None,
             }),
         })
     }
@@ -210,16 +234,21 @@ fn pasted_lines() -> Receiver<String> {
     lines
 }
 
-pub(super) fn login(
-    home: &Home,
-    id: Option<&str>,
-    url: Option<&str>,
-    name: Option<&str>,
-    no_browser: bool,
-    json: bool,
-) -> io::Result<()> {
-    let resolved = service::resolve(home, id, url, name).map_err(refused)?;
-    let pending = service::begin_login(resolved).map_err(refused)?;
+pub(super) struct LoginTarget {
+    pub(super) id: Option<String>,
+    pub(super) url: Option<String>,
+    pub(super) name: Option<String>,
+    pub(super) client_id: Option<String>,
+    pub(super) client_secret: Option<ApiKey>,
+}
+
+pub(super) fn login(home: &Home, target: LoginTarget, no_browser: bool, json: bool) -> io::Result<()> {
+    let resolved =
+        service::resolve(home, target.id.as_deref(), target.url.as_deref(), target.name.as_deref()).map_err(refused)?;
+    let vault = service::open_vault(home).map_err(refused)?;
+    let given = target.client_id.map(|client_id| GivenApp { client_id, client_secret: target.client_secret });
+    let app = service::app_for(home, &vault, &resolved, given, APP_CALLBACK_PORT).map_err(refused)?;
+    let pending = service::begin_login(resolved, app).map_err(refused)?;
     eprintln!("Sign in at this address:\n{}", pending.url());
     if no_browser {
         eprintln!("When the browser ends on a page that does not load, paste its address here and press Enter.");
@@ -228,7 +257,6 @@ pub(super) fn login(
         eprintln!("Waiting for the browser...");
     }
     let lines = (no_browser || io::stdin().is_terminal()).then(pasted_lines);
-    let vault = service::open_vault(home).map_err(refused)?;
     let view = service::finish_login(home, &vault, pending, lines.as_ref(), LOGIN_TIMEOUT).map_err(refused)?;
     if json {
         return print_json(&view);
@@ -299,7 +327,17 @@ mod tests {
         let Request::Local(local) = request(&["add", "linear", "--no-browser"], "must-not-be-read").unwrap() else {
             panic!("not local")
         };
-        assert_eq!(local, Local::ConnectorLogin { id: Some("linear".into()), url: None, name: None, no_browser: true });
+        assert_eq!(
+            local,
+            Local::ConnectorLogin {
+                id: Some("linear".into()),
+                url: None,
+                name: None,
+                no_browser: true,
+                client_id: None,
+                client_secret: None
+            }
+        );
         let Request::Local(local) = request(&["add", "https://mcp.example.com/mcp", "--name", "Mine"], "").unwrap()
         else {
             panic!("not local")
@@ -310,9 +348,38 @@ mod tests {
                 id: None,
                 url: Some("https://mcp.example.com/mcp".into()),
                 name: Some("Mine".into()),
-                no_browser: false
+                no_browser: false,
+                client_id: None,
+                client_secret: None
             }
         );
+    }
+
+    #[test]
+    fn the_client_id_of_an_own_app_signs_in_and_its_secret_only_comes_from_stdin() {
+        let Request::Local(local) =
+            request(&["add", "x", "--client-id", "abc", "--client-secret-stdin"], "the-secret").unwrap()
+        else {
+            panic!("not local")
+        };
+        assert_eq!(
+            local,
+            Local::ConnectorLogin {
+                id: Some("x".into()),
+                url: None,
+                name: None,
+                no_browser: false,
+                client_id: Some("abc".into()),
+                client_secret: Some(ApiKey::new("the-secret"))
+            }
+        );
+        let Request::Local(local) = request(&["add", "x", "--client-id", "abc"], "must-not-be-read").unwrap() else {
+            panic!("not local")
+        };
+        assert!(matches!(local, Local::ConnectorLogin { client_secret: None, .. }));
+        assert!(Probe::try_parse_from(["connector", "add", "x", "--client-secret", "s"]).is_err());
+        assert!(request(&["add", "x", "--client-secret-stdin"], "s").is_err(), "a secret needs its client id");
+        assert!(request(&["add", "github", "--client-id", "abc"], "k").is_err(), "an API key server has no app");
     }
 
     #[test]
@@ -326,6 +393,8 @@ mod tests {
                 auth: Some(Auth::ApiKey),
                 api_key: Some(ApiKey::new("typed-key")),
                 header: Some("X-Api-Key".into()),
+                client_id: None,
+                client_secret: None,
             }
         );
         assert!(Probe::try_parse_from(["connector", "add", "x", "--api-key", "secret"]).is_err());
@@ -351,6 +420,8 @@ mod tests {
                 auth: Some(Auth::None),
                 api_key: None,
                 header: None,
+                client_id: None,
+                client_secret: None,
             }
         );
     }

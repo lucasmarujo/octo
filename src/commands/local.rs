@@ -8,7 +8,7 @@ use super::device::DeviceCommand;
 use super::media::MediaCommand;
 use crate::agent_updates;
 use crate::cli::print_json;
-use crate::connectors::Category;
+use crate::connectors::{ApiKey, Category};
 use crate::defender;
 use crate::install;
 use crate::model::{AgentId, AgentKind, DEFAULT_SESSION};
@@ -70,21 +70,43 @@ pub enum DefenderCommand {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Local {
     ShowSettings,
-    SetSetting { key: String, value: String },
+    SetSetting {
+        key: String,
+        value: String,
+    },
     ListAgents,
-    InstallAgent { kind: AgentKind, session: String },
+    InstallAgent {
+        kind: AgentKind,
+        session: String,
+    },
     RecheckAgents,
     AgentVersion(AgentKind),
     AgentUpdates,
-    UpdateAgent { kind: AgentKind, session: String },
+    UpdateAgent {
+        kind: AgentKind,
+        session: String,
+    },
     DefenderStatus,
     DefenderExclude,
     DefenderSkip,
-    CommitInfo { agent: AgentId, hash: String },
+    CommitInfo {
+        agent: AgentId,
+        hash: String,
+    },
     Device(DeviceCommand),
     Media(MediaCommand),
-    ConnectorCatalog { query: String, category: Option<Category> },
-    ConnectorLogin { id: Option<String>, url: Option<String>, name: Option<String>, no_browser: bool },
+    ConnectorCatalog {
+        query: String,
+        category: Option<Category>,
+    },
+    ConnectorLogin {
+        id: Option<String>,
+        url: Option<String>,
+        name: Option<String>,
+        no_browser: bool,
+        client_id: Option<String>,
+        client_secret: Option<ApiKey>,
+    },
 }
 
 impl SettingsCommand {
@@ -264,11 +286,9 @@ impl Local {
             Local::Device(command) => command.run(hub, json),
             Local::Media(command) => command.run(hub.store().home(), json),
             Local::ConnectorCatalog { query, category } => super::connector::catalog(&query, category, json),
-            Local::ConnectorLogin { id, url, name, no_browser } => super::connector::login(
+            Local::ConnectorLogin { id, url, name, no_browser, client_id, client_secret } => super::connector::login(
                 hub.store().home(),
-                id.as_deref(),
-                url.as_deref(),
-                name.as_deref(),
+                super::connector::LoginTarget { id, url, name, client_id, client_secret },
                 no_browser,
                 json,
             ),

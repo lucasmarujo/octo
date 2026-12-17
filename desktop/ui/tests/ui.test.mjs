@@ -2504,14 +2504,17 @@ test('the overview and Octo are fixed tabs above the sidebar and leave the strip
   assert.match(tabs, /const ids = \[\.\.\.Object\.keys\(actions\.pages\)\.filter\(\(id\) => !FIXED_TABS\.includes\(id\)\), \.\.\.agents\(\)\.map\(\(agent\) => agent\.id\)\];/, 'nor offers it in the tabs menu');
   assert.match(tabs, /\$\('open-overview'\)\.setAttribute\('aria-current', String\(state\.active === null\)\);\n\s*\$\('open-overview'\)\.classList\.toggle\('active', state\.active === null\);/, 'the overview tab is marked while it is on screen');
   const html = readFileSync(join(REPO, 'desktop/ui/index.html'), 'utf8');
-  assert.match(html, /<header class="titlebar" data-tauri-drag-region>\s*<nav class="fixed-tabs"[^>]*data-tauri-drag-region>\s*<button id="open-octo" class="tab fixed-tab" type="button" aria-current="false">[\s\S]*?<button id="open-overview" class="tab fixed-tab active" type="button" aria-current="true">[\s\S]*?<\/nav>\s*<nav id="tabs" class="tabs"/, 'the two fixed tabs open the title bar, Octo first, before the tabs of the agents');
+  assert.match(html, /<header class="titlebar" data-tauri-drag-region>\s*<nav class="fixed-tabs"[^>]*data-tauri-drag-region>\s*<button id="open-octo" class="fixed-tab" type="button" aria-current="false">[\s\S]*?<button id="open-overview" class="fixed-tab active" type="button" aria-current="true">[\s\S]*?<\/nav>\s*<nav id="tabs" class="tabs"/, 'the two fixed tabs open the title bar, Octo first, before the tabs of the agents');
   const sidebarHtml = html.slice(html.indexOf('<aside class="sidebar">'), html.indexOf('</aside>'));
   assert.doesNotMatch(sidebarHtml, /open-overview|open-octo/, 'and are not entries of the sidebar');
   const css = readFileSync(join(REPO, 'desktop/ui/styles.css'), 'utf8');
   assert.match(css, /\.fixed-tabs \{[^}]*width: var\(--sidebar\);[^}]*border-right: 1px solid var\(--color-border\);[^}]*\}/, 'as wide as the sidebar, so its line runs up to the top of the window');
-  assert.match(css, /\.tab\.fixed-tab \{ position: relative; z-index: 1; flex: 1 1 0; justify-content: center; min-width: 0; \}/, 'the two share the whole width of the sidebar');
-  assert.match(css, /:root\[data-sidebar="collapsed"\] \.fixed-tabs, :root\[data-sidebar="closing"\] \.fixed-tabs \{ width: 56px;/, 'and shrinking with it');
-  assert.match(css, /:root\[data-sidebar="collapsed"\] \.fixed-tab \.tab-label, [^{]*\{ display: none; \}/, 'to just their icons');
+  assert.match(css, /\.fixed-tab \{ display: flex; flex: 1 1 0;[^}]*border-radius: 8px; color: var\(--color-text-muted\);/, 'the two share the whole width of the sidebar, flat, with no tab shape');
+  assert.match(css, /\.fixed-tabs \{[^}]*background: var\(--color-bg\);/, 'in the tone of the sidebar');
+  assert.match(css, /\.fixed-tab:hover \{ background: var\(--color-surface\); color: var\(--color-text\); \}/, 'lit only on hover');
+  assert.match(css, /:root\[data-sidebar="collapsed"\] \.fixed-tabs \{ position: absolute; top: 0; left: 0; flex-direction: column;[^}]*width: 56px;/, 'collapsed, they stack one under the other at the top of the sidebar column');
+  assert.match(css, /:root\[data-sidebar="collapsed"\] \.sidebar \{ padding: 58px 0 0; \}/, 'and the sidebar makes room for them');
+  assert.match(css, /:root\[data-sidebar="collapsed"\] \.fixed-tab \.tab-label \{ display: none; \}/, 'to just their icons');
   assert.match(css, /:root\[data-sidebar="closing"\] \.fixed-tabs, :root\[data-sidebar="opening"\] \.fixed-tabs \{ transition: width var\(--motion-slow\)/, 'at the pace of the sidebar');
 });
 
@@ -3645,7 +3648,7 @@ test('Bypass is confirmed in plain words before the default mode or a project go
 
 test('Octo is a fixed tab, with a view of its own and no cost while it is off', async () => {
   const html = readFileSync(join(REPO, 'desktop/ui/index.html'), 'utf8');
-  assert.match(html, /<button id="open-octo" class="tab fixed-tab" type="button" aria-current="false">\s*<span class="orchestrator-tile fixed-tab-icon"><span class="octo-mark"><\/span><\/span>\s*<span class="tab-label" data-i18n="Octo">Octo<\/span>\s*<span id="octo-mode" class="tab-badge" hidden><\/span>\s*<\/button>/, 'a fixed tab with the Octo O, its name and what waits for it');
+  assert.match(html, /<button id="open-octo" class="fixed-tab" type="button" aria-current="false">\s*<span class="orchestrator-tile fixed-tab-icon"><span class="octo-mark"><\/span><\/span>\s*<span class="tab-label" data-i18n="Octo">Octo<\/span>\s*<span id="octo-mode" class="tab-badge" hidden><\/span>\s*<\/button>/, 'a fixed tab with the Octo O, its name and what waits for it');
   assert.match(html, /<section id="octo-view" class="octo" hidden><\/section>/);
   const main = readFileSync(join(REPO, 'desktop/ui/js/main.js'), 'utf8');
   assert.match(main, /const VIEWS = \['overview', 'agent-view', 'help-view', 'settings-view', 'octo-view', 'spend-view', 'connectors-view', 'bots-view'\];/);
@@ -6761,12 +6764,29 @@ test('every connector action sends the message of the phone protocol, and nothin
     [disconnectMessage('github'), '{"type":"disconnectConnector","id":"github"}'],
     [enabledMessage('github', false), '{"type":"setConnectorEnabled","id":"github","enabled":false}'],
     [testMessage('github'), '{"type":"testConnector","id":"github"}'],
+    [connectMessage({ id: 'x', clientId: 'abc', clientSecret: 's' }), '{"type":"connectConnector","id":"x","clientId":"abc","clientSecret":"s"}'],
   ];
   for (const [message, text] of literals) {
     assert.equal(JSON.stringify(message), text);
     assert.ok(protocol.includes(`r#"${text}"#`), `the core does not parse ${text}`);
   }
   assert.deepEqual(connectMessage({ id: 'exa', apiKey: '', header: '', name: '' }), { type: 'connectConnector', id: 'exa' }, 'empty fields are not sent');
+  assert.deepEqual(connectMessage({ id: 'x', clientId: '', clientSecret: 's' }), { type: 'connectConnector', id: 'x' }, 'a secret never goes without its client id');
+});
+
+test('X signs in with OAuth through an app of the user, asking its Client ID once with the callback to copy', async () => {
+  const catalog = JSON.parse(rust('src/connectors/catalog.json'));
+  const x = catalog.find((entry) => entry.id === 'x');
+  assert.equal(x.auth, 'oauth', 'X has no access token to paste');
+  assert.equal(x.needs_app, true);
+  assert.ok(x.scopes.includes('offline.access'), 'it stays signed in past two hours');
+  const { APP_CALLBACK } = await import('../js/connectors.js');
+  assert.equal(APP_CALLBACK, 'http://127.0.0.1:8737/callback');
+  assert.ok(rust('src/connectors/oauth.rs').includes('pub const APP_CALLBACK_PORT: u16 = 8737;'), 'the same port the core listens on');
+  const view = rust('desktop/ui/js/connectorsview.js');
+  assert.match(view, /flow\.target\.needsApp \? appFields\(\) : null/, 'the start of the sign-in asks for the app');
+  assert.match(view, /entry\.needs_app && !entry\.client_id/, 'an app built into Octo asks nothing');
+  assert.doesNotMatch(view, /X access token/);
 });
 
 test('only computers with the connectors are asked, and an older remote computer is sent nothing', async (context) => {
@@ -8045,4 +8065,12 @@ test('a bot runs inside its own chat: a run is tagged in the chat, shown while i
   assert.match(css, /\.bot-run-tag \{/);
   const i18n = readFileSync(join(REPO, 'desktop/ui/js/i18n.js'), 'utf8');
   for (const key of ['Running its task…', 'Run']) assert.ok(i18n.includes(`'${key}':`), key);
+});
+
+test('describing a bot and editing one with AI build the sentence box only after its label exists', () => {
+  const view = rust('desktop/ui/js/botsview.js');
+  const body = view.slice(view.indexOf('function describeInput()'), view.indexOf('\n}\n', view.indexOf('function describeInput()')));
+  const declared = body.indexOf('const prompt =');
+  assert.ok(declared > 0, 'the label of the box');
+  assert.ok(declared < body.indexOf("'aria-label': prompt"), 'reading it earlier throws and the click opens nothing');
 });

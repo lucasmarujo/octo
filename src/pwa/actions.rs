@@ -14,7 +14,8 @@ use crate::channels;
 use crate::chat::{self, ChatPage};
 use crate::cli::DEFAULT_SIZE;
 use crate::client;
-use crate::connectors::service;
+use crate::connectors::oauth::APP_CALLBACK_PORT;
+use crate::connectors::service::{self, GivenApp};
 use crate::connectors::{self, ApiKey, Auth};
 use crate::groupchat;
 use crate::groups;
@@ -284,9 +285,10 @@ pub fn handle_from(hub: &Arc<Hub>, message: PhoneMsg, reply: &Sender<Event>, ori
             spawn("orkai-bot-revise", move || send_draft(hub.revise_bot(id, &change), &reply));
         }
         PhoneMsg::Connectors => send_connectors(hub, reply),
-        PhoneMsg::ConnectConnector { id, url, name, auth, api_key, header } => {
+        PhoneMsg::ConnectConnector { id, url, name, auth, api_key, header, client_id, client_secret } => {
             let (hub, reply) = (Arc::clone(hub), reply.clone());
-            let target = ConnectTarget { id, url, name, auth, api_key, header };
+            let app = client_id.map(|client_id| GivenApp { client_id, client_secret });
+            let target = ConnectTarget { id, url, name, auth, api_key, header, app };
             spawn("orkai-connector-add", move || connect_connector(&hub, target, reply));
         }
         PhoneMsg::DisconnectConnector { id } => {
@@ -556,6 +558,7 @@ struct ConnectTarget {
     auth: Option<Auth>,
     api_key: Option<ApiKey>,
     header: Option<String>,
+    app: Option<GivenApp>,
 }
 
 fn connect_connector(hub: &Hub, target: ConnectTarget, reply: Sender<Event>) {
@@ -564,8 +567,10 @@ fn connect_connector(hub: &Hub, target: ConnectTarget, reply: Sender<Event>) {
     let outcome = resolved.and_then(|resolved| {
         let auth = target.auth.unwrap_or(if target.api_key.is_some() { Auth::ApiKey } else { resolved.auth });
         if auth == Auth::Oauth {
+            let vault = service::open_vault(home)?;
+            let app = service::app_for(home, &vault, &resolved, target.app, APP_CALLBACK_PORT)?;
             let slot = claim_login(&resolved.id, Instant::now())?;
-            return service::begin_login(resolved).map(|pending| Some((pending, slot)));
+            return service::begin_login(resolved, app).map(|pending| Some((pending, slot)));
         }
         let vault = service::open_vault(home)?;
         service::connect_without_login(home, &vault, &resolved, auth, target.api_key.as_ref(), target.header.as_deref())

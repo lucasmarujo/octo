@@ -7,7 +7,7 @@ use std::thread;
 use std::time::Duration;
 
 use base64::Engine;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
@@ -29,6 +29,8 @@ pub struct Options {
     pub redirect: bool,
     pub wrong_issuer: bool,
     pub wrong_resource: bool,
+    pub app_client: Option<String>,
+    pub app_secret: Option<String>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -276,6 +278,7 @@ fn route(request: &Seen, context: &Context) -> Answer {
                 "token_endpoint": format!("{base}/token"),
                 "revocation_endpoint": format!("{base}/revoke"),
                 "code_challenge_methods_supported": ["S256"],
+                "token_endpoint_auth_methods_supported": ["none", "client_secret_basic"],
             });
             if !context.options.no_dcr {
                 meta["registration_endpoint"] = json!(format!("{base}/register"));
@@ -387,7 +390,8 @@ fn authorize(request: &Seen, context: &Context) -> Answer {
     let mut state = context.state.lock().unwrap();
     let client = query.get("client_id").cloned().unwrap_or_default();
     let redirect = query.get("redirect_uri").cloned().unwrap_or_default();
-    let known = state.registered.get(&client).is_some_and(|uris| uris.contains(&redirect));
+    let own_app = context.options.app_client.as_ref() == Some(&client) && redirect.starts_with("http://127.0.0.1:");
+    let known = own_app || state.registered.get(&client).is_some_and(|uris| uris.contains(&redirect));
     let valid = known
         && query.get("response_type").map(String::as_str) == Some("code")
         && query.get("code_challenge_method").map(String::as_str) == Some("S256")
@@ -426,6 +430,16 @@ fn token(request: &Seen, context: &Context) -> Answer {
         |error: &str| Answer::json(400, &json!({ "error": error, "error_description": "refused by the fake" }));
     if !form.get("resource").is_some_and(|resource| resource.ends_with("/mcp")) {
         return refused("invalid_target");
+    }
+    if let Some(secret) = &context.options.app_secret {
+        let client = context.options.app_client.clone().unwrap_or_default();
+        let basic = format!("Basic {}", STANDARD.encode(format!("{client}:{secret}")));
+        if request.header("authorization") != Some(basic.as_str()) || form.contains_key("client_secret") {
+            return Answer::json(
+                401,
+                &json!({ "error": "invalid_client", "error_description": "refused by the fake" }),
+            );
+        }
     }
     let mut state = context.state.lock().unwrap();
     match form.get("grant_type").map(String::as_str) {

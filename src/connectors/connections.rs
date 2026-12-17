@@ -49,6 +49,8 @@ pub struct Registration {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub revocation_endpoint: Option<String>,
     pub resource: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub secret_in_header: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -292,6 +294,7 @@ mod tests {
             token_endpoint: "https://a.example.com/token".into(),
             revocation_endpoint: None,
             resource: connection.url.clone(),
+            secret_in_header: false,
         });
         edit(&home, |all| all.upsert(connection.clone())).unwrap();
         let view = serde_json::to_string(&connection.view()).unwrap();

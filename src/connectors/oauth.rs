@@ -5,7 +5,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use base64::Engine;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
@@ -17,6 +17,9 @@ use crate::vault::Secret;
 
 const CLIENT_NAME: &str = "Octo";
 const CALLBACK_PATH: &str = "/callback";
+pub const APP_CALLBACK_PORT: u16 = 8737;
+const FORM: &str = "application/x-www-form-urlencoded";
+const SECRET_IN_HEADER: &str = "client_secret_basic";
 const ACCEPT_POLL: Duration = Duration::from_millis(50);
 const REQUEST_READ_TIMEOUT: Duration = Duration::from_secs(2);
 const MAX_REQUEST_BYTES: usize = 16 * 1024;
@@ -29,7 +32,7 @@ const LEGACY_AUTHORIZE: &str = "/authorize";
 const LEGACY_TOKEN: &str = "/token";
 const LEGACY_REGISTER: &str = "/register";
 const LOGIN_DONE: &str = "Octo is connected. You can close this tab.";
-const NO_REGISTRATION: &str = "this server does not allow Octo to sign up on its own (no dynamic client registration)";
+const NO_REGISTRATION: &str = "this server does not allow Octo to sign up on its own (no dynamic client registration): give the Client ID of an app you made for it";
 const NO_PKCE: &str = "this server does not support PKCE with S256, which Octo requires";
 const STATE_MISMATCH: &str = "the answer does not belong to this login (the state did not match)";
 const INSECURE: &str = "the server gave an address that is not secure";
@@ -42,6 +45,18 @@ pub struct Metadata {
     pub revocation_endpoint: Option<String>,
     pub scopes: Vec<String>,
     pub resource: String,
+    pub secret_in_header: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct App {
+    pub client_id: String,
+    pub client_secret: Option<Secret>,
+    pub port: u16,
+}
+
+pub fn app_redirect(port: u16) -> String {
+    format!("http://127.0.0.1:{port}{CALLBACK_PATH}")
 }
 
 #[derive(Clone, Debug)]
@@ -196,27 +211,31 @@ pub fn discover(mcp_url: &str) -> Result<Metadata, String> {
             .unwrap_or_default(),
     };
     let server = authorization_server(&issuer);
-    let (authorization_endpoint, token_endpoint, registration_endpoint, revocation_endpoint) = match &server {
-        Some(body) => {
-            let methods = body.get("code_challenge_methods_supported").and_then(Value::as_array);
-            if methods.is_some_and(|list| !list.iter().any(|method| method.as_str() == Some(PKCE_METHOD))) {
-                return Err(NO_PKCE.to_string());
+    let (authorization_endpoint, token_endpoint, registration_endpoint, revocation_endpoint, secret_in_header) =
+        match &server {
+            Some(body) => {
+                let methods = body.get("code_challenge_methods_supported").and_then(Value::as_array);
+                if methods.is_some_and(|list| !list.iter().any(|method| method.as_str() == Some(PKCE_METHOD))) {
+                    return Err(NO_PKCE.to_string());
+                }
+                let client_auth = body.get("token_endpoint_auth_methods_supported").and_then(Value::as_array);
+                (
+                    secure(&text_of(body, "authorization_endpoint").unwrap_or_default(), mcp_url)?,
+                    secure(&text_of(body, "token_endpoint").unwrap_or_default(), mcp_url)?,
+                    text_of(body, "registration_endpoint").map(|url| secure(&url, mcp_url)).transpose()?,
+                    text_of(body, "revocation_endpoint").map(|url| secure(&url, mcp_url)).transpose()?,
+                    client_auth.is_none_or(|list| list.iter().any(|method| method.as_str() == Some(SECRET_IN_HEADER))),
+                )
             }
-            (
-                secure(&text_of(body, "authorization_endpoint").unwrap_or_default(), mcp_url)?,
-                secure(&text_of(body, "token_endpoint").unwrap_or_default(), mcp_url)?,
-                text_of(body, "registration_endpoint").map(|url| secure(&url, mcp_url)).transpose()?,
-                text_of(body, "revocation_endpoint").map(|url| secure(&url, mcp_url)).transpose()?,
-            )
-        }
-        None if resource.is_none() => (
-            format!("{origin}{LEGACY_AUTHORIZE}"),
-            format!("{origin}{LEGACY_TOKEN}"),
-            Some(format!("{origin}{LEGACY_REGISTER}")),
-            None,
-        ),
-        None => return Err(format!("could not find how to sign in to {}", http::host_of(mcp_url))),
-    };
+            None if resource.is_none() => (
+                format!("{origin}{LEGACY_AUTHORIZE}"),
+                format!("{origin}{LEGACY_TOKEN}"),
+                Some(format!("{origin}{LEGACY_REGISTER}")),
+                None,
+                true,
+            ),
+            None => return Err(format!("could not find how to sign in to {}", http::host_of(mcp_url))),
+        };
     Ok(Metadata {
         authorization_endpoint,
         token_endpoint,
@@ -224,7 +243,28 @@ pub fn discover(mcp_url: &str) -> Result<Metadata, String> {
         revocation_endpoint,
         scopes,
         resource: mcp_url.to_string(),
+        secret_in_header,
     })
+}
+
+fn basic_auth(client_id: &str, secret: &Secret) -> String {
+    format!("Basic {}", STANDARD.encode(format!("{}:{}", http::encode(client_id), http::encode(secret.expose()))))
+}
+
+fn post_token<'a>(
+    endpoint: &str,
+    mut fields: Vec<(&'a str, &'a str)>,
+    client_id: &str,
+    secret: Option<&'a Secret>,
+    in_header: bool,
+) -> Result<http::Reply, String> {
+    let mut headers = vec![("Accept", "application/json".to_string())];
+    match secret {
+        Some(secret) if in_header => headers.push(("Authorization", basic_auth(client_id, secret))),
+        Some(secret) => fields.push(("client_secret", secret.expose())),
+        None => {}
+    }
+    http::post(endpoint, FORM, &headers, http::form(&fields).as_bytes())
 }
 
 fn register(metadata: &Metadata, redirect: &str) -> Result<(String, Option<Secret>), String> {
@@ -268,19 +308,18 @@ pub fn refresh(
     metadata_token_endpoint: &str,
     client_id: &str,
     client_secret: Option<&Secret>,
+    secret_in_header: bool,
     refresh_token: &Secret,
     resource: &str,
 ) -> Result<Tokens, RefreshError> {
-    let mut fields = vec![
+    let fields = vec![
         ("grant_type", "refresh_token"),
         ("refresh_token", refresh_token.expose()),
         ("client_id", client_id),
         ("resource", resource),
     ];
-    if let Some(secret) = client_secret {
-        fields.push(("client_secret", secret.expose()));
-    }
-    let reply = http::post_form(metadata_token_endpoint, &fields).map_err(RefreshError::Unavailable)?;
+    let reply = post_token(metadata_token_endpoint, fields, client_id, client_secret, secret_in_header)
+        .map_err(RefreshError::Unavailable)?;
     match reply.status {
         _ if reply.is_success() => parse_tokens(&reply).map_err(RefreshError::Rejected),
         400 | 401 => Err(RefreshError::Rejected(reason_of(&reply))),
@@ -370,14 +409,20 @@ pub struct Login {
 }
 
 impl Login {
-    pub fn begin(mcp_url: &str) -> Result<Self, String> {
-        let metadata = discover(mcp_url)?;
-        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
-            .map_err(|err| format!("could not listen for the login: {err}"))?;
+    pub fn begin(mcp_url: &str, app: Option<App>, scopes: &[String]) -> Result<Self, String> {
+        let mut metadata = discover(mcp_url)?;
+        if !scopes.is_empty() {
+            metadata.scopes = scopes.to_vec();
+        }
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, app.as_ref().map_or(0, |app| app.port)))
+            .map_err(|err| format!("could not listen for the login on 127.0.0.1: {err}"))?;
         listener.set_nonblocking(true).map_err(|err| err.to_string())?;
         let port = listener.local_addr().map_err(|err| err.to_string())?.port();
-        let redirect = format!("http://127.0.0.1:{port}{CALLBACK_PATH}");
-        let (client_id, client_secret) = register(&metadata, &redirect)?;
+        let redirect = app_redirect(port);
+        let (client_id, client_secret) = match app {
+            Some(app) => (app.client_id, app.client_secret),
+            None => register(&metadata, &redirect)?,
+        };
         let verifier = URL_SAFE_NO_PAD.encode(random_bytes::<32>().map_err(|err| err.to_string())?);
         let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
         let state = random_token().map_err(|err| err.to_string())?;
@@ -464,7 +509,7 @@ impl Login {
     }
 
     pub fn exchange(&self, code: &str) -> Result<Tokens, String> {
-        let mut fields = vec![
+        let fields = vec![
             ("grant_type", "authorization_code"),
             ("code", code),
             ("redirect_uri", self.redirect.as_str()),
@@ -472,10 +517,13 @@ impl Login {
             ("code_verifier", self.verifier.as_str()),
             ("resource", self.metadata.resource.as_str()),
         ];
-        if let Some(secret) = &self.client_secret {
-            fields.push(("client_secret", secret.expose()));
-        }
-        let reply = http::post_form(&self.metadata.token_endpoint, &fields)?;
+        let reply = post_token(
+            &self.metadata.token_endpoint,
+            fields,
+            &self.client_id,
+            self.client_secret.as_ref(),
+            self.metadata.secret_in_header,
+        )?;
         if !reply.is_success() {
             return Err(format!("the server refused the code: {}", reason_of(&reply)));
         }
@@ -499,7 +547,7 @@ mod tests {
     }
 
     fn sign_in(fake: &Fake) -> (Login, Tokens) {
-        let login = Login::begin(&fake.mcp_url()).unwrap();
+        let login = Login::begin(&fake.mcp_url(), None, &[]).unwrap();
         let browser = browse(login.url());
         let code = login.wait(None, Duration::from_secs(10)).unwrap();
         assert_eq!(browser.join().unwrap(), Some(200));
@@ -554,7 +602,7 @@ mod tests {
     #[test]
     fn a_wrong_verifier_or_a_reused_code_is_refused_by_the_server() {
         let fake = oauth(Options::default());
-        let login = Login::begin(&fake.mcp_url()).unwrap();
+        let login = Login::begin(&fake.mcp_url(), None, &[]).unwrap();
         let browser = browse(login.url());
         let code = login.wait(None, Duration::from_secs(10)).unwrap();
         browser.join().unwrap();
@@ -578,7 +626,7 @@ mod tests {
     #[test]
     fn an_answer_with_another_state_is_refused_and_the_login_keeps_waiting() {
         let fake = oauth(Options::default());
-        let login = Login::begin(&fake.mcp_url()).unwrap();
+        let login = Login::begin(&fake.mcp_url(), None, &[]).unwrap();
         let stolen = format!("{}?code=stolen&state=wrong", login.redirect);
         let missing = format!("{}?code=stolen", login.redirect);
         let real = format!("{}?code=real&state={}", login.redirect, login.state);
@@ -615,7 +663,7 @@ mod tests {
     #[test]
     fn a_refusal_from_the_server_is_reported() {
         let fake = oauth(Options::default());
-        let login = Login::begin(&fake.mcp_url()).unwrap();
+        let login = Login::begin(&fake.mcp_url(), None, &[]).unwrap();
         let callback = format!("{}?error=access_denied&error_description=no&state={}", login.redirect, login.state);
         let browser = browse(&callback);
         let err = login.wait(None, Duration::from_secs(10)).unwrap_err();
@@ -626,7 +674,7 @@ mod tests {
     #[test]
     fn other_requests_to_the_listener_are_ignored_until_the_callback_comes() {
         let fake = oauth(Options::default());
-        let login = Login::begin(&fake.mcp_url()).unwrap();
+        let login = Login::begin(&fake.mcp_url(), None, &[]).unwrap();
         let favicon = format!("{}/favicon.ico", login.redirect.trim_end_matches(CALLBACK_PATH));
         thread::scope(|scope| {
             let waiting = scope.spawn(|| login.wait(None, Duration::from_secs(10)));
@@ -639,7 +687,7 @@ mod tests {
     #[test]
     fn a_pasted_redirect_or_code_finishes_the_login_and_a_wrong_state_does_not() {
         let fake = oauth(Options::default());
-        let login = Login::begin(&fake.mcp_url()).unwrap();
+        let login = Login::begin(&fake.mcp_url(), None, &[]).unwrap();
         let (sender, lines) = mpsc::channel();
         sender.send(format!("{}?code=abc&state={}", login.redirect, login.state)).unwrap();
         assert_eq!(login.wait(Some(&lines), Duration::from_secs(5)).unwrap(), "abc");
@@ -653,16 +701,58 @@ mod tests {
     #[test]
     fn waiting_for_the_login_gives_up() {
         let fake = oauth(Options::default());
-        let login = Login::begin(&fake.mcp_url()).unwrap();
+        let login = Login::begin(&fake.mcp_url(), None, &[]).unwrap();
         let err = login.wait(None, Duration::from_millis(150)).unwrap_err();
         assert!(err.contains("in time"), "{err}");
     }
 
     #[test]
+    fn an_app_made_in_the_console_signs_in_on_its_fixed_callback_with_its_secret_in_the_header() {
+        let fake = oauth(Options {
+            no_dcr: true,
+            app_client: Some("my-app".into()),
+            app_secret: Some("s3cret".into()),
+            ..Options::default()
+        });
+        let free = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap().local_addr().unwrap().port();
+        let app = App { client_id: "my-app".into(), client_secret: Some(Secret::new("s3cret")), port: free };
+        let scopes = vec!["tweet.read".to_string(), "offline.access".to_string()];
+        let login = Login::begin(&fake.mcp_url(), Some(app), &scopes).unwrap();
+        assert_eq!(login.redirect, app_redirect(free), "the callback the app was made with");
+        assert_eq!(login.client_id(), "my-app");
+        assert!(fake.seen_at("/register").is_empty(), "no sign-up is tried");
+        let browser = browse(login.url());
+        let code = login.wait(None, Duration::from_secs(10)).unwrap();
+        assert_eq!(browser.join().unwrap(), Some(200));
+        let tokens = login.exchange(&code).unwrap();
+        let ask: std::collections::HashMap<String, String> =
+            http::query(&fake.seen_at("/authorize")[0].query).into_iter().collect();
+        assert_eq!(ask["scope"], "tweet.read offline.access", "the scopes the catalog asks for, not every one offered");
+        let exchange = &fake.seen_at("/token")[0];
+        assert!(!exchange.form().contains_key("client_secret"), "the secret never goes in the body");
+        assert_eq!(exchange.header("authorization").unwrap(), format!("Basic {}", STANDARD.encode("my-app:s3cret")));
+        let renewed = refresh(
+            &login.metadata().token_endpoint,
+            "my-app",
+            login.client_secret(),
+            login.metadata().secret_in_header,
+            &tokens.refresh.unwrap(),
+            &fake.mcp_url(),
+        );
+        assert!(renewed.is_ok(), "{:?}", renewed.err());
+        let wrong = App { client_id: "my-app".into(), client_secret: Some(Secret::new("nope")), port: 0 };
+        let login = Login::begin(&fake.mcp_url(), Some(wrong), &[]).unwrap();
+        let browser = browse(login.url());
+        let code = login.wait(None, Duration::from_secs(10)).unwrap();
+        browser.join().unwrap();
+        assert!(login.exchange(&code).unwrap_err().contains("invalid_client"));
+    }
+
+    #[test]
     fn a_server_that_cannot_register_clients_is_refused_with_the_reason() {
         let fake = oauth(Options { no_dcr: true, ..Options::default() });
-        let err = Login::begin(&fake.mcp_url()).err().unwrap();
-        assert!(err.contains("dynamic client registration"), "{err}");
+        let err = Login::begin(&fake.mcp_url(), None, &[]).err().unwrap();
+        assert!(err.contains("dynamic client registration") && err.contains("Client ID"), "{err}");
     }
 
     #[test]
@@ -671,10 +761,10 @@ mod tests {
         let (login, tokens) = sign_in(&fake);
         let endpoint = &login.metadata().token_endpoint;
         let refresh_token = tokens.refresh.clone().unwrap();
-        let renewed = refresh(endpoint, login.client_id(), None, &refresh_token, &fake.mcp_url()).unwrap();
+        let renewed = refresh(endpoint, login.client_id(), None, false, &refresh_token, &fake.mcp_url()).unwrap();
         assert_ne!(renewed.access.expose(), tokens.access.expose());
         assert!(renewed.refresh.is_none());
-        assert!(refresh(endpoint, login.client_id(), None, &refresh_token, &fake.mcp_url()).is_ok());
+        assert!(refresh(endpoint, login.client_id(), None, false, &refresh_token, &fake.mcp_url()).is_ok());
     }
 
     #[test]
@@ -683,12 +773,12 @@ mod tests {
         let (login, tokens) = sign_in(&fake);
         let endpoint = &login.metadata().token_endpoint;
         let first = tokens.refresh.clone().unwrap();
-        let renewed = refresh(endpoint, login.client_id(), None, &first, &fake.mcp_url()).unwrap();
+        let renewed = refresh(endpoint, login.client_id(), None, false, &first, &fake.mcp_url()).unwrap();
         let second = renewed.refresh.clone().unwrap();
         assert_ne!(first.expose(), second.expose());
-        let err = refresh(endpoint, login.client_id(), None, &first, &fake.mcp_url()).unwrap_err();
+        let err = refresh(endpoint, login.client_id(), None, false, &first, &fake.mcp_url()).unwrap_err();
         assert!(matches!(err, RefreshError::Rejected(_)));
-        assert!(refresh(endpoint, login.client_id(), None, &second, &fake.mcp_url()).is_ok());
+        assert!(refresh(endpoint, login.client_id(), None, false, &second, &fake.mcp_url()).is_ok());
     }
 
     #[test]
@@ -696,9 +786,10 @@ mod tests {
         let fake = oauth(Options { reject_refresh: true, ..Options::default() });
         let (login, tokens) = sign_in(&fake);
         let endpoint = login.metadata().token_endpoint.clone();
-        let err = refresh(&endpoint, login.client_id(), None, &tokens.refresh.unwrap(), &fake.mcp_url()).unwrap_err();
+        let err =
+            refresh(&endpoint, login.client_id(), None, false, &tokens.refresh.unwrap(), &fake.mcp_url()).unwrap_err();
         assert_eq!(err, RefreshError::Rejected("invalid_grant: refused by the fake".to_string()));
-        let gone = refresh("http://127.0.0.1:1/token", "c", None, &Secret::new("r"), "http://127.0.0.1:1/mcp");
+        let gone = refresh("http://127.0.0.1:1/token", "c", None, false, &Secret::new("r"), "http://127.0.0.1:1/mcp");
         assert!(matches!(gone, Err(RefreshError::Unavailable(_))));
     }
 
