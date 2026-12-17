@@ -7,6 +7,24 @@ const SEEN_KEY = 'octo.notesSeen';
 
 export const NOTES = [
   {
+    version: '0.2.75',
+    date: '2026-12-16',
+    en: [
+      'Overview and Octo live in the sidebar, and the tab strip holds only your agents.',
+      'The overview header fits in one bar, with search, filters, sort and the three views.',
+      'Board cards are compact and take the color of their column; the list groups by folder and the grid runs edge to edge.',
+      'The task box fits in one row, with model, effort and options in a panel of their own.',
+      'Docked on a side of the screen, the island stands up as a column.',
+    ],
+    'pt-BR': [
+      'A Visão geral e o Octo ficam na barra lateral, e as abas do topo mostram só os seus agentes.',
+      'O cabeçalho da Visão geral cabe em uma barra, com busca, filtros, ordem e as três visões.',
+      'Os cards do Quadro ficam compactos e na cor da coluna; a Lista agrupa por pasta e a Grade vai de borda a borda.',
+      'A caixa de tarefa cabe em uma linha, com modelo, esforço e opções num painel próprio.',
+      'Presa num lado da tela, a ilha fica em pé, como uma coluna.',
+    ],
+  },
+  {
     version: '0.2.74',
     date: '2026-12-16',
     en: [
