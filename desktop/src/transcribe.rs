@@ -683,16 +683,16 @@ class Engine:
             self.during()
         return "hello"
 
-class Typist:
+class Paster:
     def __init__(self):
         self.typed = []
-    def type(self, text):
+    def paste(self, text):
         self.typed.append(text)
 
 def session():
     emitted.clear()
     made = sidecar.Session(Engine(), Recorder(), [])
-    made._typist = Typist()
+    made._paster = Paster()
     made._meter = lambda: None
     return made
 
@@ -703,7 +703,7 @@ assert sent.active.is_set()
 sent.latch()
 assert emitted[-1] == {"status": "listening", "latched": True}, "a double tap shows the lock"
 sent.stop()
-assert sent._typist.typed == ["hello"], "send stops listening and types at once"
+assert sent._paster.typed == ["hello"], "send stops listening and pastes at once"
 assert {"text": "hello"} in emitted and emitted[-1] == {"status": "ready"}
 assert not sent.active.is_set()
 
@@ -713,7 +713,7 @@ assert dropped.abort(), "cancel while listening"
 assert emitted[-1] == {"status": "ready"}, "the pill turns back into the dot at once"
 dropped.cancel()
 assert dropped._recorder.discarded == 1 and dropped._engine.calls == 0, "the audio is thrown away"
-assert dropped._typist.typed == [] and not any("text" in message for message in emitted), "nothing is typed"
+assert dropped._paster.typed == [] and not any("text" in message for message in emitted), "nothing is typed"
 assert not dropped.active.is_set()
 assert not dropped.abort(), "nothing to cancel once it is over"
 
@@ -721,7 +721,7 @@ late = session()
 late.start()
 late._engine.during = late.abort
 late.stop()
-assert late._typist.typed == [], "a cancel while transcribing types nothing"
+assert late._paster.typed == [], "a cancel while transcribing types nothing"
 assert not any("text" in message for message in emitted), "and reports no text"
 assert emitted[-1] == {"status": "ready"}
 
@@ -729,7 +729,7 @@ raced = session()
 raced.start()
 raced.abort()
 raced.stop()
-assert raced._engine.calls == 0 and raced._typist.typed == [], "send then cancel before the worker ran: nothing"
+assert raced._engine.calls == 0 and raced._paster.typed == [], "send then cancel before the worker ran: nothing"
 assert {"status": "transcribing"} not in emitted, "the pill does not flash Transcribing after a cancel"
 
 again = session()
@@ -738,7 +738,7 @@ again.abort()
 again.cancel()
 again.start()
 again.stop()
-assert again._typist.typed == ["hello"], "the next dictation after a cancel types again"
+assert again._paster.typed == ["hello"], "the next dictation after a cancel types again"
 
 keyboard = types.ModuleType("pynput.keyboard")
 class Key:
@@ -790,6 +790,93 @@ paused.clear()
 shortcut._listener.on_press("<f9>")
 shortcut._listener.on_press(Key.esc)
 assert gesture.calls == ["press", "cancel"] and escapes == [1], "Esc while holding a one-key shortcut is the usual other-key cancel"
+pasting = threading.Event()
+chord = Gesture()
+own = sidecar.Shortcut("<ctrl>", chord, threading.Event(), threading.Event(), None, pasting)
+own.start()
+pasting.set()
+own._listener.on_press("<ctrl>")
+assert chord.calls == [], "the ctrl of Octo's own paste chord never starts a dictation"
+pasting.clear()
+own._listener.on_release("<ctrl>")
+own._listener.on_press("<ctrl>")
+assert chord.calls == ["press"]
+print("ok")
+"#;
+
+    const PASTE_CHECK: &str = r#"
+import importlib.util, subprocess, sys, threading
+spec = importlib.util.spec_from_file_location("sidecar", sys.argv[1])
+sidecar = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(sidecar)
+sidecar.log = lambda *parts: None
+
+class Clipboard:
+    def __init__(self, text):
+        self.text = text
+        self.version = 0
+        self.writes = []
+        self.broken = False
+    def read(self):
+        return self.text
+    def write(self, text):
+        if self.broken:
+            raise OSError("busy")
+        self.text = text
+        self.version += 1
+        self.writes.append(text)
+        return self.version
+    def unchanged(self, mark):
+        return self.version == mark
+
+class Keys:
+    def __init__(self, busy, clipboard=None):
+        self.busy = busy
+        self.clipboard = clipboard
+        self.chords = []
+        self.typed = []
+    def paste(self):
+        assert self.busy.is_set(), "the shortcut is deaf while Octo presses the chord"
+        self.chords.append(self.clipboard.text if self.clipboard else None)
+    def type(self, text):
+        self.typed.append(text)
+
+busy = threading.Event()
+clipboard = Clipboard("what I copied")
+keys = Keys(busy, clipboard)
+sidecar.Paster(clipboard, keys, busy, sleep=lambda _: None).paste("Olá, é 'isso' aí? ção")
+assert keys.chords == ["Olá, é 'isso' aí? ção"], "one paste chord drops the whole dictation, accents and quotes intact"
+assert keys.typed == [], "nothing is typed key by key"
+assert clipboard.text == "what I copied", "the copied text comes back"
+assert not busy.is_set()
+
+copied_meanwhile = Clipboard("old")
+def copy_meanwhile(_):
+    copied_meanwhile.write("copied during the paste")
+sidecar.Paster(copied_meanwhile, Keys(busy, copied_meanwhile), busy, sleep=copy_meanwhile).paste("dictated")
+assert copied_meanwhile.text == "copied during the paste", "what the person copied meanwhile is never overwritten"
+
+empty = Clipboard(None)
+sidecar.Paster(empty, Keys(busy, empty), busy, sleep=lambda _: None).paste("dictated")
+assert empty.writes == ["dictated"], "with no text to put back the dictation stays on the clipboard"
+
+broken = Clipboard("old")
+broken.broken = True
+fallback = Keys(busy)
+sidecar.Paster(broken, fallback, busy, sleep=lambda _: None).paste("dictated")
+assert fallback.typed == ["dictated"] and fallback.chords == [], "a clipboard in use falls back to typing"
+
+plain = Keys(busy)
+sidecar.Paster(None, plain, busy, sleep=lambda _: None).paste("dictated")
+assert plain.typed == ["dictated"], "with no clipboard at all it types"
+assert not busy.is_set()
+
+assert sidecar.system_clipboard("linux", lambda name: None, {}) is None
+wayland = sidecar.system_clipboard("linux", lambda name: "/usr/bin/" + name, {"WAYLAND_DISPLAY": "wayland-0"})
+assert wayland._copy == ["wl-copy"]
+x11 = sidecar.system_clipboard("linux", lambda name: "/usr/bin/" + name if name == "xclip" else None, {})
+assert x11._copy == ["xclip", "-selection", "clipboard"]
+assert sidecar.system_clipboard("darwin")._paste == ["pbpaste"]
 print("ok")
 "#;
 
@@ -826,6 +913,11 @@ print("ok")
     #[test]
     fn the_pill_cancels_without_typing_sends_at_once_and_esc_cancels_only_while_dictating() {
         check_sidecar("session", SESSION_CHECK);
+    }
+
+    #[test]
+    fn a_dictation_is_pasted_whole_and_the_clipboard_gets_its_text_back() {
+        check_sidecar("paste", PASTE_CHECK);
     }
 
     #[test]

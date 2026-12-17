@@ -3,7 +3,8 @@
 A separate process, spawned by Octo only while transcription is turned on, so
 the speech-to-text model never lives in Octo's own memory. It loads a local
 Whisper model once, listens for the dictation shortcut, records the
-microphone, transcribes, and types the result wherever the cursor is.
+microphone, transcribes, and pastes the result wherever the cursor is, all
+at once, putting back the text that was on the clipboard.
 
 It speaks newline-delimited JSON on stdout, one object per line, flushed at
 once: {"status": "..."}, {"text": "..."}, {"error": "..."} and, while
@@ -12,7 +13,7 @@ microphone. {"status": "listening"} carries "latched": true once a double tap
 keeps it listening. It also reads commands, one word per line, on stdin:
 "start", "stop", "cancel", "toggle", "pause", "resume", "quit", so the Octo
 window can drive it as well. "cancel" drops the recording, or the
-transcription under way, and types nothing. "pause" makes the shortcut deaf
+transcription under way, and pastes nothing. "pause" makes the shortcut deaf
 while Octo records a new one.
 
 The shortcut works two ways. Hold it to dictate only while it is held. Tap it
@@ -38,6 +39,8 @@ import json
 import math
 import os
 import queue
+import shutil
+import subprocess
 import sys
 import threading
 import time
@@ -272,8 +275,200 @@ def build_engine(name, model, compute):
     return FasterWhisper(model, compute)
 
 
+class Keys:
+    """The keystrokes the Paster sends: one paste chord, or, with no
+    clipboard to use, the text key by key."""
+
+    def __init__(self):
+        from pynput.keyboard import Controller, Key
+
+        self._controller = Controller()
+        self._modifier = Key.cmd if sys.platform == "darwin" else Key.ctrl
+
+    def paste(self):
+        with self._controller.pressed(self._modifier):
+            self._controller.tap("v")
+
+    def type(self, text):
+        self._controller.type(text)
+
+
+class WindowsClipboard:
+    """The Windows clipboard through user32. What Octo puts there is marked
+    to stay out of the clipboard history and the cloud clipboard."""
+
+    TEXT = 13
+    MOVEABLE = 0x0002
+    PRIVATE = (
+        "ExcludeClipboardContentFromMonitorProcessing",
+        "CanIncludeInClipboardHistory",
+        "CanUploadToCloudClipboard",
+    )
+    OPEN_TRIES = 20
+    OPEN_WAIT = 0.02
+
+    def __init__(self):
+        import ctypes
+        from ctypes import wintypes
+
+        self._ctypes = ctypes
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        user32.OpenClipboard.argtypes = [wintypes.HWND]
+        user32.OpenClipboard.restype = wintypes.BOOL
+        user32.CloseClipboard.argtypes = []
+        user32.CloseClipboard.restype = wintypes.BOOL
+        user32.EmptyClipboard.argtypes = []
+        user32.EmptyClipboard.restype = wintypes.BOOL
+        user32.GetClipboardData.argtypes = [wintypes.UINT]
+        user32.GetClipboardData.restype = wintypes.HANDLE
+        user32.SetClipboardData.argtypes = [wintypes.UINT, wintypes.HANDLE]
+        user32.SetClipboardData.restype = wintypes.HANDLE
+        user32.GetClipboardSequenceNumber.argtypes = []
+        user32.GetClipboardSequenceNumber.restype = wintypes.DWORD
+        user32.RegisterClipboardFormatW.argtypes = [wintypes.LPCWSTR]
+        user32.RegisterClipboardFormatW.restype = wintypes.UINT
+        kernel32.GlobalAlloc.argtypes = [wintypes.UINT, ctypes.c_size_t]
+        kernel32.GlobalAlloc.restype = wintypes.HGLOBAL
+        kernel32.GlobalLock.argtypes = [wintypes.HGLOBAL]
+        kernel32.GlobalLock.restype = wintypes.LPVOID
+        kernel32.GlobalUnlock.argtypes = [wintypes.HGLOBAL]
+        kernel32.GlobalUnlock.restype = wintypes.BOOL
+        kernel32.GlobalFree.argtypes = [wintypes.HGLOBAL]
+        kernel32.GlobalFree.restype = wintypes.HGLOBAL
+        self._user32 = user32
+        self._kernel32 = kernel32
+        self._private = [user32.RegisterClipboardFormatW(name) for name in self.PRIVATE]
+
+    def _open(self):
+        for _ in range(self.OPEN_TRIES):
+            if self._user32.OpenClipboard(None):
+                return
+            time.sleep(self.OPEN_WAIT)
+        raise OSError("the clipboard is in use by another app")
+
+    def read(self):
+        self._open()
+        try:
+            handle = self._user32.GetClipboardData(self.TEXT)
+            if not handle:
+                return None
+            pointer = self._kernel32.GlobalLock(handle)
+            if not pointer:
+                return None
+            try:
+                return self._ctypes.wstring_at(pointer)
+            finally:
+                self._kernel32.GlobalUnlock(handle)
+        finally:
+            self._user32.CloseClipboard()
+
+    def _put(self, kind, data):
+        handle = self._kernel32.GlobalAlloc(self.MOVEABLE, len(data))
+        if not handle:
+            raise OSError("no memory for the clipboard")
+        pointer = self._kernel32.GlobalLock(handle)
+        if not pointer:
+            self._kernel32.GlobalFree(handle)
+            raise OSError("no memory for the clipboard")
+        self._ctypes.memmove(pointer, data, len(data))
+        self._kernel32.GlobalUnlock(handle)
+        if not self._user32.SetClipboardData(kind, handle):
+            self._kernel32.GlobalFree(handle)
+            raise OSError("could not write the clipboard")
+
+    def write(self, text):
+        self._open()
+        try:
+            self._user32.EmptyClipboard()
+            self._put(self.TEXT, (text + "\0").encode("utf-16-le"))
+            for kind in self._private:
+                if kind:
+                    self._put(kind, bytes(4))
+        finally:
+            self._user32.CloseClipboard()
+        return self._user32.GetClipboardSequenceNumber()
+
+    def unchanged(self, mark):
+        return self._user32.GetClipboardSequenceNumber() == mark
+
+
+class CommandClipboard:
+    """The clipboard through the system's copy and paste commands, on macOS
+    and Linux."""
+
+    TIMEOUT = 2
+
+    def __init__(self, copy, paste):
+        self._copy = copy
+        self._paste = paste
+
+    def read(self):
+        done = subprocess.run(self._paste, capture_output=True, timeout=self.TIMEOUT)
+        return done.stdout.decode("utf-8") if done.returncode == 0 else None
+
+    def write(self, text):
+        subprocess.run(self._copy, input=text.encode("utf-8"), check=True, timeout=self.TIMEOUT)
+        return text
+
+    def unchanged(self, mark):
+        return self.read() == mark
+
+
+def system_clipboard(platform=sys.platform, which=shutil.which, environ=os.environ):
+    if platform == "win32":
+        return WindowsClipboard()
+    if platform == "darwin":
+        return CommandClipboard(["pbcopy"], ["pbpaste"])
+    if environ.get("WAYLAND_DISPLAY") and which("wl-copy") and which("wl-paste"):
+        return CommandClipboard(["wl-copy"], ["wl-paste", "--no-newline"])
+    if which("xclip"):
+        return CommandClipboard(["xclip", "-selection", "clipboard"], ["xclip", "-selection", "clipboard", "-o"])
+    return None
+
+
+class Paster:
+    """Puts a dictation into the app in front in one go: the text goes on the
+    clipboard, one paste chord drops it in, and the text that was on the
+    clipboard comes back unless something else was copied meanwhile. Typing it
+    key by key let the keyboard layout turn quotes and accents into dead keys
+    that swallowed or changed the next letter. With no clipboard it still
+    types. While it works busy is set, so the shortcut ignores the chord."""
+
+    SETTLE = 0.4
+
+    def __init__(self, clipboard, keys, busy, sleep=time.sleep):
+        self._clipboard = clipboard
+        self._keys = keys
+        self._busy = busy
+        self._sleep = sleep
+
+    def paste(self, text):
+        self._busy.set()
+        try:
+            if self._clipboard is None:
+                self._keys.type(text)
+                return
+            try:
+                before = self._clipboard.read()
+                mark = self._clipboard.write(text)
+            except (OSError, subprocess.SubprocessError) as error:
+                log("clipboard failed, typing instead:", repr(error))
+                self._keys.type(text)
+                return
+            self._keys.paste()
+            self._sleep(self.SETTLE)
+            try:
+                if before is not None and self._clipboard.unchanged(mark):
+                    self._clipboard.write(before)
+            except (OSError, subprocess.SubprocessError) as error:
+                log("clipboard restore failed:", repr(error))
+        finally:
+            self._busy.clear()
+
+
 class Session:
-    """Holds the engine, recorder and typist. The worker thread is the only one
+    """Holds the engine, recorder and paster. The worker thread is the only one
     that calls start and stop, so the engine is never touched from two threads
     at once; the shortcut and stdin only enqueue words."""
 
@@ -281,17 +476,16 @@ class Session:
         self._engine = engine
         self._recorder = recorder
         self._languages = languages
-        self._typist = None
+        self._paster = None
+        self.pasting = threading.Event()
         self._listening = False
         self._discard = threading.Event()
         self.active = threading.Event()
 
-    def _typer(self):
-        if self._typist is None:
-            from pynput.keyboard import Controller
-
-            self._typist = Controller()
-        return self._typist
+    def _output(self):
+        if self._paster is None:
+            self._paster = Paster(system_clipboard(), Keys(), self.pasting)
+        return self._paster
 
     def _meter(self):
         while self._listening:
@@ -327,7 +521,7 @@ class Session:
             text = self._engine.transcribe(audio, self._languages) if heard(audio) and not self._discard.is_set() else ""
             if not self._discard.is_set():
                 if text:
-                    self._type(text)
+                    self._paste(text)
                 emit(text=text)
         except Exception as error:  # noqa: BLE001
             log("transcribe failed:", repr(error))
@@ -362,11 +556,11 @@ class Session:
         else:
             self.start()
 
-    def _type(self, text):
+    def _paste(self, text):
         try:
-            self._typer().type(text)
-        except Exception as error:  # noqa: BLE001 - typing can fail without permission
-            log("type failed:", repr(error))
+            self._output().paste(text)
+        except Exception as error:  # noqa: BLE001 - pasting can fail without permission
+            log("paste failed:", repr(error))
             emit(error=str(error))
 
 
@@ -492,9 +686,10 @@ class Shortcut:
     """Watches one key chord with a raw listener, so it sees releases too, and
     feeds the Gesture. Its callbacks only touch a few sets and the queue.
     Esc calls escape only while active is set, and the key still reaches the
-    app in front, so Esc never changes anything elsewhere."""
+    app in front, so Esc never changes anything elsewhere. While busy is set
+    the presses are Octo's own paste chord and are ignored."""
 
-    def __init__(self, spec, gesture, paused, active=None, escape=None):
+    def __init__(self, spec, gesture, paused, active=None, escape=None, busy=None):
         from pynput import keyboard
 
         self._keyboard = keyboard
@@ -502,6 +697,7 @@ class Shortcut:
         self._paused = paused
         self._active = active
         self._escape = escape
+        self._busy = busy
         self._keys = set(keyboard.HotKey.parse(normalize_shortcut(spec)))
         self._down = set()
         self._held = False
@@ -514,7 +710,7 @@ class Shortcut:
 
     def _on_press(self, key):
         key = self._listener.canonical(key)
-        if self._paused.is_set():
+        if self._paused.is_set() or (self._busy is not None and self._busy.is_set()):
             return
         if key not in self._keys:
             if self._held and len(self._keys) == 1:
@@ -542,11 +738,11 @@ def is_single_modifier(spec):
     return len(parts) == 1 and parts[0] in MODIFIER_KEYS
 
 
-def listen_for_shortcut(spec, gesture, paused, active, escape):
+def listen_for_shortcut(spec, gesture, paused, active, escape, busy):
     if not spec:
         return
     try:
-        Shortcut(spec, gesture, paused, active, escape).start()
+        Shortcut(spec, gesture, paused, active, escape, busy).start()
     except Exception as error:  # noqa: BLE001 - a bad shortcut should not take the process down
         log("shortcut failed:", repr(error))
         emit(error=str(error))
@@ -576,7 +772,7 @@ def serve(args):
     def escape():
         threading.Thread(target=cancel, name="octo-transcribe-escape", daemon=True).start()
 
-    listen_for_shortcut(args.shortcut, gesture, paused, session.active, escape)
+    listen_for_shortcut(args.shortcut, gesture, paused, session.active, escape, session.pasting)
 
     def drain():
         while True:
