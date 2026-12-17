@@ -5651,8 +5651,10 @@ test('a release builds while the tests run, and publishes only once they pass', 
     assert.match(job(build), /\n    needs: version\n/, `${build} does not wait for the tests`);
   }
   const publish = job('publish');
-  assert.match(publish, /needs: \[test, desktop, version, desktop-build, server-build\]/);
-  assert.match(publish, /needs\.version\.outputs\.publish == 'true' && needs\.test\.result != 'failure' && needs\.desktop\.result == 'success'/, 'nothing is published before the tests pass');
+  assert.match(publish, /needs: \[test, desktop, installers, version, desktop-build, server-build\]/);
+  assert.match(publish, /needs\.version\.outputs\.publish == 'true' && needs\.test\.result != 'failure' && needs\.desktop\.result == 'success' && needs\.installers\.result == 'success'/, 'nothing is published before the tests pass');
+  assert.match(job('test'), /cargo nextest run --profile ci --partition hash:\$\{\{ matrix\.shard \}\}/, 'the tests run in shards, every binary at once');
+  assert.match(job('installers'), /--run-ignored only -E 'binary\(installer_e2e\) \| binary\(msix_e2e\)'/, 'the installers are tested beside the rest');
   assert.match(job('desktop-build'), /cargo build --release --locked -p orkai-desktop "\$\{targets\[@\]\}"/, 'both Mac slices build in one cargo run, side by side');
   assert.match(job('test'), /needs: changes\n    if: needs\.changes\.outputs\.core == 'true'/);
   assert.match(job('changes'), /grep -qvE '\^\(desktop\|mobile\|site\|site-next\|relay\|docs\)\/'/, 'the core tests are skipped only when nothing outside these folders changed');
