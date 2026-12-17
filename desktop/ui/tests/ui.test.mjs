@@ -679,6 +679,27 @@ test('the grid sits edge to edge with 1px lines, a header of 26px and the same s
   assert.match(css, /\.tile\[data-column="idle"\] \.tile-head \{ background: var\(--color-surface\);/, 'an idle tile has a gray header');
 });
 
+test('docked on a side the island stands up: a column of 40px closed and a panel of 252px open, top and bottom stay a pill', async () => {
+  const island = readFileSync(join(REPO, 'desktop/ui/js/island.js'), 'utf8');
+  const css = readFileSync(join(REPO, 'desktop/ui/styles.css'), 'utf8');
+  assert.match(island, /island\.dataset\.axis = layout\.edge === 'left' \|\| layout\.edge === 'right' \? 'vertical' : 'horizontal';/);
+  assert.match(css, /\.island\[data-axis="vertical"\] \.island-pill \{ flex-direction: column; justify-content: flex-start; gap: 8px; width: 40px;/, 'closed, the brand, the meters, the rings and the counts stack');
+  assert.match(css, /\.island\[data-axis="vertical"\] \.island-pill \.system-meter \{ flex-direction: column; gap: 1px; \}/, 'each meter keeps its percentage under the ring');
+  assert.match(css, /\.island\[data-axis="vertical"\] \.island-panel \{ width: 252px;/);
+  assert.match(css, /\.island\[data-axis="vertical"\] \.island-row \.island-doing \{ order: 9; flex: 1 0 100%; padding-left: 40px;/, 'open, every agent takes two lines');
+  assert.match(css, /\.island\[data-axis="vertical"\] \.island-activity\[data-playing\] \{ flex-direction: column; min-height: 0; \}/, 'the player goes under the list');
+  assert.match(css, /\.island\[data-edge="left"\] \{[^}]*border-radius: 0 var\(--island-radius\) var\(--island-radius\) 0; \}/, 'only the corners away from the edge are round');
+  assert.match(css, /\.island\[data-edge="right"\] \{[^}]*border-radius: var\(--island-radius\) 0 0 var\(--island-radius\); \}/);
+  const { islandShape } = await import('../js/islandview.js');
+  const viewport = { width: 1000, height: 800 };
+  const pill = { width: 40, height: 260 };
+  const panel = { width: 252, height: 560 };
+  assert.deepEqual(islandShape(pill, panel, null, false, { edge: 'right', offset: 400 }, viewport).collapsed, { x: 960, y: 270, width: 40, height: 260 });
+  assert.deepEqual(islandShape(pill, panel, null, true, { edge: 'left', offset: 400 }, viewport).shown, { x: 0, y: 120, width: 252, height: 560 });
+  assert.deepEqual(islandShape({ width: 500, height: 36 }, { width: 400, height: 450 }, null, false, { edge: 'top', offset: 500 }, viewport).collapsed, { x: 250, y: 0, width: 500, height: 36 });
+  assert.deepEqual(islandShape({ width: 500, height: 36 }, { width: 400, height: 450 }, null, true, { edge: 'bottom', offset: 500 }, viewport).shown, { x: 300, y: 350, width: 400, height: 450 });
+});
+
 test('the empty state shows only when a filter hides every agent of a session that has some', async () => {
   const { emptyFilter, parseFilter, showsNoMatch } = await import('../js/filter.js');
   assert.ok(showsNoMatch(parseFilter('is:done'), 3, 0));

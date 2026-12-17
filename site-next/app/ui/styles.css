@@ -1286,6 +1286,35 @@ button.pr-flag:hover { background: var(--color-border-strong); color: var(--colo
 .island-row .island-doing.t-text { color: var(--color-text-muted); }
 .island-time { flex-shrink: 0; font-size: 11px; }
 .island-more { flex-shrink: 0; padding: 0 16px 2px; font-family: var(--font-mono); font-size: 11px; color: var(--color-text-faint); }
+.island[data-axis="vertical"] { --island-radius: 17px; }
+.island[data-axis="vertical"][data-open="true"] { --island-radius: 20px; }
+.island[data-axis="vertical"] .island-pill { flex-direction: column; justify-content: flex-start; gap: 8px; width: 40px; max-width: none; height: auto; max-height: 100vh; padding: 12px 0; overflow: hidden; }
+.island[data-axis="vertical"] .island-pill :is(.island-leading, .island-chips, .island-usage-rings) { flex-direction: column; gap: 8px; }
+.island[data-axis="vertical"] .island-pill .system-meters:not([hidden]) { flex-direction: column; gap: 8px; }
+.island[data-axis="vertical"] .island-pill :is(.system-meters:not([hidden]), .island-usage-rings) { padding: 8px 0 0; border-left: 0; border-top: 1px solid var(--color-border-strong); }
+.island[data-axis="vertical"] .island-pill .system-meter { flex-direction: column; gap: 1px; }
+.island[data-axis="vertical"] .island-pill .system-pct { min-width: 0; line-height: 13px; text-align: center; }
+.island[data-axis="vertical"] .island-pill .island-mark { width: 18px; height: 18px; }
+.island[data-axis="vertical"] .island-pill .island-chip { flex-direction: column; gap: 3px; }
+.island[data-axis="vertical"] .island-pill :is(.island-focus, .island-signal-text, .island-track) { display: none; }
+.island[data-axis="vertical"] .island-panel { width: 252px; max-height: min(560px, calc(100vh - 24px)); }
+.island[data-axis="vertical"][data-panel="activity"] .island-panel:has(.island-activity[data-playing]) { width: 252px; }
+.island[data-axis="vertical"] .island-head { flex-wrap: wrap; gap: 7px 10px; padding: 12px 14px 10px; }
+.island[data-axis="vertical"] .island-head .island-mark { width: 23px; height: 23px; }
+.island[data-axis="vertical"] .island-title { font-size: 17px; line-height: 24px; }
+.island[data-axis="vertical"] .island-head .island-chips { margin-left: auto; }
+.island[data-axis="vertical"] .island-head .island-title-line { order: 3; flex: 1 0 100%; padding-top: 8px; border-top: 1px solid var(--color-border); }
+.island[data-axis="vertical"] .island-head .system-ring, .island[data-axis="vertical"] .island-head .usage-ring { width: 26px; height: 26px; }
+.island[data-axis="vertical"] .island-row { flex-wrap: wrap; align-content: center; row-gap: 2px; height: 46px; }
+.island[data-axis="vertical"] .island-row .island-name { flex: 1; max-width: none; font-weight: 600; color: var(--color-text); }
+.island[data-axis="vertical"] .island-row .island-doing { order: 9; flex: 1 0 100%; padding-left: 40px; color: var(--color-text-muted); }
+.island[data-axis="vertical"] .island-bot-row { grid-template-columns: 22px minmax(0, 1fr) auto; }
+.island[data-axis="vertical"] .island-bot-row > :nth-child(3) { display: none; }
+.island[data-axis="vertical"] .island-activity[data-playing] { flex-direction: column; min-height: 0; }
+.island[data-axis="vertical"] .island-activity[data-playing] .island-mini-host { position: static; width: auto; padding: 12px 14px 10px; border-left: 0; border-top: 1px solid var(--color-border); background: linear-gradient(150deg, color-mix(in srgb, var(--color-link) 8%, var(--color-bg)) 0%, var(--color-bg) 70%); }
+.island[data-axis="vertical"] .island-activity[data-playing] .island-mini { position: static; inset: auto; container-type: normal; }
+.island[data-axis="vertical"] .island-activity[data-playing] .island-mini-track { flex: none; flex-direction: row; align-items: center; justify-content: flex-start; gap: 11px; }
+.island[data-axis="vertical"] .island-activity[data-playing] .island-mini .island-art.small { align-self: auto; width: 44px; height: 44px; border-radius: 7px; }
 :root[data-notch] .island-pill { display: grid; grid-template-columns: 1fr var(--notch-width) 1fr; justify-items: center; gap: 0; height: var(--notch-height); padding: 0 12px; }
 :root[data-notch] .island[data-open="true"] .island-pill { opacity: 1; transform: none; }
 :root[data-notch] .island-panel { top: var(--notch-height); max-height: min(460px, calc(100vh - var(--notch-height))); }

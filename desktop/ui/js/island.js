@@ -474,6 +474,7 @@ function setLayout(layout) {
     requestAnimationFrame(() => requestAnimationFrame(() => island.removeAttribute('data-docking')));
   }
   island.dataset.edge = layout.edge;
+  island.dataset.axis = layout.edge === 'left' || layout.edge === 'right' ? 'vertical' : 'horizontal';
   document.documentElement.toggleAttribute('data-notch', Boolean(view.notch));
   render();
 }
