@@ -7,6 +7,18 @@ const SEEN_KEY = 'octo.notesSeen';
 
 export const NOTES = [
   {
+    version: '0.2.77',
+    date: '2026-12-17',
+    en: [
+      'Pairing a Windows computer no longer asks the firewall for administrator rights: the tunnel only makes outgoing connections.',
+      'The task box grows with a long task instead of letting the text spill out.',
+    ],
+    'pt-BR': [
+      'Parear um computador Windows não pede mais senha de administrador no firewall: o túnel só faz conexões de saída.',
+      'A caixa de tarefa cresce com uma tarefa longa em vez de deixar o texto vazar para fora.',
+    ],
+  },
+  {
     version: '0.2.76',
     date: '2026-12-17',
     en: [
