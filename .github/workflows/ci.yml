@@ -147,7 +147,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@nextest
       - name: Test the installers and the Microsoft Store package
-        run: cargo nextest run --profile ci --workspace --run-ignored only -E 'binary(installer_e2e) | binary(msix_e2e)'
+        run: cargo nextest run --profile ci --workspace --run-ignored only -E 'binary(installer_e2e) | binary(msix_e2e) | binary(close_e2e)'
 
   mobile:
     name: mobile

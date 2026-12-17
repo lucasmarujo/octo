@@ -88,6 +88,11 @@ const GROK_NAME: &str = "grok";
 const TITLE_SEPARATOR: &str = " - ";
 const CLAUDE_INPUT_BORDER: char = '─';
 const CLAUDE_FOOTER_SEPARATORS: &[char] = &['·', ','];
+const CLAUDE_MENU_POINTERS: &[char] = &['❯', '>'];
+const CLAUDE_MENU_HINTS: &[&str] =
+    &["esc to cancel", "tab to amend", "enter to select", "enter to confirm", "enter to submit", "(y/n)", "[y/n]"];
+const CLAUDE_MENU_DRAFTED: &str = "send or clear your message to answer";
+const CLAUDE_MENU_SETTLING: &str = "you can answer in a moment";
 const CLAUDE_BACKGROUND_TASKS: &[&str] = &["shell", "shells", "monitor", "monitors"];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -222,6 +227,49 @@ fn claude_footer(tail: &str) -> Vec<&str> {
     let lines: Vec<&str> = tail.lines().collect();
     let start = lines.iter().rposition(|line| is_input_border(line)).map_or(lines.len(), |border| border + 1);
     lines[start..].to_vec()
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ClaudeMenu {
+    Open,
+    Drafted,
+    Settling,
+    Closed,
+}
+
+pub fn claude_menu(screen: &str) -> ClaudeMenu {
+    let hinted = |hint: &str| screen.lines().any(|line| line.trim().to_lowercase().starts_with(hint));
+    if hinted(CLAUDE_MENU_DRAFTED) {
+        return ClaudeMenu::Drafted;
+    }
+    if hinted(CLAUDE_MENU_SETTLING) {
+        return ClaudeMenu::Settling;
+    }
+    let lines: Vec<&str> = screen.lines().collect();
+    let below = lines.iter().rposition(|line| is_input_border(line)).map_or(0, |border| border + 1);
+    let open = lines[below..].iter().any(|line| {
+        let lower = line.to_lowercase();
+        points_at_an_option(line) || CLAUDE_MENU_HINTS.iter().any(|hint| lower.contains(hint))
+    });
+    if open { ClaudeMenu::Open } else { ClaudeMenu::Closed }
+}
+
+fn points_at_an_option(line: &str) -> bool {
+    let Some(option) = line.trim().trim_start_matches('│').trim_start().strip_prefix(CLAUDE_MENU_POINTERS) else {
+        return false;
+    };
+    let option = option.trim_start();
+    let label = option.trim_start_matches(|c: char| c.is_ascii_digit());
+    label.len() < option.len() && label.starts_with(". ")
+}
+
+pub fn claude_draft(screen: &str) -> String {
+    let lines: Vec<&str> = screen.lines().collect();
+    let borders: Vec<usize> = (0..lines.len()).filter(|at| is_input_border(lines[*at])).collect();
+    match borders[..] {
+        [.., top, bottom] => lines[top + 1..bottom].join("\n"),
+        _ => String::new(),
+    }
 }
 
 fn is_input_border(line: &str) -> bool {
@@ -567,8 +615,31 @@ mod tests {
     const CLAUDE_IDLE: &str = "● Done. All tests pass.\n> \n  ? for shortcuts\n";
     const CLAUDE_QUESTION: &str = " ☐ Delete  ☐ Popup  ✔ Submit  →\n Which behavior?\n ❯ 1. Stop and remove\n   2. Same as ctrl+x\n   3. Type something.\n Enter to select · Tab/Arrow keys to navigate · Esc to cancel\n";
     const CLAUDE_BACKGROUND: &str = "● Started the dev server and a log monitor.\n  Ran 5 shell commands\n────────\n> \n────────\n  Opus 5.5 - high │ ⎇ main │\n  ⏵⏵ bypass permissions on · 1 shell, 1 monitor · ← 1 agent\n";
+    const CLAUDE_AGENT_PERMISSION: &str = "● O dev já está escrevendo o código.\n────────\n Tool use · from the desenvolvedor agent\n╌╌╌╌\n path: \"project/IntegrationConnect.dc.html\"\n╌╌╌╌\n Do you want to proceed?\n > 1. Yes\n   2. No\n\n tab to amend · ctrl+x ctrl+k twice to stop background agents · esc to cancel\n";
+    const CLAUDE_DEAF_PERMISSION: &str = " Tool use · from the desenvolvedor agent\n Do you want to proceed?\n   1. Yes\n   2. No\n\n  Send or clear your message to answer · ctrl+s to stash · esc to decline\n────────\n> 11111111111\n────────\n  ⏵⏵ auto mode on (shift+tab to cycle)\n";
     const CODEX_QUESTION: &str =
         " Question 1/2\n  › 1. Keep the API\n    2. Replace it\n  enter to submit answer · esc to interrupt\n";
+
+    #[test]
+    fn a_claude_menu_takes_keys_only_while_no_text_waits_in_the_message_box() {
+        for open in [CLAUDE_AGENT_PERMISSION, CLAUDE_PERMISSION, CLAUDE_TRUST, CLAUDE_QUESTION] {
+            assert_eq!(claude_menu(open), ClaudeMenu::Open, "{open}");
+        }
+        let numbered = "────────\n Do you want to proceed?\n   1. Yes\n ❯ 2. Yes, and don't ask again\n   3. No\n";
+        assert_eq!(claude_menu(numbered), ClaudeMenu::Open, "whichever option the pointer is on");
+        let parted = "────────\n Which one?\n ❯ 1. This\n   2. Other\n────────\n   3. Chat about this\n\n Enter to select · Esc to cancel\n";
+        assert_eq!(claude_menu(parted), ClaudeMenu::Open);
+        assert_eq!(claude_menu(CLAUDE_DEAF_PERMISSION), ClaudeMenu::Drafted);
+        assert_eq!(claude_draft(CLAUDE_DEAF_PERMISSION), "> 11111111111");
+        let settling =
+            " Do you want to proceed?\n   1. Yes\n   2. No\n\n  You can answer in a moment\n────────\n>\n────────\n";
+        assert_eq!(claude_menu(settling), ClaudeMenu::Settling);
+        assert_eq!(claude_menu(CLAUDE_IDLE), ClaudeMenu::Closed);
+        let sent =
+            "> 1. fix the login\n   2. No\n● On it.\n────────\n>\n────────\n  ⏵⏵ auto mode on · esc to interrupt\n";
+        assert_eq!(claude_menu(sent), ClaudeMenu::Closed, "a numbered message above the box is not a menu");
+        assert_eq!(claude_draft("no box here"), "");
+    }
 
     #[test]
     fn detects_claude_working_from_screen() {

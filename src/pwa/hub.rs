@@ -4801,6 +4801,87 @@ mod tests {
             assert_eq!((logged[0].by, logged[0].summary.as_str()), (By::You, "Typed: mine"));
         }
 
+        const MENU_OPEN: &str = "\u{276f} 1. Yes\r\n  2. Yes, and don't ask again\r\n  3. No\r\n\r\n esc to cancel";
+        const MENU_DEAF: &str = "  1. Yes\r\n  2. Yes, and don't ask again\r\n  3. No\r\n\r\n";
+        const NO_MENU: &str = "Reading the canvas\r\n────────\r\n> \r\n────────\r\n  ? for shortcuts";
+
+        fn claude_asks(activity: &str, menu: &str) -> String {
+            format!("{activity}\r\n────────\r\n Read this artifact\r\n Do you want to proceed?\r\n{menu}")
+        }
+
+        fn claude_is_deaf(hint: &str, draft: &str) -> String {
+            claude_asks("Working", &format!("{MENU_DEAF} {hint}\r\n────────\r\n> {draft}\r\n────────\r\n"))
+        }
+
+        #[test]
+        fn a_claude_menu_is_answered_with_one_key_and_never_again_while_it_stays_the_same() {
+            let fx = fixture("claude-menu", PRESS_ONE);
+            fx.enable(Mode::Bypass);
+            let shows = |_| claude_asks(&format!("Working {}", now_ms()), MENU_OPEN);
+            let (id, holder) = fx.agent_showing("alpha", AgentKind::Claude, 100, Arc::new(shows));
+            fx.hub.orchestrate(true);
+            assert_eq!(typed_into(&holder, 1), sent(&[b"1"]));
+            let left = fx.waits_for_you(id);
+            assert_eq!(left.problem.as_deref(), Some("Octo's answer did not take; answer it yourself"));
+            nothing_typed(&holder);
+            assert_eq!(fx.engine.calls().len(), 1, "a timer that moves on the screen is not a new question");
+        }
+
+        #[test]
+        fn text_left_in_the_claude_message_box_is_stashed_before_the_menu_gets_its_one_key() {
+            let fx = fixture("claude-draft", PRESS_ONE);
+            fx.enable(Mode::Bypass);
+            let settling = AtomicUsize::new(0);
+            let shows = move |inputs| match inputs {
+                0 => claude_is_deaf("Send or clear your message to answer · ctrl+s to stash · esc to decline", "111"),
+                1 if settling.fetch_add(1, Ordering::SeqCst) < 2 => claude_is_deaf("You can answer in a moment", ""),
+                1 => claude_asks("Working", MENU_OPEN),
+                _ => NO_MENU.to_string(),
+            };
+            let (id, holder) = fx.agent_showing("alpha", AgentKind::Claude, 100, Arc::new(shows));
+            fx.hub.orchestrate(true);
+            assert_eq!(typed_into(&holder, 2), sent(&[b"\x13", b"1"]));
+            fx.status(id, AgentState::Working, 200);
+            fx.hub.orchestrate(true);
+            nothing_typed(&holder);
+            let logged = fx.view().handled;
+            assert_eq!((logged.len(), logged[0].outcome), (1, Outcome::Answered));
+        }
+
+        #[test]
+        fn a_key_is_never_typed_into_the_claude_message_box_once_the_menu_is_gone() {
+            let shown = Arc::new(Mutex::new(claude_asks("Working", MENU_OPEN)));
+            let (gone, showing) = (Arc::clone(&shown), Arc::clone(&shown));
+            let answered_elsewhere = move |_: AgentKind, _: &str| {
+                *lock(&gone) = NO_MENU.to_string();
+                Ok(PRESS_ONE.to_string())
+            };
+            let fx = fixture_with("claude-gone", Duration::ZERO, Box::new(answered_elsewhere));
+            fx.enable(Mode::Bypass);
+            let shows = move |_| lock(&showing).clone();
+            let (id, holder) = fx.agent_showing("alpha", AgentKind::Claude, 100, Arc::new(shows));
+            fx.hub.orchestrate(true);
+            let left = fx.waits_for_you(id);
+            assert_eq!(left.problem.as_deref(), Some("its menu is not on the screen; answer it yourself"));
+            nothing_typed(&holder);
+        }
+
+        #[test]
+        fn a_message_the_user_is_still_writing_is_left_alone() {
+            let fx = fixture("claude-writing", PRESS_ONE);
+            fx.enable(Mode::Bypass);
+            let shows =
+                |_| claude_is_deaf("Send or clear your message to answer · ctrl+s to stash", &now_ms().to_string());
+            let (id, holder) = fx.agent_showing("alpha", AgentKind::Claude, 100, Arc::new(shows));
+            fx.hub.orchestrate(true);
+            let left = fx.waits_for_you(id);
+            assert_eq!(
+                left.problem.as_deref(),
+                Some("there is text in its message box; send or clear it, then answer")
+            );
+            nothing_typed(&holder);
+        }
+
         #[test]
         fn shutting_down_stops_every_engine_and_saves_what_was_not_yet_on_disk() {
             let fx = fixture("shutdown", ESCALATE);

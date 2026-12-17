@@ -1,4 +1,4 @@
-use crate::holder::detect::{self, Detector, Signals, TAIL_ROWS};
+use crate::holder::detect::{self, ClaudeMenu, Detector, Signals, TAIL_ROWS};
 use crate::holder::input::LineTracker;
 use crate::hooks::{self, HookSignal};
 use crate::model::{AgentKind, ExitInfo, NestedAgent, StatusReport};
@@ -197,7 +197,14 @@ impl TermState {
         if self.nested.is_some() || !self.kind.is_ai() || self.codex_status.is_some() {
             return false;
         }
+        if signal == HookSignal::Finished && self.kind == AgentKind::Claude && self.shows_a_claude_menu() {
+            return false;
+        }
         self.detector.hook(signal, at)
+    }
+
+    fn shows_a_claude_menu(&self) -> bool {
+        detect::claude_menu(&termfmt::screen_tail(self.parser.screen(), TAIL_ROWS)) != ClaudeMenu::Closed
     }
 
     pub fn expect_turn(&mut self) {
@@ -737,6 +744,24 @@ mod tests {
         assert!(t.apply_hook(HookSignal::Finished, 700));
         let report = t.report(None);
         assert_eq!((report.state, report.state_since_ms, report.last_turn_ms), (AgentState::Done, 700, Some(600)));
+    }
+
+    #[test]
+    fn a_claude_turn_that_ends_while_its_subagent_asks_for_permission_still_waits_for_you() {
+        let mut t = state(AgentKind::Claude);
+        assert!(t.apply_hook(HookSignal::Busy, 100));
+        assert!(t.apply_hook(HookSignal::Waiting, 200));
+        let menu = "\x1b[2J\x1b[H────────\r\n Tool use · from the dev agent\r\n Do you want to proceed?\r\n > 1. Yes\r\n   2. No\r\n\r\n esc to cancel";
+        t.process(menu.as_bytes(), 250);
+        t.evaluate(300);
+        assert!(!t.apply_hook(HookSignal::Finished, 400), "only the main agent is over");
+        t.evaluate(400 + 10 * DONE_GRACE_MS);
+        assert_eq!(t.report(None).state, AgentState::Paused);
+        t.note_input(b"1", 40_000);
+        t.process("\x1b[2J\x1b[H● Done.\r\n────────\r\n>\r\n────────\r\n".as_bytes(), 40_100);
+        t.evaluate(40_100);
+        t.evaluate(40_100 + DONE_GRACE_MS);
+        assert_eq!(t.report(None).state, AgentState::Done, "answered, the turn is over");
     }
 
     #[test]

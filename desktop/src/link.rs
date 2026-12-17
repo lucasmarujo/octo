@@ -203,6 +203,7 @@ pub fn run() -> io::Result<()> {
         .on_window_event(|window, event| {
             if window.label() == MAIN_WINDOW && matches!(event, WindowEvent::Destroyed) {
                 island::close(window.app_handle());
+                dictate::show(window.app_handle(), false);
             }
         })
         .setup(|app| {

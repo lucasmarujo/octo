@@ -43,6 +43,15 @@ fn menu_start(rows: &[String]) -> Option<usize> {
     numbered.or_else(|| rows.iter().rposition(|row| unframed(row).starts_with(CURSORS)))
 }
 
+pub fn menu_rows(rows: &[String]) -> Vec<&str> {
+    let Some(start) = menu_start(rows) else { return Vec::new() };
+    let border = |row: &String| !row.trim().is_empty() && unframed(row).is_empty();
+    let top = rows[..start].iter().rposition(border).map_or(0, |border| border + 1);
+    let options = rows[start..].iter().take_while(|row| !row.trim().is_empty());
+    let last = start + options.count();
+    rows[top..last].iter().map(|row| unframed(row).trim_start_matches(POINTERS).trim_start()).collect()
+}
+
 fn asked_part(row: &str) -> Option<&str> {
     let end = row.rfind(ASKS)? + ASKS.len_utf8();
     let tail = row[end..].trim();

@@ -5,13 +5,13 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::chat::{self, LastTurn};
 use crate::cli::{DEFAULT_SIZE, SUBMIT_DELAY};
 use crate::client;
 use crate::config::Config;
-use crate::holder::detect::DONE_GRACE_MS;
+use crate::holder::detect::{self, ClaudeMenu, DONE_GRACE_MS};
 use crate::holder::term::{codex_submit_keys, encode_typed_text};
 use crate::hooks;
 use crate::launch::LaunchMode;
@@ -22,7 +22,7 @@ use crate::orchestrator::logs::{self, Activity, Handled, Journal, Talk};
 use crate::orchestrator::prompt::{
     self, Case, MAX_CHAT_HISTORY, MAX_LAST_MESSAGE_CHARS, MAX_TASK_CHARS, Rules, TurnEnd,
 };
-use crate::orchestrator::question::{allowed_by_rule, context_rows, fresh_ask, question, tool_of};
+use crate::orchestrator::question::{allowed_by_rule, context_rows, fresh_ask, menu_rows, question, tool_of};
 use crate::orchestrator::relay::{self, Presence};
 use crate::orchestrator::settings::{Settings, SettingsChange};
 use crate::orchestrator::verdict::{
@@ -54,6 +54,12 @@ const MAX_LINE_CHARS: usize = 80;
 pub const MAX_SENT_CHARS: usize = 280;
 const CUT_MARK: &str = "…";
 const KEY_GAP: Duration = Duration::from_millis(80);
+const MENU_WAIT: Duration = Duration::from_secs(5);
+const MENU_POLL: Duration = Duration::from_millis(250);
+const DRAFT_IDLE: Duration = Duration::from_secs(1);
+const STASH_DRAFT: &[u8] = b"\x13";
+const BEING_WRITTEN: &str = "there is text in its message box; send or clear it, then answer";
+const NO_MENU: &str = "its menu is not on the screen; answer it yourself";
 const ENTER: &str = "Enter";
 const NO_ENGINE: &str = "choose an engine for Octo in its settings";
 const ANSWERED_IN_AGENT: &str = "Answered in the agent";
@@ -523,10 +529,57 @@ struct Target {
     bracketed: bool,
 }
 
+fn menu_of(screen: &Screen) -> (ClaudeMenu, String) {
+    let shown = screen.rows.join("\n");
+    (detect::claude_menu(&shown), detect::claude_draft(&shown))
+}
+
+fn open_claude_menu(hub: &Hub, agent: AgentId, sight: Sight) -> Result<(), Answered> {
+    let until = Instant::now() + MENU_WAIT;
+    let mut idle: Option<(String, Instant)> = None;
+    let mut stashed = false;
+    loop {
+        if !is_still(hub, agent, sight) {
+            return Err(Answered::Stale);
+        }
+        let Some((menu, draft)) = read_screen(hub.store(), agent).as_ref().map(menu_of) else { return Ok(()) };
+        if menu == ClaudeMenu::Open {
+            return Ok(());
+        }
+        if Instant::now() >= until {
+            let problem = if menu == ClaudeMenu::Drafted { BEING_WRITTEN } else { NO_MENU };
+            return Err(Answered::Failed(problem.to_string()));
+        }
+        if menu == ClaudeMenu::Drafted && !stashed {
+            match &idle {
+                Some((seen, since)) if *seen == draft => {
+                    if since.elapsed() >= DRAFT_IDLE {
+                        hub.send(agent, &ClientMsg::Input(STASH_DRAFT.to_vec()))
+                            .map_err(|err| Answered::Failed(not_reached(&err)))?;
+                        stashed = true;
+                    }
+                }
+                _ => idle = Some((draft, Instant::now())),
+            }
+        }
+        thread::sleep(MENU_POLL);
+    }
+}
+
+fn not_reached(err: &impl std::fmt::Display) -> String {
+    format!("the answer did not reach the agent: {err}")
+}
+
 fn deliver(hub: &Hub, target: &Target, input: &Input) -> Answered {
     let Target { agent, kind, sight, app_cursor, bracketed } = *target;
     if !is_still(hub, agent, sight) {
         return Answered::Stale;
+    }
+    if kind == AgentKind::Claude
+        && matches!((input, sight), (Input::Keys(_), Sight::Paused(_)))
+        && let Err(answered) = open_claude_menu(hub, agent, sight)
+    {
+        return answered;
     }
     let submit = if kind == AgentKind::Codex && matches!(sight, Sight::Ended(_)) {
         codex_submit_keys(app_cursor)
@@ -535,7 +588,7 @@ fn deliver(hub: &Hub, target: &Target, input: &Input) -> Answered {
     };
     match type_input(hub, agent, input, app_cursor, bracketed, submit) {
         Ok(()) => Answered::Sent,
-        Err(err) => Answered::Failed(format!("the answer did not reach the agent: {err}")),
+        Err(err) => Answered::Failed(not_reached(&err)),
     }
 }
 
@@ -1211,7 +1264,12 @@ impl Orchestrator {
         }
         let paused = matches!(sight, Sight::Paused(_));
         let asked_again = paused && fresh_ask(hooks::read_ask(hub.store().home(), agent), kind, answered_at).is_some();
-        let redrawn = || read_screen(hub.store(), agent).is_some_and(|screen| screen.rows != context);
+        let redrawn = || {
+            read_screen(hub.store(), agent).is_some_and(|screen| match kind {
+                AgentKind::Claude => menu_rows(&screen.rows) != menu_rows(&context),
+                _ => screen.rows != context,
+            })
+        };
         let moved = asked_again || (paused && redrawn());
         let mut guard = lock(&self.state);
         let state = &mut *guard;
