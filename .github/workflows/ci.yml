@@ -56,7 +56,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-        shard: [1/2, 2/2]
+        shard: [1/3, 2/3, 3/3]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -66,18 +66,18 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: core
-          save-if: ${{ github.ref == 'refs/heads/main' && matrix.shard == '1/2' }}
+          save-if: ${{ github.ref == 'refs/heads/main' && matrix.shard == '1/3' }}
       - uses: taiki-e/install-action@nextest
       - name: Format
-        if: matrix.shard == '1/2'
+        if: matrix.shard == '1/3'
         run: cargo fmt --check
       - name: Lint
-        if: matrix.shard == '1/2'
+        if: matrix.shard == '1/3'
         run: cargo clippy --all-targets -- -D warnings
       - name: Test
         run: cargo nextest run --profile ci --partition hash:${{ matrix.shard }}
       - name: Test the Windows installer
-        if: matrix.os == 'windows-latest' && matrix.shard == '2/2'
+        if: matrix.os == 'windows-latest' && matrix.shard == '3/3'
         run: cargo nextest run --profile ci --run-ignored only -E 'binary(installer_e2e)'
 
   desktop:
@@ -112,6 +112,24 @@ jobs:
         run: node --test desktop/ui/tests/ui.test.mjs
       - name: Test the fixed address service
         run: node --test relay/tests/relay.test.mjs
+      - name: Test the encrypted channel of iOS
+        if: matrix.os == 'macos-latest'
+        run: |
+          package="$RUNNER_TEMP/octo-link"
+          mkdir -p "$package/Sources/OctoLink" "$package/Tests/OctoLinkTests"
+          cp mobile/modules/octo-link/ios/Channel.swift "$package/Sources/OctoLink/"
+          cp mobile/modules/octo-link/ios/Tests/*.swift "$package/Tests/OctoLinkTests/"
+          cat > "$package/Package.swift" <<'EOF'
+          // swift-tools-version:5.9
+          import PackageDescription
+
+          let package = Package(
+            name: "OctoLink",
+            platforms: [.macOS(.v13)],
+            targets: [.target(name: "OctoLink"), .testTarget(name: "OctoLinkTests", dependencies: ["OctoLink"])]
+          )
+          EOF
+          swift test --package-path "$package"
       - name: Test the Windows installer and the Microsoft Store package
         if: matrix.os == 'windows-latest'
         run: cargo nextest run --profile ci -p orkai-desktop --run-ignored only -E 'binary(installer_e2e) | binary(msix_e2e)'
@@ -144,29 +162,6 @@ jobs:
           echo "66fdef91e9739348df7a096aa384a5685f4e875584cce89386a7a47251c4d8e9  $RUNNER_TEMP/hamcrest.jar" | sha256sum -c -
           kotlinc main/java/dev/marujo/octo/link/Channel.kt test/java/dev/marujo/octo/link/ChannelTest.kt -cp "$RUNNER_TEMP/junit.jar" -include-runtime -d "$RUNNER_TEMP/channel.jar"
           java -cp "$RUNNER_TEMP/channel.jar:$RUNNER_TEMP/junit.jar:$RUNNER_TEMP/hamcrest.jar" org.junit.runner.JUnitCore dev.marujo.octo.link.ChannelTest
-
-  mobile-ios:
-    name: mobile ios
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Test the encrypted channel of iOS
-        run: |
-          package="$RUNNER_TEMP/octo-link"
-          mkdir -p "$package/Sources/OctoLink" "$package/Tests/OctoLinkTests"
-          cp mobile/modules/octo-link/ios/Channel.swift "$package/Sources/OctoLink/"
-          cp mobile/modules/octo-link/ios/Tests/*.swift "$package/Tests/OctoLinkTests/"
-          cat > "$package/Package.swift" <<'EOF'
-          // swift-tools-version:5.9
-          import PackageDescription
-
-          let package = Package(
-            name: "OctoLink",
-            platforms: [.macOS(.v13)],
-            targets: [.target(name: "OctoLink"), .testTarget(name: "OctoLinkTests", dependencies: ["OctoLink"])]
-          )
-          EOF
-          swift test --package-path "$package"
 
   version:
     name: check the version

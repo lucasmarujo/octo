@@ -16,6 +16,7 @@ final-status-level = "flaky"
 
 [test-groups]
 live-agents = { max-threads = 4 }
+one-installer = { max-threads = 1 }
 
 [[profile.default.overrides]]
 filter = "binary(pwa_e2e) | binary(holder_e2e) | binary(tui_e2e) | binary(macos_app_e2e)"
@@ -24,3 +25,11 @@ test-group = "live-agents"
 [[profile.ci.overrides]]
 filter = "binary(pwa_e2e) | binary(holder_e2e) | binary(tui_e2e) | binary(macos_app_e2e)"
 test-group = "live-agents"
+
+[[profile.default.overrides]]
+filter = "binary(installer_e2e) | binary(msix_e2e)"
+test-group = "one-installer"
+
+[[profile.ci.overrides]]
+filter = "binary(installer_e2e) | binary(msix_e2e)"
+test-group = "one-installer"
