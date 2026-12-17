@@ -937,7 +937,7 @@ button.pr-flag:hover { background: var(--color-border-strong); color: var(--colo
 .composer { position: relative; }
 #composer { gap: 6px; margin: 12px 11px 11px; padding: 0 9px; border-radius: 13px; border-color: color-mix(in srgb, var(--color-border-strong) 92%, #ffffff); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1); }
 #composer .attachments { padding-top: 9px; }
-.composer-row { display: flex; align-items: center; gap: 7px; height: 50px; min-width: 0; }
+.composer-row { display: flex; align-items: center; gap: 7px; min-height: 50px; padding: 9px 0; min-width: 0; }
 #composer .composer-line { position: relative; flex: 1; align-items: center; gap: 5px; min-width: 0; }
 #composer .caret { width: 1.5px; height: 18px; margin-top: 0; }
 #composer .task { min-height: 20px; font-size: 15px; line-height: 20px; padding: 0; }

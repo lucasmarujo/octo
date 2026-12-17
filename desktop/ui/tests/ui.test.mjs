@@ -1820,7 +1820,7 @@ test('the task box is one row: clip, task, folder, agent, the options that are o
   const { ICON_OPTIONS } = await import('../js/icons.js');
   assert.equal(ICON_OPTIONS.match(/<line /g).length, 3, 'three horizontal bars');
   const css = readFileSync(join(REPO, 'desktop/ui/styles.css'), 'utf8');
-  assert.match(css, /\.composer-row \{ display: flex; align-items: center; gap: 7px; height: 50px;/, 'one row of 52px with its border');
+  assert.match(css, /\.composer-row \{ display: flex; align-items: center; gap: 7px; min-height: 50px; padding: 9px 0;/, 'one row of 52px with its border that grows with a long task');
   assert.match(css, /#composer \.task:not\(:placeholder-shown\) \+ \.composer-hint \{ display: none; \}/, 'the hint goes away as soon as something is typed');
   assert.match(css, /\.options-button:hover:not\(\[aria-expanded="true"\]\) \+ \.options-summary \{ opacity: 1;/, 'hovering the button sums up the options');
   assert.match(css, /\.options-panel \{ position: absolute; right: 60px; bottom: calc\(100% \+ 8px\); z-index: 16; display: flex; flex-direction: column; width: 316px;/);
