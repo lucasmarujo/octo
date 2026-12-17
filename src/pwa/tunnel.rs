@@ -32,6 +32,10 @@ const REGISTERED: &str = "Registered tunnel connection";
 const REJECTED: &str = "Unauthorized:";
 const LOGGED_LEVELS: [&str; 2] = [" ERR ", " WRN "];
 const HTTPS_PORT: &str = "443";
+#[cfg(windows)]
+const TRANSPORT: [&str; 4] = ["--protocol", "http2", "--metrics", "127.0.0.1:0"];
+#[cfg(not(windows))]
+const TRANSPORT: [&str; 2] = ["--metrics", "127.0.0.1:0"];
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -237,7 +241,9 @@ pub fn cloudflare(
     cancelled: &dyn Fn() -> bool,
 ) -> io::Result<Tunnel> {
     let mut child = without_console(&mut Command::new(program))
-        .args(["tunnel", "--no-autoupdate", "run", "--credentials-file"])
+        .args(["tunnel", "--no-autoupdate"])
+        .args(TRANSPORT)
+        .args(["run", "--credentials-file"])
         .arg(bridge::tunnel_path(home))
         .args(["--url", &origin(port), &saved.id])
         .stdin(Stdio::null())
@@ -421,6 +427,14 @@ mod tests {
         assert_eq!(tailscale_host(r#"{"BackendState":"NeedsLogin","Self":{"DNSName":"desk.ts.net."}}"#), None);
         assert_eq!(tailscale_host(r#"{"BackendState":"Running","Self":{"DNSName":""}}"#), None);
         assert_eq!(tailscale_host("not json"), None);
+    }
+
+    #[test]
+    fn cloudflared_opens_no_port_that_asks_the_firewall() {
+        let metrics = TRANSPORT.iter().position(|arg| *arg == "--metrics").unwrap();
+        assert_eq!(TRANSPORT[metrics + 1], "127.0.0.1:0");
+        let protocol = TRANSPORT.iter().position(|arg| *arg == "--protocol").map(|at| TRANSPORT[at + 1]);
+        assert_eq!(protocol, cfg!(windows).then_some("http2"));
     }
 
     #[test]

@@ -410,6 +410,19 @@ Folders are written as they are on the device (`/path`, `~/path` or `C:\path`). 
 `commit`, `device`, and `ls`, `new`, `wait`, `kill`, `rm`, `recover`, `logs`, `home`, `trust`, `update`, `pwa`,
 `serve` and `mcp` cannot run on a device yet and say so. A server that asks for its ssh password needs `octo device unlock` first.
 
+### Adding another computer
+
+The computer you want to control makes the link, and the computer you drive it from pastes it:
+
+1. On the computer to control, open **Pair phone** in the Octo app (or run `octo pwa`) and copy the pairing link.
+2. On your main computer, open **Devices**, choose **Add a device → Another Octo** and paste the link (or run
+   `echo '<link>' | octo device add --link-stdin`).
+
+Neither computer opens a port or asks the firewall: both only make outgoing connections, through the same
+tunnel the phone uses (see [How the phone reaches the computer](#how-the-phone-reaches-the-computer)). This works on a
+Windows account without administrator rights, with Octo installed for that user only. The link holds the pairing key,
+so send it over a channel you trust. `octo device add-server` is for Linux servers reached over ssh.
+
 ## Run Octo on a server
 
 One line installs the Octo CLI on a Linux server (x86_64 or aarch64) and keeps Octo running 24/7 there, so routines,
@@ -535,6 +548,8 @@ To work away from home without opening ports on your router, Octo uses a tunnel 
   same one. The service behind it (`relay/` in this repository) carries no traffic: it sees the id, the
   address of the tunnel and the IP of whoever asks, and keeps no log of them. A phone paired before fixed
   addresses existed is told the address once, by notification.
+  `cloudflared` only makes outgoing connections; on Windows it runs over TCP (`--protocol http2`) instead of
+  QUIC, because a QUIC socket makes Windows Firewall ask for administrator rights.
 - **tailscale**: the phone talks to the computer **peer to peer** over your tailnet (`tailscale serve`),
   with a fixed address. The phone needs to be on the same tailnet.
 
