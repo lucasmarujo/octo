@@ -621,13 +621,30 @@ test('the filter bar keeps every control on screen at narrow widths and the menu
   const dialogs = readFileSync(join(REPO, 'desktop/ui/js/dialogs.js'), 'utf8');
   assert.equal((filterbar.match(/= entries\(list, filter, counts, options\)/g) || []).length, 1, 'the bar computes the entries once');
   assert.match(css, /\.filterbar \{[^}]*container: filterbar \/ inline-size/, 'the bar answers to its own width');
-  assert.match(css, /@container filterbar \(max-width: 900px\) \{[\s\S]*?\.filter-sort-text, \.filter-clear-text, \.focus-toggle-text \{ display: none; \}/, 'the sort label, the clear text and the focus text give way');
-  assert.match(css, /@container filterbar \(max-width: 560px\) \{[\s\S]*?\.filter-more-text \{ display: none; \}[\s\S]*?\.filter-chips \{ min-width: \d+px; \}/, 'the chips keep a floor');
+  assert.match(css, /@container filterbar \(max-width: 900px\) \{[\s\S]*?\.filter-clear-text, \.focus-toggle-text \{ display: none; \}/, 'the clear text and the focus text give way');
+  assert.match(css, /@container filterbar \(max-width: 560px\) \{[\s\S]*?\.filter-chips \{ min-width: \d+px; \}/, 'the chips keep a floor');
+  assert.match(css, /@container overviewhead \(max-width: 820px\) \{ \.head-filters \.kbd, \.filter-sort-text, \.filter-more-text \{ display: none; \}/, 'the labels of Filters and Sort give way to their icons in a narrow header');
   assert.match(css, /\.filter-chips\.fade-end \{[^}]*mask-image/, 'a fade hints that the chips scroll');
   assert.match(filterbar, /classList\.toggle\('fade-end', room > 1 && chips\.scrollLeft < room - 1\)/);
   assert.match(filterbar, /ICON_CLOSE/);
   assert.match(css, /\.menu \{[^}]*overflow-y: auto/, 'a long menu scrolls');
   assert.match(dialogs, /menu\.style\.maxHeight = `\$\{Math\.max\(MENU_MIN_HEIGHT, room\) \/ frame\.scale\}px`;/, 'the menu is bounded to the room under or over its anchor');
+});
+
+test('the overview header is one bar of 48px with the session, the search, Filters, Sort and the views', () => {
+  const html = readFileSync(join(REPO, 'desktop/ui/index.html'), 'utf8');
+  const css = readFileSync(join(REPO, 'desktop/ui/styles.css'), 'utf8');
+  const filterbar = readFileSync(join(REPO, 'desktop/ui/js/filterbar.js'), 'utf8');
+  const main = readFileSync(join(REPO, 'desktop/ui/js/main.js'), 'utf8');
+  assert.match(html, /<header class="overview-head">\s*<div class="headline">\s*<h1 id="session-title"[^>]*><\/h1>\s*<button id="session-menu"[^>]*><\/button>\s*<p id="session-summary"[^>]*><\/p>\s*<\/div>\s*<div id="head-filters" class="head-filters" hidden>\s*<label class="octo-search filter-search">[\s\S]*?<\/label>\s*<button id="filter-more"[^>]*><\/button>\s*<button id="sort-by"[^>]*><\/button>\s*<span class="head-divider"><\/span>[\s\S]*?<div id="grid-size"[^>]*>\s*<button type="button" data-size="2">2<\/button>[\s\S]*?<div id="views"/, 'session, search, Filters, Sort, a divider, then the sizes and the views');
+  assert.match(css, /\.overview-head \{[^}]*height: 48px; padding: 0 12px; border-bottom: 1px solid var\(--color-border\);/);
+  assert.match(css, /\.session-title \{[^}]*font-size: 17px; font-weight: 600; line-height: 24px;/);
+  assert.match(css, /\.head-filters \.filter-search \{[^}]*width: 186px; height: 28px;/);
+  assert.match(css, /\.overview-head \.segmented \{ gap: 1px; height: 28px; padding: 2px; border-radius: 7px;/);
+  assert.match(main, /\$\('session-menu'\)\.addEventListener\('click', \(event\) => state\.session && sessionMenu\(event, state\.session, onSelect, openAgent\)\);/, 'the chevron opens the same menu as the session in the sidebar');
+  assert.match(filterbar, /for \(const entry of \[\.\.\.stateEntries\(counts\), \.\.\.entries\(list, filter, counts, facetOptions\(list\)\)\]\)/, 'the states moved from the chips into the Filters menu');
+  assert.match(filterbar, /bar\.hidden = list\.length === 0 \|\| !\(isFiltered\(filter\) \|\| Boolean\(currentScope\(\)\) \|\| Boolean\(currentView\(\)\.view\)\);/, 'the row of chips only shows while a filter, a focus or a view is on');
+  assert.match(filterbar, /if \(\$\('head-filters'\)\.hidden\) return false;/, 'ctrl K still finds the search');
 });
 
 test('the empty state shows only when a filter hides every agent of a session that has some', async () => {
@@ -669,7 +686,9 @@ test('the grid asks for the screens of the running agents, as many as the core a
 
 test('the grid shows as many agents per screen as the user picks, each with as many lines as fit', async () => {
   const { DEFAULT_GRID_SIZE, GRID_SIZES, MAX_PREVIEW_ROWS, gridShape, previewRows } = await import('../js/format.js');
-  assert.deepEqual(GRID_SIZES, ['4', '6', '8', '10', '12', 'all']);
+  assert.deepEqual(GRID_SIZES, ['2', '4', '6', '8', '10', '12', 'all']);
+  assert.deepEqual(gridShape('2'), { cols: 2, rows: 1 }, 'two terminals side by side');
+  assert.deepEqual(gridShape('12'), { cols: 4, rows: 3 });
   assert.ok(GRID_SIZES.includes(DEFAULT_GRID_SIZE));
   for (const size of GRID_SIZES.filter((size) => size !== 'all')) {
     const { cols, rows } = gridShape(size);

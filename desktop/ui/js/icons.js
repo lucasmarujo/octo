@@ -21,7 +21,8 @@ export const ICON_SHIELD = lucideStatic(12, 2.2, '<path d="M20 13c0 5-3.5 7.5-7.
 export const ICON_REMOTE = lucide('radio', 12, 2.2, '<path class="e0" d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"/><path class="e1" d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"/><circle cx="12" cy="12" r="2"/><path class="e3" d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"/><path class="e4" d="M19.1 4.9C23 8.8 23 15.1 19.1 19"/>');
 
 export const ICON_OPTIONS = lucide('menu', 12, 2.2, '<line class="e0" x1="4" x2="20" y1="6" y2="6"/><line class="e1" x1="4" x2="20" y1="12" y2="12"/><line class="e2" x1="4" x2="20" y1="18" y2="18"/>');
-export const ICON_SORT = lucide('align-left', 12, 2.2, '<line x1="3" x2="21" y1="6" y2="6"/><line class="e1" x1="3" x2="15" y1="12" y2="12"/><line class="e2" x1="3" x2="17" y1="18" y2="18"/>');
+export const ICON_SORT = lucide('arrow-down-up', 15, 1.75, '<path class="e0" d="M7 4v16l-4-4m4 4 4-4"/><path class="e1" d="M13 8l4-4 4 4m-4-4v16"/>');
+export const ICON_FILTERS = lucide('sliders', 15, 1.75, '<path d="M3 7h3m4 0h11M3 17h11m4 0h3"/><circle class="e0" cx="8" cy="7" r="2"/><circle class="e1" cx="16" cy="17" r="2"/>');
 
 export const ICON_ATTACH = lucide('attach-file', 12, 2.2, '<path class="e0" d="M6 7.90909V16C6 19.3137 8.68629 22 12 22V22C15.3137 22 18 19.3137 18 16V6C18 3.79086 16.2091 2 14 2V2C11.7909 2 10 3.79086 10 6V15.1818C10 16.2864 10.8954 17.1818 12 17.1818V17.1818C13.1046 17.1818 14 16.2864 14 15.1818V8" pathLength="1"/>');
 

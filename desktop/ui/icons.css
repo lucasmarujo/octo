@@ -76,6 +76,15 @@
   .lai-menu .e2 { transform-box: fill-box; transform-origin: center; transition: transform .4s cubic-bezier(.3,1.25,.5,1); }
   :is(button, a, [role="button"], [role="menuitem"], [role="tab"], [role="option"]):is(:hover, :focus-visible) .lai-menu .e2,
   .lai-menu:hover .e2 { transform:translateY(-6px) rotate(-45deg); }
+  .lai-arrow-down-up .e0, .lai-arrow-down-up .e1, .lai-sliders .e0, .lai-sliders .e1 { transition: transform .4s cubic-bezier(.3,1.25,.5,1); }
+  :is(button, a, [role="button"], [role="menuitem"], [role="tab"], [role="option"]):is(:hover, :focus-visible) .lai-arrow-down-up .e0,
+  .lai-arrow-down-up:hover .e0 { transform:translateY(2px); }
+  :is(button, a, [role="button"], [role="menuitem"], [role="tab"], [role="option"]):is(:hover, :focus-visible) .lai-arrow-down-up .e1,
+  .lai-arrow-down-up:hover .e1 { transform:translateY(-2px); }
+  :is(button, a, [role="button"], [role="menuitem"], [role="tab"], [role="option"]):is(:hover, :focus-visible) .lai-sliders .e0,
+  .lai-sliders:hover .e0 { transform:translateX(6px); }
+  :is(button, a, [role="button"], [role="menuitem"], [role="tab"], [role="option"]):is(:hover, :focus-visible) .lai-sliders .e1,
+  .lai-sliders:hover .e1 { transform:translateX(-6px); }
   .lai-align-left .e1 { transform-box: fill-box; transform-origin: 0 50%; transition: transform .4s cubic-bezier(.3,1.25,.5,1); }
   :is(button, a, [role="button"], [role="menuitem"], [role="tab"], [role="option"]):is(:hover, :focus-visible) .lai-align-left .e1,
   .lai-align-left:hover .e1 { transform:scaleX(1.333); }

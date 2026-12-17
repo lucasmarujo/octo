@@ -5,7 +5,7 @@ import { canFocus, currentScope, toggleFocus } from './focusmenu.js';
 import { COLUMNS, SORTS, kindColor, label } from './format.js';
 import { STATE_WORDS, USAGE_DEFAULT, emptyFilter, facetCounts, facetOptions, formatFilter, isFiltered, moreCount, parseFilter, toggleFacet, usageValue } from './filter.js';
 import { t } from './i18n.js';
-import { ICON_BOOKMARK, ICON_CHEVRON_DOWN, ICON_CLOSE, ICON_EYE, ICON_OPTIONS, ICON_REFRESH, ICON_SEARCH, ICON_SORT } from './icons.js';
+import { ICON_BOOKMARK, ICON_CLOSE, ICON_EYE, ICON_FILTERS, ICON_REFRESH, ICON_SEARCH, ICON_SORT } from './icons.js';
 import { dismissSearch, queueSearch, watchTextSearches } from './searchview.js';
 import { agents, applyViewSetup, currentFilter, currentSort, currentView, currentViews, inSession, now, setFilter, setSort, state } from './state.js';
 import { canEditViews, saveView, updateView } from './viewmenu.js';
@@ -127,7 +127,8 @@ function openFilters() {
   const list = inSession();
   const filter = currentFilter();
   const items = [];
-  for (const entry of entries(list, filter, facetCounts(list, filter, state.usage || [], agents()), facetOptions(list))) {
+  const counts = facetCounts(list, filter, state.usage || [], agents());
+  for (const entry of [...stateEntries(counts), ...entries(list, filter, counts, facetOptions(list))]) {
     if (items.length && items[items.length - 1].dataset.key !== entry.key) items.push(h('div', { class: 'menu-sep', role: 'separator' }));
     const item = menuItem(entry, filter, openFilters);
     item.dataset.key = entry.key;
@@ -166,9 +167,10 @@ function openSort() {
 export function renderFilterBar() {
   const list = inSession();
   const bar = $('filterbar');
-  bar.hidden = list.length === 0;
-  if (bar.hidden) return;
+  $('head-filters').hidden = list.length === 0;
   const filter = currentFilter();
+  bar.hidden = list.length === 0 || !(isFiltered(filter) || Boolean(currentScope()) || Boolean(currentView().view));
+  if (list.length === 0) return;
   const input = $('filter-text');
   if (shownSession !== state.session || document.activeElement !== input) {
     const text = formatFilter(filter);
@@ -191,7 +193,6 @@ export function renderFilterBar() {
   chips.dataset.signature = signature;
   const all = entries(list, filter, counts, options);
   const picked = all.filter(({ key, value }) => filter[key].includes(value));
-  more.hidden = all.length === 0;
   chips.replaceChildren(...[stateEntries(counts), picked].filter((group) => group.length).map((group) => h('div', { class: 'filter-group', role: 'group' }, group.map((entry) => chip(entry, filter)))));
   markOverflow();
 }
@@ -205,7 +206,7 @@ function markOverflow() {
 
 export function focusFilterBar() {
   const input = $('filter-text');
-  if ($('filterbar').hidden) return false;
+  if ($('head-filters').hidden) return false;
   input.focus();
   input.select();
   return true;
@@ -248,7 +249,7 @@ export function initFilterBar(onChange) {
   const more = $('filter-more');
   more.title = t('Filters');
   more.setAttribute('aria-label', t('Filters'));
-  more.replaceChildren(h('span', { class: 'filter-more-icon' }, svg(ICON_OPTIONS)), h('span', { class: 'filter-more-text' }, t('Filters')), h('span', { id: 'filter-more-count', class: 'filter-chip-count' }), svg(ICON_CHEVRON_DOWN));
+  more.replaceChildren(h('span', { class: 'filter-more-icon' }, svg(ICON_FILTERS)), h('span', { class: 'filter-more-text' }, t('Filters')), h('span', { id: 'filter-more-count', class: 'filter-chip-count' }));
   more.addEventListener('click', (event) => {
     event.stopPropagation();
     if (menuShown()) closeMenu();
@@ -282,7 +283,7 @@ export function initFilterBar(onChange) {
   const sort = $('sort-by');
   sort.title = t('Sort');
   sort.setAttribute('aria-label', t('Sort'));
-  sort.replaceChildren(h('span', { class: 'filter-sort-icon' }, svg(ICON_SORT)), h('span', { class: 'filter-sort-text' }, t('Sort')), svg(ICON_CHEVRON_DOWN));
+  sort.replaceChildren(h('span', { class: 'filter-sort-icon' }, svg(ICON_SORT)), h('span', { class: 'filter-sort-text' }, t('Sort')));
   sort.addEventListener('click', (event) => {
     event.stopPropagation();
     if (menuShown()) closeMenu();

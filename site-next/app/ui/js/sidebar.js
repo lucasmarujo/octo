@@ -216,7 +216,7 @@ async function stopEvery(list) {
   if (sure) for (const agent of targets) send({ type: 'stop', agent: agent.id });
 }
 
-function sessionMenu(event, name, onSelect, onOpen) {
+export function sessionMenu(event, name, onSelect, onOpen) {
   const list = sessionAgents(name);
   const finished = idleStopped(list).length;
   const running = list.filter((agent) => alive(agent) && !agent.starting).length;

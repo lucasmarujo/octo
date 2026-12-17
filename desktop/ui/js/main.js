@@ -23,7 +23,7 @@ import { FIXED_TABS, OCTO_TAB, OVERVIEW_TAB, SPINNER, alive, keptTabs } from './
 import { deactivateGrid, gridAgents, peekRequest, renderGrid, rowsOnScreen, tickGrid } from './grid.js';
 import { renderHelp } from './help.js';
 import { applyStatic, hubText, language, pageToReopen, t } from './i18n.js';
-import { ICON_BOT, ICON_HELP, ICON_OCTO, ICON_OVERVIEW, ICON_PAIR, ICON_PLUG, ICON_PLUS, ICON_SETTINGS, ICON_SPEND } from './icons.js';
+import { ICON_BOT, ICON_CHEVRON_DOWN, ICON_HELP, ICON_OCTO, ICON_OVERVIEW, ICON_PAIR, ICON_PLUG, ICON_PLUS, ICON_SETTINGS, ICON_SPEND } from './icons.js';
 import { glyph as kai, moodOf } from './kai.js';
 import { initTooltips } from './motion.js';
 import { renderList, tickList } from './list.js';
@@ -44,7 +44,7 @@ import { onBotWebhook } from './webhookview.js';
 import { botsBadge, botsList, botsTab, initBots, onBot, onBotChat, onBotDraft, onBots, onBotsConnectors, onBotsModels, onBotTemplates, onDraftNotice, openBot, refreshBots, renderBots, renderBotsNav, showBots, watchBotAgents } from './botsview.js';
 import { onTrash, trashShown } from './trashview.js';
 import { trashMessage, trashedNotice } from './trash.js';
-import { initDetailsWidth, initFlyout, initPanelToggles, initSidebarActions, initSidebarWidth, promptNewSession, renderOverviewNav, renderSidebar, spinSidebar } from './sidebar.js';
+import { initDetailsWidth, initFlyout, initPanelToggles, initSidebarActions, initSidebarWidth, promptNewSession, renderOverviewNav, renderSidebar, sessionMenu, spinSidebar } from './sidebar.js';
 import { findAgent, inSession, now, saveTabs, selectSession, setGridSize, setView, state, visible } from './state.js';
 import { RemoteView } from './remoteterm.js';
 import { initTabs, renderTabs, tabShown } from './tabs.js';
@@ -846,6 +846,8 @@ function start() {
   initSidebarActions(onSelect);
   $('recover').addEventListener('click', () => send({ type: 'recover', session: state.session }));
   $('session-title').addEventListener('dblclick', () => state.session && renameSession(state.session));
+  $('session-menu').replaceChildren(svg(ICON_CHEVRON_DOWN));
+  $('session-menu').addEventListener('click', (event) => state.session && sessionMenu(event, state.session, onSelect, openAgent));
   $('agent-title').addEventListener('dblclick', () => watching() && findAgent(state.active) && rename(findAgent(state.active)));
   initFilterBar(onFilter);
   initSearchView(({ agent, line }) => openAgent(findAgent(agent), line));

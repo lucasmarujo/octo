@@ -127,11 +127,24 @@
             <header class="overview-head">
               <div class="headline">
                 <h1 id="session-title" class="session-title" title="Double click to rename" data-i18n-title="Double click to rename"></h1>
+                <button id="session-menu" class="session-menu" type="button" aria-haspopup="menu" aria-label="Session" title="Session" data-i18n-label="Session" data-i18n-title="Session"></button>
                 <p id="session-summary" class="session-summary"></p>
+              </div>
+              <div id="head-filters" class="head-filters" hidden>
+                <label class="octo-search filter-search">
+                  <span id="filter-icon" class="filter-icon"></span>
+                  <input id="filter-text" class="octo-search-input" type="text" spellcheck="false" placeholder="Filter agents" aria-label="Filter agents" data-i18n-placeholder="Filter agents" data-i18n-label="Filter agents" />
+                  <span class="kbd">ctrl K</span>
+                </label>
+                <button id="filter-more" class="filter" type="button" aria-haspopup="menu"></button>
+                <button id="sort-by" class="filter" type="button" aria-haspopup="menu"></button>
+                <span class="head-divider"></span>
+                <div id="search-hits" class="search-hits" role="listbox" aria-label="In sessions" data-i18n-label="In sessions" hidden></div>
               </div>
               <div class="head-actions">
                 <button id="recover" class="button warn" type="button" hidden></button>
                 <div id="grid-size" class="segmented" role="group" aria-label="Agents on screen" data-i18n-label="Agents on screen" hidden>
+                  <button type="button" data-size="2">2</button>
                   <button type="button" data-size="4">4</button>
                   <button type="button" data-size="6">6</button>
                   <button type="button" data-size="8">8</button>
@@ -147,18 +160,10 @@
               </div>
             </header>
             <div id="filterbar" class="filterbar" hidden>
-              <label class="octo-search filter-search">
-                <span id="filter-icon" class="filter-icon"></span>
-                <input id="filter-text" class="octo-search-input" type="text" spellcheck="false" placeholder="Filter agents" aria-label="Filter agents" data-i18n-placeholder="Filter agents" data-i18n-label="Filter agents" />
-                <span class="kbd">ctrl K</span>
-              </label>
               <div id="filter-chips" class="filter-chips"></div>
-              <button id="filter-more" class="filter" type="button" aria-haspopup="menu"></button>
-              <button id="sort-by" class="filter" type="button" aria-haspopup="menu"></button>
               <button id="focus-toggle" class="filter" type="button" aria-pressed="false" hidden></button>
               <button id="view-save" class="link-button" type="button" hidden></button>
               <button id="view-update" class="link-button" type="button" hidden></button>
-              <div id="search-hits" class="search-hits" role="listbox" aria-label="In sessions" data-i18n-label="In sessions" hidden></div>
               <button id="filter-clear" class="link-button" type="button" title="Clear filters" aria-label="Clear filters" data-i18n-title="Clear filters" data-i18n-label="Clear filters" hidden></button>
             </div>
             <div id="board" class="board"></div>

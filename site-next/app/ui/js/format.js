@@ -209,10 +209,10 @@ export function moveTab(tabs, pinned, id, to) {
 
 
 const GRID_RAISING_COLUMNS = new Set(['needs', 'done']);
-export const GRID_SIZES = ['4', '6', '8', '10', '12', 'all'];
+export const GRID_SIZES = ['2', '4', '6', '8', '10', '12', 'all'];
 export const DEFAULT_GRID_SIZE = '6';
 export const MAX_PREVIEW_ROWS = 40;
-const GRID_SHAPES = { 4: [2, 2], 6: [3, 2], 8: [4, 2], 10: [5, 2], 12: [4, 3] };
+const GRID_SHAPES = { 2: [2, 1], 4: [2, 2], 6: [3, 2], 8: [4, 2], 10: [5, 2], 12: [4, 3] };
 
 export function gridShape(size) {
   const shape = GRID_SHAPES[size];
