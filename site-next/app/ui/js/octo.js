@@ -60,6 +60,7 @@ import {
   modelMessage,
   navCounts,
   needsBypassConfirm,
+  needsCount,
   needsYou,
   octoView,
   outcomeMark,
@@ -267,18 +268,18 @@ export function renderOctoNav() {
   const active = state.active === OCTO_TAB;
   if (!active) entered = null;
   const counts = navCounts(view(), agents());
+  const waiting = needsCount(state.orchestrator);
   const mode = $('octo-mode');
-  const signature = JSON.stringify([active, counts.mode, counts.handled]);
+  const signature = JSON.stringify([active, counts.mode, counts.handled, waiting]);
   if (mode.dataset.signature === signature) return;
   mode.dataset.signature = signature;
-  mode.replaceChildren(
-    ...[
-      h('span', { class: counts.mode ? 'orchestrator-mode-name' : null }, counts.mode ? MODE_NAMES[counts.mode] : t('Off')),
-      counts.mode ? ` · ${t('{count} decisions today', { count: counts.handled })}` : null,
-    ].filter(Boolean),
-  );
-  mode.classList.toggle('off', !counts.mode);
-  $('open-octo').setAttribute('aria-current', String(active));
+  mode.textContent = String(waiting);
+  mode.hidden = !waiting;
+  const button = $('open-octo');
+  button.title = [t('Octo'), counts.mode ? `${MODE_NAMES[counts.mode]} · ${t('{count} decisions today', { count: counts.handled })}` : t('Off')].join('\n');
+  button.classList.toggle('off', !counts.mode);
+  button.classList.toggle('active', active);
+  button.setAttribute('aria-current', String(active));
 }
 
 export function openOcto(name) {
@@ -1462,6 +1463,5 @@ export function tickOcto() {
 
 export function initOcto(handlers) {
   actions = handlers;
-  $('octo-chevron').replaceChildren(svg(ICON_CHEVRON_RIGHT));
   $('open-octo').addEventListener('click', () => openOcto(state.active === OCTO_TAB ? 'settings' : shownView));
 }

@@ -26,6 +26,7 @@ export const PT = {
   Settings: 'Configurações',
   'Close {name}': 'Fechar {name}',
   Overview: 'Visão geral',
+  'Overview and Octo': 'Visão geral e Octo',
   Tabs: 'Abas',
   'Pin {name}': 'Fixar {name}',
   'Unpin {name}': 'Desafixar {name}',

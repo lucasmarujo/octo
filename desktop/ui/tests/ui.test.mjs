@@ -700,13 +700,16 @@ test('docked on a side the island stands up: a column of 40px closed and a panel
   assert.deepEqual(islandShape({ width: 500, height: 36 }, { width: 400, height: 450 }, null, true, { edge: 'bottom', offset: 500 }, viewport).shown, { x: 300, y: 350, width: 400, height: 450 });
 });
 
-test('the fixed entries of the sidebar never write null when nobody waits or Octo is off', () => {
+test('the overview and Octo tabs never write null and show only a count and a tip', () => {
   const sidebar = readFileSync(join(REPO, 'desktop/ui/js/sidebar.js'), 'utf8');
   const octo = readFileSync(join(REPO, 'desktop/ui/js/octo.js'), 'utf8');
   const note = sidebar.slice(sidebar.indexOf('export function renderOverviewNav'), sidebar.indexOf('export function renderSidebar'));
-  assert.match(note, /note\.replaceChildren\(\n\s+\.\.\.\[[\s\S]*?\]\.filter\(Boolean\),\n\s+\);/, 'replaceChildren writes a null child as the text "null"');
+  assert.match(note, /note\.textContent = String\(waiting\);\n\s*note\.hidden = !waiting;/, 'the count of agents waiting, hidden at zero');
+  assert.match(note, /\]\.filter\(Boolean\)\.join\('\\n'\);/, 'the tip skips what is missing instead of writing null');
   const nav = octo.slice(octo.indexOf('export function renderOctoNav'), octo.indexOf('export function openOcto'));
-  assert.match(nav, /mode\.replaceChildren\(\n\s+\.\.\.\[[\s\S]*?\]\.filter\(Boolean\),\n\s+\);/);
+  assert.match(nav, /mode\.textContent = String\(waiting\);\n\s*mode\.hidden = !waiting;/);
+  assert.match(nav, /button\.title = \[t\('Octo'\), counts\.mode \? `\$\{MODE_NAMES\[counts\.mode\]\} · \$\{t\('\{count\} decisions today', \{ count: counts\.handled \}\)\}` : t\('Off'\)\]\.join\('\\n'\);/);
+  assert.match(nav, /button\.classList\.toggle\('active', active\);/);
 });
 
 test('the empty state shows only when a filter hides every agent of a session that has some', async () => {
@@ -2474,7 +2477,7 @@ test('closing the tab on screen goes to the overview, which is always there in t
   assert.match(main, /if \(watching\(\) && !findAgent\(state\.active\)\) showOverview\(\);/, 'an agent that is gone falls back to the overview');
 });
 
-test('the overview and Octo are fixed in the sidebar and leave the strip, whatever older versions saved', async (context) => {
+test('the overview and Octo are fixed tabs above the sidebar and leave the strip, whatever older versions saved', async (context) => {
   const { FIXED_TABS, stripFixedTabs } = await import('../js/format.js');
   assert.deepEqual(FIXED_TABS, ['overview', 'octo']);
   assert.deepEqual(stripFixedTabs(['octo', 'overview', 7, 'settings']), [7, 'settings']);
@@ -2499,13 +2502,22 @@ test('the overview and Octo are fixed in the sidebar and leave the strip, whatev
   assert.match(main, /if \(!FIXED_TABS\.includes\(name\) && !state\.tabs\.includes\(name\)\) \{/, 'opening Octo never adds it to the strip');
   const tabs = readFileSync(join(REPO, 'desktop/ui/js/tabs.js'), 'utf8');
   assert.match(tabs, /const ids = \[\.\.\.Object\.keys\(actions\.pages\)\.filter\(\(id\) => !FIXED_TABS\.includes\(id\)\), \.\.\.agents\(\)\.map\(\(agent\) => agent\.id\)\];/, 'nor offers it in the tabs menu');
-  assert.match(tabs, /\$\('open-overview'\)\.setAttribute\('aria-current', String\(state\.active === null\)\);/, 'the sidebar marks the overview while it is on screen');
+  assert.match(tabs, /\$\('open-overview'\)\.setAttribute\('aria-current', String\(state\.active === null\)\);\n\s*\$\('open-overview'\)\.classList\.toggle\('active', state\.active === null\);/, 'the overview tab is marked while it is on screen');
+  const html = readFileSync(join(REPO, 'desktop/ui/index.html'), 'utf8');
+  assert.match(html, /<header class="titlebar" data-tauri-drag-region>\s*<nav class="fixed-tabs"[^>]*data-tauri-drag-region>\s*<button id="open-overview" class="tab fixed-tab active" type="button" aria-current="true">[\s\S]*?<button id="open-octo" class="tab fixed-tab" type="button" aria-current="false">[\s\S]*?<\/nav>\s*<nav id="tabs" class="tabs"/, 'the two fixed tabs open the title bar, before the tabs of the agents');
+  const sidebarHtml = html.slice(html.indexOf('<aside class="sidebar">'), html.indexOf('</aside>'));
+  assert.doesNotMatch(sidebarHtml, /open-overview|open-octo/, 'and are not entries of the sidebar');
+  const css = readFileSync(join(REPO, 'desktop/ui/styles.css'), 'utf8');
+  assert.match(css, /\.fixed-tabs \{[^}]*width: var\(--sidebar\);[^}]*border-right: 1px solid var\(--color-border\);[^}]*\}/, 'as wide as the sidebar, so its line runs up to the top of the window');
+  assert.match(css, /:root\[data-sidebar="collapsed"\] \.fixed-tabs, :root\[data-sidebar="closing"\] \.fixed-tabs \{ width: 56px;/, 'and shrinking with it');
+  assert.match(css, /:root\[data-sidebar="collapsed"\] \.fixed-tab \.tab-label, [^{]*\{ display: none; \}/, 'to just their icons');
+  assert.match(css, /:root\[data-sidebar="closing"\] \.fixed-tabs, :root\[data-sidebar="opening"\] \.fixed-tabs \{ transition: width var\(--motion-slow\)/, 'at the pace of the sidebar');
 });
 
 test('the tabs keep their shortcuts, drag inside the strip and can be chosen from the menu', () => {
   const main = readFileSync(join(REPO, 'desktop/ui/js/main.js'), 'utf8');
   assert.match(main, /const id = state\.tabs\[Number\(event\.key\) - 1\];/, 'alt 1 is the first tab of the strip, ctrl ] is the overview');
-  assert.match(main, /\$\('open-overview'\)\.addEventListener\('click', showOverview\);/, 'the overview opens from its place in the sidebar');
+  assert.match(main, /\$\('open-overview'\)\.addEventListener\('click', showOverview\);/, 'the overview opens from its fixed tab');
   const drag = readFileSync(join(REPO, 'desktop/ui/js/drag.js'), 'utf8');
   assert.match(drag, /const TAB_CONTROLS = '\.tab-close, \.tab-pin';/, 'the buttons of a tab never start a drag');
   assert.match(drag, /state\.tabs = tabMoving\.before;/, 'a drag called off puts the order back');
@@ -2717,7 +2729,7 @@ test('a collapsed sidebar keeps every session as a chip, and hovering one lists 
   assert.equal(sessionMark(''), '');
   const html = readFileSync(join(REPO, 'desktop/ui/index.html'), 'utf8');
   assert.match(html, /<\/section>\s*<nav id="session-rail" class="session-rail" aria-label="Sessions" data-i18n-label="Sessions"><\/nav>\s*<section class="side-section sessions">[\s\S]*?<div id="sessions" class="session-list"><\/div>\s*<\/section>(?:\s*<section id="views-section"[^>]*>[\s\S]*?<\/section>)?(?:\s*<section id="trash-section"[^>]*>[\s\S]*?<\/section>)?\s*<\/div>\s*<section id="usage" class="usage" hidden><\/section>/, 'the list of sessions scrolls in its own area, and the plan usage stays out of it');
-  assert.match(html, /<div id="sidebar-scroll" class="sidebar-scroll">\s*<button id="open-overview"[\s\S]*?<button id="open-octo"[\s\S]*?<\/div>\s*<section id="usage"/, 'everything between the search and the usage is the scrolling area, the overview and Octo first');
+  assert.match(html, /<div id="sidebar-scroll" class="sidebar-scroll">\s*<section id="needs-section"[\s\S]*?<\/div>\s*<section id="usage"/, 'everything between the search and the usage is the scrolling area, what needs you first');
   assert.match(html, /<aside class="sidebar">\s*<div class="brand">[\s\S]*?<\/div>\s*<button id="device-switch"[\s\S]*?<\/button>\s*<div class="sidebar-actions">/, 'the device and the actions stay on top');
   const sidebarJs = readFileSync(join(REPO, 'desktop/ui/js/sidebar.js'), 'utf8');
   assert.match(sidebarJs, /onToggle: \(\) => \{\n\s+\$\('sidebar-scroll'\)\.scrollTop = 0;\n\s+onToggle\(\);\n\s+\},/, 'collapsing or expanding shows the top of the sidebar, where the orchestrator is');
@@ -3630,9 +3642,9 @@ test('Bypass is confirmed in plain words before the default mode or a project go
   assert.match(octo, /if \(mode === 'bypass' && !\(await confirmBypass\(null\)\)\) return;\n\s*send\(turnOnMessage\(primary, mode\)\);/, 'and when Octo is turned on straight into it');
 });
 
-test('Octo is fixed in the sidebar, with a view of its own and no cost while it is off', async () => {
+test('Octo is a fixed tab, with a view of its own and no cost while it is off', async () => {
   const html = readFileSync(join(REPO, 'desktop/ui/index.html'), 'utf8');
-  assert.match(html, /<button id="open-octo" class="orchestrator-entry" type="button"[^>]*>\s*<span class="orchestrator-tile"><span class="octo-mark"><\/span><\/span>\s*<span class="orchestrator-text">\s*<span class="orchestrator-name" data-i18n="Orchestrator">Orchestrator<\/span>\s*<span id="octo-mode" class="orchestrator-mode"><\/span>\s*<\/span>\s*<span id="octo-chevron" class="orchestrator-chevron"><\/span>\s*<\/button>\s*<section id="needs-section"[\s\S]*?<section id="bots-section"[\s\S]*?<section class="side-section sessions">/, 'one row above what needs you, the bots and the sessions');
+  assert.match(html, /<button id="open-octo" class="tab fixed-tab" type="button" aria-current="false">\s*<span class="orchestrator-tile fixed-tab-icon"><span class="octo-mark"><\/span><\/span>\s*<span class="tab-label" data-i18n="Octo">Octo<\/span>\s*<span id="octo-mode" class="tab-badge" hidden><\/span>\s*<\/button>/, 'a fixed tab with the Octo O, its name and what waits for it');
   assert.match(html, /<section id="octo-view" class="octo" hidden><\/section>/);
   const main = readFileSync(join(REPO, 'desktop/ui/js/main.js'), 'utf8');
   assert.match(main, /const VIEWS = \['overview', 'agent-view', 'help-view', 'settings-view', 'octo-view', 'spend-view', 'connectors-view', 'bots-view'\];/);
@@ -7924,9 +7936,9 @@ test('a bot in the sidebar says what it is doing, and its right click has the ac
   for (const text of ['Running · {time}', 'Next at {time}', 'Next: {when}', '{name} copy', 'Run history', 'Duplicate', 'Delete bot', 'Resume', 'Pause']) assert.ok(Object.hasOwn(PT, text), text);
 });
 
-test('the sidebar follows the design: device on top, search and new agent, the orchestrator, then what needs you, bots and sessions', async () => {
+test('the sidebar follows the design: device on top, search and new agent, then what needs you, bots and sessions', async () => {
   const html = readFileSync(join(REPO, 'desktop/ui/index.html'), 'utf8');
-  const order = ['device-switch', 'sessions-search', 'new-agent', 'sessions-find', 'sidebar-scroll', 'open-octo', 'needs-section', 'bots-section', 'session-rail', 'sessions', 'usage', 'usage-rings', 'open-spend', 'pair', 'open-connectors', 'open-settings', 'sidebar-toggle'];
+  const order = ['device-switch', 'sessions-search', 'new-agent', 'sessions-find', 'sidebar-scroll', 'needs-section', 'bots-section', 'session-rail', 'sessions', 'usage', 'usage-rings', 'open-spend', 'pair', 'open-connectors', 'open-settings', 'sidebar-toggle'];
   const at = order.map((id) => html.indexOf(`id="${id}"`));
   assert.ok(at.every((place) => place > 0), 'every part is there');
   assert.deepEqual([...at].sort((a, b) => a - b), at, 'in the order of the design');

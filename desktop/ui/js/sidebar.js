@@ -566,12 +566,13 @@ export function renderOverviewNav() {
   const signature = JSON.stringify([state.session, list.length, waiting, language()]);
   if (note.dataset.signature === signature) return;
   note.dataset.signature = signature;
-  note.replaceChildren(
-    ...[
-      [state.session, plural(list.length, t('agent'), t('agents'))].filter(Boolean).join(' · '),
-      waiting ? h('span', { class: 't-yellow' }, ` · ${waiting === 1 ? t('{count} needs you', { count: waiting }) : t('{count} need you', { count: waiting })}`) : null,
-    ].filter(Boolean),
-  );
+  note.textContent = String(waiting);
+  note.hidden = !waiting;
+  $('open-overview').title = [
+    t('Overview'),
+    [state.session, plural(list.length, t('agent'), t('agents'))].filter(Boolean).join(' · '),
+    waiting ? (waiting === 1 ? t('{count} needs you', { count: waiting }) : t('{count} need you', { count: waiting })) : null,
+  ].filter(Boolean).join('\n');
 }
 
 export function renderSidebar(onSelect, onOpen) {

@@ -215,6 +215,7 @@ export function renderTabs() {
   host.dataset.signature = signature;
   for (const page of Object.keys(actions.pages)) $(`open-${page}`).setAttribute('aria-current', String(state.active === page));
   $('open-overview').setAttribute('aria-current', String(state.active === null));
+  $('open-overview').classList.toggle('active', state.active === null);
   host.replaceChildren(...state.tabs.map(tabButton).filter(Boolean));
   paintRows();
 }
