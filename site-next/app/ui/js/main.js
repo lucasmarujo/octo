@@ -19,11 +19,11 @@ import { focusFilterBar, initFilterBar, renderFilterBar } from './filterbar.js';
 import { showFolderMade, showFolderSearch, showFolders } from './folders.js';
 import { $, svg } from './dom.js';
 import { initAgentDrag } from './drag.js';
-import { OCTO_TAB, OVERVIEW_TAB, SPINNER, alive, keptTabs, tabAfterClosing } from './format.js';
+import { FIXED_TABS, OCTO_TAB, OVERVIEW_TAB, SPINNER, alive, keptTabs } from './format.js';
 import { deactivateGrid, gridAgents, peekRequest, renderGrid, rowsOnScreen, tickGrid } from './grid.js';
 import { renderHelp } from './help.js';
 import { applyStatic, hubText, language, pageToReopen, t } from './i18n.js';
-import { ICON_BOT, ICON_HELP, ICON_OCTO, ICON_PAIR, ICON_PLUG, ICON_PLUS, ICON_SETTINGS, ICON_SPEND } from './icons.js';
+import { ICON_BOT, ICON_HELP, ICON_OCTO, ICON_OVERVIEW, ICON_PAIR, ICON_PLUG, ICON_PLUS, ICON_SETTINGS, ICON_SPEND } from './icons.js';
 import { glyph as kai, moodOf } from './kai.js';
 import { initTooltips } from './motion.js';
 import { renderList, tickList } from './list.js';
@@ -44,7 +44,7 @@ import { onBotWebhook } from './webhookview.js';
 import { botsBadge, botsList, botsTab, initBots, onBot, onBotChat, onBotDraft, onBots, onBotsConnectors, onBotsModels, onBotTemplates, onDraftNotice, openBot, refreshBots, renderBots, renderBotsNav, showBots, watchBotAgents } from './botsview.js';
 import { onTrash, trashShown } from './trashview.js';
 import { trashMessage, trashedNotice } from './trash.js';
-import { initDetailsWidth, initFlyout, initPanelToggles, initSidebarActions, initSidebarWidth, promptNewSession, renderSidebar, spinSidebar } from './sidebar.js';
+import { initDetailsWidth, initFlyout, initPanelToggles, initSidebarActions, initSidebarWidth, promptNewSession, renderOverviewNav, renderSidebar, spinSidebar } from './sidebar.js';
 import { findAgent, inSession, now, saveTabs, selectSession, setGridSize, setView, state, visible } from './state.js';
 import { RemoteView } from './remoteterm.js';
 import { initTabs, renderTabs, tabShown } from './tabs.js';
@@ -100,15 +100,14 @@ const isPage = (id) => Object.hasOwn(PAGES, id);
 const watching = () => state.active !== null && !isPage(state.active);
 
 function settleTabs() {
-  const kept = state.tabs.filter((id) => id === OVERVIEW_TAB || isPage(id) || findAgent(id));
+  const kept = state.tabs.filter((id) => isPage(id) || findAgent(id));
   if (kept.length !== state.tabs.length) {
     const open = new Set(kept);
     state.tabs = kept;
     state.pinned = new Set([...state.pinned].filter((id) => open.has(id)));
     saveTabs();
   }
-  if (watching() && !findAgent(state.active)) openTab(tabAfterClosing(state.tabs, 0));
-  else if (state.active === null && !state.tabs.includes(OVERVIEW_TAB)) openTab(tabAfterClosing(state.tabs, 0));
+  if (watching() && !findAgent(state.active)) showOverview();
 }
 
 function onSelect(name) {
@@ -194,6 +193,7 @@ function render() {
   renderMascot();
   renderDevices();
   renderSidebar(onSelect, openAgent);
+  renderOverviewNav();
   renderOctoNav();
   renderBotsNav();
   renderConnectorsLine();
@@ -229,7 +229,7 @@ function openPage(name) {
   if (state.active === name) return;
   deactivateGrid();
   leaveAgent();
-  if (!state.tabs.includes(name)) {
+  if (!FIXED_TABS.includes(name) && !state.tabs.includes(name)) {
     state.tabs.push(name);
     saveTabs();
   }
@@ -280,10 +280,6 @@ function openAgent(agent, hitLine = null) {
 }
 
 function showOverview() {
-  if (!state.tabs.includes(OVERVIEW_TAB)) {
-    state.tabs.push(OVERVIEW_TAB);
-    saveTabs();
-  }
   leaveAgent();
   state.active = null;
   show('overview');
@@ -293,19 +289,18 @@ function showOverview() {
 
 function closeTab(id) {
   const shown = tabShown(id);
-  const at = state.tabs.indexOf(id);
   state.tabs = state.tabs.filter((tab) => tab !== id);
   state.pinned.delete(id);
   saveTabs();
-  if (shown) openTab(tabAfterClosing(state.tabs, at));
+  if (shown) showOverview();
   else renderTabs();
 }
 
 function closeUnpinnedTabs() {
-  const shownCloses = !state.pinned.has(state.active ?? OVERVIEW_TAB);
+  const shownCloses = state.tabs.includes(state.active) && !state.pinned.has(state.active);
   state.tabs = keptTabs(state.tabs, state.pinned);
   saveTabs();
-  if (shownCloses) openTab(tabAfterClosing(state.tabs, 0));
+  if (shownCloses) showOverview();
   else renderTabs();
 }
 
@@ -638,7 +633,7 @@ function appShortcut(event) {
     return true;
   }
   if (event.altKey && !event.ctrlKey && /^[1-9]$/.test(event.key)) {
-    const id = state.tabs.filter((tab) => tab !== OVERVIEW_TAB)[Number(event.key) - 1];
+    const id = state.tabs[Number(event.key) - 1];
     if (Number(event.key) <= MAX_TAB_KEY && id !== undefined) openTab(id);
     return true;
   }
@@ -781,6 +776,8 @@ function initWindow() {
   $('open-settings').addEventListener('click', () => openPage('settings'));
   $('open-connectors').addEventListener('click', () => openPage(CONNECTORS_TAB));
   $('open-spend').addEventListener('click', () => openPage(SPEND_TAB));
+  $('overview-tile').replaceChildren(svg(ICON_OVERVIEW));
+  $('open-overview').addEventListener('click', showOverview);
   initNotes(openUpdates);
 }
 

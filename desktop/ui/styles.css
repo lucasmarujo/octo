@@ -309,6 +309,11 @@ h1, p { margin: 0; }
 .orchestrator-entry { display: flex; align-items: center; gap: 10px; flex-shrink: 0; width: 100%; padding: 8px; border: 1px solid transparent; border-radius: 9px; text-align: left; }
 .orchestrator-entry:hover, .orchestrator-entry[aria-current="true"] { background: var(--color-surface); }
 .orchestrator-tile { display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; flex-shrink: 0; padding: 3px; }
+.overview-tile { border-radius: 8px; background: var(--color-surface-raised); color: var(--color-text-muted); }
+.overview-tile svg { width: 15px; height: 15px; }
+#open-overview[aria-current="true"] .overview-tile { color: var(--color-accent); }
+#open-overview + #open-octo { margin-top: -16px; }
+:root[data-sidebar="collapsed"] #open-overview + #open-octo { margin-top: 0; }
 .orchestrator-text { display: flex; flex: 1; flex-direction: column; gap: 1px; min-width: 0; }
 .orchestrator-name { font-size: 13px; font-weight: 600; line-height: 17px; color: var(--color-text); }
 .orchestrator-mode { overflow: hidden; font-size: 12px; line-height: 15px; color: var(--color-text-faint); text-overflow: ellipsis; white-space: nowrap; }

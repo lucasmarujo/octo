@@ -15,9 +15,8 @@ export const PREFERENCES = {
   'orkai.view': 'board',
   'orkai.session': MAIN_SESSION,
   'orkai.expanded': JSON.stringify([MAIN_SESSION]),
-  'orkai.tabs': JSON.stringify(['overview', 'octo']),
-  'octo.pinnedTabs': JSON.stringify(['overview', 'octo']),
-  'octo.octoTab': 'on',
+  'orkai.tabs': JSON.stringify([]),
+  'octo.pinnedTabs': JSON.stringify([]),
   'octo.orchestratorView': 'chat',
 };
 

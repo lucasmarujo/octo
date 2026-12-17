@@ -2,7 +2,7 @@ import { deviceStorage as storage } from './device.js';
 import { emptyFilter, filterAgents, formatFilter, migrateProjects, parseFilter } from './filter.js';
 import { profileFor, profilesOf, takesEffort } from './profiles.js';
 import { SAVE_WAIT_MS, canSaveView, savedViewOf, viewStatus, viewsOf } from './views.js';
-import { DEFAULT_GRID_SIZE, DEFAULT_SORT, GRID_SIZES, OCTO_TAB, OVERVIEW_TAB, SORTS, arrangeTabs, chosenEffort, chosenModel, effortChoices, inOrder, sortAgents } from './format.js';
+import { DEFAULT_GRID_SIZE, DEFAULT_SORT, GRID_SIZES, SORTS, arrangeTabs, chosenEffort, chosenModel, effortChoices, inOrder, sortAgents, stripFixedTabs } from './format.js';
 
 const SESSION_KEY = 'orkai.session';
 const EXPANDED_KEY = 'orkai.expanded';
@@ -18,7 +18,6 @@ const PROFILE_KEY = 'octo.profile';
 const HELD_KEY = 'octo.profileHeld';
 const TABS_KEY = 'orkai.tabs';
 const PINNED_TABS_KEY = 'octo.pinnedTabs';
-const OCTO_TAB_KEY = 'octo.octoTab';
 const VIEW_KEY = 'orkai.view';
 const GRID_KEY = 'orkai.grid';
 const PROJECT_KEY = 'orkai.project';
@@ -39,10 +38,8 @@ const savedSorts = storage.json(SORT_KEY, {});
 const savedProjects = storage.json(PROJECT_KEY, {});
 const isRecord = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 const filterTexts = isRecord(savedFilters) ? savedFilters : migrateProjects({}, isRecord(savedProjects) ? savedProjects : {});
-const pinnedTabs = new Set(Array.isArray(savedPins) ? savedPins : [OVERVIEW_TAB]);
-const openTabs = Array.isArray(savedPins) ? savedTabs : [OVERVIEW_TAB, ...savedTabs];
-const octoTabOffered = storage.get(OCTO_TAB_KEY) !== null;
-if (!octoTabOffered) pinnedTabs.add(OCTO_TAB);
+const pinnedTabs = new Set(stripFixedTabs(Array.isArray(savedPins) ? savedPins : []));
+const openTabs = stripFixedTabs(Array.isArray(savedTabs) ? savedTabs : []);
 
 export const state = {
   host: '',
@@ -72,7 +69,7 @@ export const state = {
   history: [],
   recall: -1,
   folders: null,
-  tabs: arrangeTabs(octoTabOffered ? openTabs : [OCTO_TAB, ...openTabs.filter((id) => id !== OCTO_TAB)], pinnedTabs),
+  tabs: arrangeTabs(openTabs, pinnedTabs),
   pinned: pinnedTabs,
   movingTab: null,
   active: null,
@@ -93,11 +90,6 @@ export const state = {
   link: null,
   linkNote: null,
 };
-
-if (!octoTabOffered) {
-  storage.set(OCTO_TAB_KEY, 'on');
-  saveTabs();
-}
 
 export function findAgent(id) {
   return agents().find((agent) => agent.id === id) || null;

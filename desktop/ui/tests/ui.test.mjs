@@ -1057,9 +1057,9 @@ test('closing all tabs from the menu of a tab keeps only the pinned ones', async
   assert.deepEqual(keptTabs(['overview', 3, 1, 'settings', 2], new Set([3, 'settings'])), [3, 'settings'], 'the pinned stay, in their order');
   assert.deepEqual(keptTabs(['overview', 1], new Set()), []);
   const tabs = readFileSync(join(REPO, 'desktop/ui/js/tabs.js'), 'utf8');
-  assert.match(tabs, /item\(t\('Close'\), \(\) => actions\.close\(id\)\) : null,\n\s+state\.tabs\.some\(\(tab\) => !state\.pinned\.has\(tab\) && closable\(tab\)\) \? item\(t\('Close all tabs'\), \(\) => actions\.closeUnpinned\(\)\) : null,/, 'right below Close, and only when there is something to close');
+  assert.match(tabs, /item\(t\('Close'\), \(\) => actions\.close\(id\)\),\n\s+state\.tabs\.some\(\(tab\) => !state\.pinned\.has\(tab\)\) \? item\(t\('Close all tabs'\), \(\) => actions\.closeUnpinned\(\)\) : null,/, 'right below Close, and only when there is something to close');
   const main = readFileSync(join(REPO, 'desktop/ui/js/main.js'), 'utf8');
-  assert.match(main, /state\.tabs = keptTabs\(state\.tabs, state\.pinned\);\n\s+saveTabs\(\);\n\s+if \(shownCloses\) openTab\(tabAfterClosing\(state\.tabs, 0\)\);/, 'the closed list is saved and a tab that is left is shown');
+  assert.match(main, /state\.tabs = keptTabs\(state\.tabs, state\.pinned\);\n\s+saveTabs\(\);\n\s+if \(shownCloses\) showOverview\(\);/, 'the closed list is saved and the overview takes the place of a closed tab');
   const { PT } = await import('../js/i18n.js');
   assert.equal(PT['Close all tabs'], 'Fechar todas as abas');
 });
@@ -2378,44 +2378,44 @@ test('pinning moves a tab to the end of the pinned group and unpinning to the st
   assert.deepEqual(arrangeTabs(['overview', 2, 1, 3], new Set([2])), [2, 'overview', 1, 3]);
 });
 
-test('closing the tab on screen goes to the overview, or to its neighbour when the overview was closed too', async () => {
-  const { tabAfterClosing } = await import('../js/format.js');
-  assert.equal(tabAfterClosing(['overview', 1, 2], 2), 'overview', 'as it always did');
-  assert.equal(tabAfterClosing([1, 2, 3], 1), 2, 'the tab that took its place');
-  assert.equal(tabAfterClosing([1, 2], 2), 2, 'the last one closed, so the one before it');
-  assert.equal(tabAfterClosing([], 0), 'overview', 'nothing left: the overview comes back');
+test('closing the tab on screen goes to the overview, which is always there in the sidebar', () => {
+  const main = readFileSync(join(REPO, 'desktop/ui/js/main.js'), 'utf8');
+  assert.match(main, /state\.pinned\.delete\(id\);\n\s+saveTabs\(\);\n\s+if \(shown\) showOverview\(\);/);
+  assert.match(main, /if \(watching\(\) && !findAgent\(state\.active\)\) showOverview\(\);/, 'an agent that is gone falls back to the overview');
 });
 
-test('the tabs of older versions gain a pinned overview once, and a saved choice is respected', async (context) => {
+test('the overview and Octo are fixed in the sidebar and leave the strip, whatever older versions saved', async (context) => {
+  const { FIXED_TABS, stripFixedTabs } = await import('../js/format.js');
+  assert.deepEqual(FIXED_TABS, ['overview', 'octo']);
+  assert.deepEqual(stripFixedTabs(['octo', 'overview', 7, 'settings']), [7, 'settings']);
   const stored = new Map();
   globalThis.window = { localStorage: { getItem: (key) => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, value), removeItem: (key) => stored.delete(key) } };
   context.after(() => {
     delete globalThis.window;
   });
-  stored.set('orkai.tabs', JSON.stringify([7, 'settings']));
+  const fresh = await import('../js/state.js?tabs=fresh');
+  assert.deepEqual(fresh.state.tabs, [], 'a first start has no tab in the strip');
+  assert.deepEqual([...fresh.state.pinned], []);
+  stored.set('orkai.tabs', JSON.stringify(['octo', 'overview', 7, 'settings']));
+  stored.set('octo.pinnedTabs', JSON.stringify(['overview', 'octo']));
   const upgraded = await import('../js/state.js?tabs=upgraded');
-  assert.deepEqual(upgraded.state.tabs, ['octo', 'overview', 7, 'settings'], 'the Octo tab comes first, pinned next to the overview');
-  assert.deepEqual([...upgraded.state.pinned], ['overview', 'octo']);
-  assert.deepEqual(JSON.parse(stored.get('orkai.tabs')), ['octo', 'overview', 7, 'settings'], 'and is saved at once, so it is offered a single time');
-  upgraded.pinTab('overview', false);
-  upgraded.pinTab('octo', false);
-  assert.deepEqual(JSON.parse(stored.get('octo.pinnedTabs')), []);
-  const unpinned = await import('../js/state.js?tabs=unpinned');
-  assert.deepEqual([...unpinned.state.pinned], [], 'the pin taken off stays off after a restart');
+  assert.deepEqual(upgraded.state.tabs, [7, 'settings'], 'the tabs saved by an older version keep everything but the fixed two');
+  assert.deepEqual([...upgraded.state.pinned], []);
   stored.set('orkai.tabs', JSON.stringify([7, 'overview', 8]));
   stored.set('octo.pinnedTabs', JSON.stringify([8]));
   const saved = await import('../js/state.js?tabs=saved');
-  assert.deepEqual(saved.state.tabs, [8, 7, 'overview'], 'pinned first whatever was stored');
-  stored.set('orkai.tabs', JSON.stringify([7]));
-  stored.set('octo.pinnedTabs', JSON.stringify([]));
-  const closed = await import('../js/state.js?tabs=closed');
-  assert.deepEqual(closed.state.tabs, [7], 'a closed overview stays closed');
+  assert.deepEqual(saved.state.tabs, [8, 7], 'pinned first whatever was stored');
+  const main = readFileSync(join(REPO, 'desktop/ui/js/main.js'), 'utf8');
+  assert.match(main, /if \(!FIXED_TABS\.includes\(name\) && !state\.tabs\.includes\(name\)\) \{/, 'opening Octo never adds it to the strip');
+  const tabs = readFileSync(join(REPO, 'desktop/ui/js/tabs.js'), 'utf8');
+  assert.match(tabs, /const ids = \[\.\.\.Object\.keys\(actions\.pages\)\.filter\(\(id\) => !FIXED_TABS\.includes\(id\)\), \.\.\.agents\(\)\.map\(\(agent\) => agent\.id\)\];/, 'nor offers it in the tabs menu');
+  assert.match(tabs, /\$\('open-overview'\)\.setAttribute\('aria-current', String\(state\.active === null\)\);/, 'the sidebar marks the overview while it is on screen');
 });
 
 test('the tabs keep their shortcuts, drag inside the strip and can be chosen from the menu', () => {
   const main = readFileSync(join(REPO, 'desktop/ui/js/main.js'), 'utf8');
-  assert.match(main, /state\.tabs\.filter\(\(tab\) => tab !== OVERVIEW_TAB\)\[Number\(event\.key\) - 1\]/, 'alt 1 is still the first tab that is not the overview, ctrl ] is the overview');
-  assert.match(main, /function showOverview\(\) \{\n\s*if \(!state\.tabs\.includes\(OVERVIEW_TAB\)\)/, 'every way back to the overview brings its tab back');
+  assert.match(main, /const id = state\.tabs\[Number\(event\.key\) - 1\];/, 'alt 1 is the first tab of the strip, ctrl ] is the overview');
+  assert.match(main, /\$\('open-overview'\)\.addEventListener\('click', showOverview\);/, 'the overview opens from its place in the sidebar');
   const drag = readFileSync(join(REPO, 'desktop/ui/js/drag.js'), 'utf8');
   assert.match(drag, /const TAB_CONTROLS = '\.tab-close, \.tab-pin';/, 'the buttons of a tab never start a drag');
   assert.match(drag, /state\.tabs = tabMoving\.before;/, 'a drag called off puts the order back');
@@ -2627,7 +2627,7 @@ test('a collapsed sidebar keeps every session as a chip, and hovering one lists 
   assert.equal(sessionMark(''), '');
   const html = readFileSync(join(REPO, 'desktop/ui/index.html'), 'utf8');
   assert.match(html, /<\/section>\s*<nav id="session-rail" class="session-rail" aria-label="Sessions" data-i18n-label="Sessions"><\/nav>\s*<section class="side-section sessions">[\s\S]*?<div id="sessions" class="session-list"><\/div>\s*<\/section>(?:\s*<section id="views-section"[^>]*>[\s\S]*?<\/section>)?(?:\s*<section id="trash-section"[^>]*>[\s\S]*?<\/section>)?\s*<\/div>\s*<section id="usage" class="usage" hidden><\/section>/, 'the list of sessions scrolls in its own area, and the plan usage stays out of it');
-  assert.match(html, /<div id="sidebar-scroll" class="sidebar-scroll">\s*<button id="open-octo"[\s\S]*?<\/div>\s*<section id="usage"/, 'everything between the search and the usage is the scrolling area');
+  assert.match(html, /<div id="sidebar-scroll" class="sidebar-scroll">\s*<button id="open-overview"[\s\S]*?<button id="open-octo"[\s\S]*?<\/div>\s*<section id="usage"/, 'everything between the search and the usage is the scrolling area, the overview and Octo first');
   assert.match(html, /<aside class="sidebar">\s*<div class="brand">[\s\S]*?<\/div>\s*<button id="device-switch"[\s\S]*?<\/button>\s*<div class="sidebar-actions">/, 'the device and the actions stay on top');
   const sidebarJs = readFileSync(join(REPO, 'desktop/ui/js/sidebar.js'), 'utf8');
   assert.match(sidebarJs, /onToggle: \(\) => \{\n\s+\$\('sidebar-scroll'\)\.scrollTop = 0;\n\s+onToggle\(\);\n\s+\},/, 'collapsing or expanding shows the top of the sidebar, where the orchestrator is');
@@ -3540,7 +3540,7 @@ test('Bypass is confirmed in plain words before the default mode or a project go
   assert.match(octo, /if \(mode === 'bypass' && !\(await confirmBypass\(null\)\)\) return;\n\s*send\(turnOnMessage\(primary, mode\)\);/, 'and when Octo is turned on straight into it');
 });
 
-test('Octo is a pinned tab with its own block in the sidebar, a view of its own and no cost while it is off', async () => {
+test('Octo is fixed in the sidebar, with a view of its own and no cost while it is off', async () => {
   const html = readFileSync(join(REPO, 'desktop/ui/index.html'), 'utf8');
   assert.match(html, /<button id="open-octo" class="orchestrator-entry" type="button"[^>]*>\s*<span class="orchestrator-tile"><span class="octo-mark"><\/span><\/span>\s*<span class="orchestrator-text">\s*<span class="orchestrator-name" data-i18n="Orchestrator">Orchestrator<\/span>\s*<span id="octo-mode" class="orchestrator-mode"><\/span>\s*<\/span>\s*<span id="octo-chevron" class="orchestrator-chevron"><\/span>\s*<\/button>\s*<section id="needs-section"[\s\S]*?<section id="bots-section"[\s\S]*?<section class="side-section sessions">/, 'one row above what needs you, the bots and the sessions');
   assert.match(html, /<section id="octo-view" class="octo" hidden><\/section>/);
@@ -3555,27 +3555,8 @@ test('Octo is a pinned tab with its own block in the sidebar, a view of its own 
   assert.match(main, /if \(state\.active === OCTO_TAB\) tickOcto\(\);/, 'the waiting times tick on the clock the app already has');
   assert.match(main, /#details \[data-spin\], #octo-view \[data-spin\]'\)/);
   assert.match(main, /initOcto\(\{ openAgent, openPage \}\);/, 'Open agent goes through the same door as every card');
-  const { OCTO_TAB, OVERVIEW_TAB } = await import('../js/format.js');
+  const { OCTO_TAB } = await import('../js/format.js');
   assert.equal(OCTO_TAB, 'octo');
-  const stored = new Map();
-  globalThis.window = { localStorage: { getItem: (key) => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, value), removeItem: (key) => stored.delete(key) } };
-  try {
-    const fresh = await import('../js/state.js?octo=fresh');
-    assert.deepEqual(fresh.state.tabs, [OCTO_TAB, OVERVIEW_TAB]);
-    assert.deepEqual([...fresh.state.pinned].sort(), [OCTO_TAB, OVERVIEW_TAB]);
-    assert.equal(fresh.state.orchestrator, null);
-    assert.equal(stored.get('octo.octoTab'), 'on');
-    stored.set('orkai.tabs', JSON.stringify([OVERVIEW_TAB, 4]));
-    stored.set('octo.pinnedTabs', JSON.stringify([OVERVIEW_TAB]));
-    const closed = await import('../js/state.js?octo=closed');
-    assert.deepEqual(closed.state.tabs, [OVERVIEW_TAB, 4], 'closed by the user, it is not brought back');
-    stored.delete('octo.octoTab');
-    stored.set('orkai.tabs', JSON.stringify([OVERVIEW_TAB, 4, OCTO_TAB]));
-    const moved = await import('../js/state.js?octo=moved');
-    assert.deepEqual(moved.state.tabs, [OCTO_TAB, OVERVIEW_TAB, 4], 'offered once, and never twice in the strip');
-  } finally {
-    delete globalThis.window;
-  }
   const { ICON_OCTO } = await import('../js/icons.js');
   assert.match(ICON_OCTO, /^<svg [^>]*width="14" height="14"[^>]*>.*<\/svg>$/);
   const css = readFileSync(join(REPO, 'desktop/ui/styles.css'), 'utf8');

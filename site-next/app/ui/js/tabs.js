@@ -7,9 +7,9 @@ import { prSignature } from './pr.js';
 import { prFlag, prItems } from './prmenu.js';
 import { agentMuteItems } from './mutemenu.js';
 import { initTabDrag } from './drag.js';
-import { OVERVIEW_TAB, glyph, moveTab, tabRange } from './format.js';
+import { FIXED_TABS, OVERVIEW_TAB, glyph, moveTab, tabRange } from './format.js';
 import { t } from './i18n.js';
-import { ICON_CHEVRON_DOWN, ICON_CLOSE, ICON_OVERVIEW, ICON_PIN, providerIcon } from './icons.js';
+import { ICON_CHEVRON_DOWN, ICON_CLOSE, ICON_PIN, providerIcon } from './icons.js';
 import { agents, findAgent, now, pinTab, saveTabs, state } from './state.js';
 
 let actions = null;
@@ -24,12 +24,7 @@ function pageBadge(id) {
   return page.badge ? page.badge() : 0;
 }
 
-function closable(id) {
-  return id !== OVERVIEW_TAB || state.tabs.length > 1;
-}
-
 function tabInfo(id) {
-  if (id === OVERVIEW_TAB) return { name: t('Overview'), mark: svg(ICON_OVERVIEW), labelClass: 'tab-label' };
   if (Object.hasOwn(actions.pages, id)) {
     const page = actions.pages[id];
     const own = page.tab ? page.tab() : null;
@@ -131,8 +126,8 @@ function tabMenu(event, id) {
     ...(findAgent(id) ? agentMuteItems(findAgent(id)) : []),
     ...(findAgent(id) ? handoffItems(findAgent(id)) : []),
     ...(findAgent(id) ? prItems(findAgent(id)) : []),
-    closable(id) ? item(t('Close'), () => actions.close(id)) : null,
-    state.tabs.some((tab) => !state.pinned.has(tab) && closable(tab)) ? item(t('Close all tabs'), () => actions.closeUnpinned()) : null,
+    item(t('Close'), () => actions.close(id)),
+    state.tabs.some((tab) => !state.pinned.has(tab)) ? item(t('Close all tabs'), () => actions.closeUnpinned()) : null,
   ];
   openMenu(event.currentTarget, items.filter(Boolean), false);
 }
@@ -164,7 +159,7 @@ function tabButton(id) {
     findAgent(id) ? muteFlag(rulesOf(state.overview), findAgent(id), now()) : null,
     findAgent(id) ? prFlag(findAgent(id), true) : null,
     info.badge ? h('span', { class: 'tab-badge' }, String(info.badge)) : null,
-    pinned ? unpinner(id, info.name) : closable(id) ? closer(id, info.name) : null,
+    pinned ? unpinner(id, info.name) : closer(id, info.name),
   );
 }
 
@@ -185,7 +180,6 @@ function tabRow(id) {
     const text = pinned ? t('Unpin {name}', { name: info.name }) : t('Pin {name}', { name: info.name });
     check.textContent = open ? '✓' : '';
     main.setAttribute('aria-checked', String(open));
-    main.disabled = open && !closable(id);
     pin.setAttribute('aria-pressed', String(pinned));
     pin.setAttribute('aria-label', text);
     pin.title = text;
@@ -199,7 +193,7 @@ function paintRows() {
 
 function openTabsMenu() {
   rowPainters = [];
-  const ids = [OVERVIEW_TAB, ...Object.keys(actions.pages), ...agents().map((agent) => agent.id)];
+  const ids = [...Object.keys(actions.pages).filter((id) => !FIXED_TABS.includes(id)), ...agents().map((agent) => agent.id)];
   const button = $('tabs-menu');
   const list = h('div', { class: 'tab-rows' }, ids.map(tabRow));
   paintRows();
@@ -213,7 +207,6 @@ function openTabsMenu() {
 export function renderTabs() {
   const host = $('tabs');
   const signature = JSON.stringify([state.active, state.movingTab, [...state.pinned], state.tabs.map((id) => {
-    if (id === OVERVIEW_TAB) return id;
     if (Object.hasOwn(actions.pages, id)) return [id, pageBadge(id), (actions.pages[id].tab && (actions.pages[id].tab() || {}).key) || null];
     const agent = findAgent(id);
     return agent ? [id, agent.name, agent.project, agent.state, agent.kind, prSignature(agent), agent.starting, muteSignature(rulesOf(state.overview), agent, now())] : null;
@@ -221,6 +214,7 @@ export function renderTabs() {
   if (host.dataset.signature === signature) return;
   host.dataset.signature = signature;
   for (const page of Object.keys(actions.pages)) $(`open-${page}`).setAttribute('aria-current', String(state.active === page));
+  $('open-overview').setAttribute('aria-current', String(state.active === null));
   host.replaceChildren(...state.tabs.map(tabButton).filter(Boolean));
   paintRows();
 }

@@ -179,6 +179,9 @@ export function placeAgent(ids, id, to) {
 
 export const OVERVIEW_TAB = 'overview';
 export const OCTO_TAB = 'octo';
+export const FIXED_TABS = [OVERVIEW_TAB, OCTO_TAB];
+
+export const stripFixedTabs = (tabs) => tabs.filter((id) => !FIXED_TABS.includes(id));
 
 export function arrangeTabs(tabs, pinned) {
   return [...tabs.filter((id) => pinned.has(id)), ...tabs.filter((id) => !pinned.has(id))];
@@ -204,10 +207,6 @@ export function moveTab(tabs, pinned, id, to) {
   return next;
 }
 
-export function tabAfterClosing(tabs, at) {
-  if (tabs.includes(OVERVIEW_TAB) || !tabs.length) return OVERVIEW_TAB;
-  return tabs[Math.min(at, tabs.length - 1)];
-}
 
 const GRID_RAISING_COLUMNS = new Set(['needs', 'done']);
 export const GRID_SIZES = ['4', '6', '8', '10', '12', 'all'];

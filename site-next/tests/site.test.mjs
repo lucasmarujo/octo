@@ -183,8 +183,7 @@ test('the preview starts in the gray theme, in English, on the board of an expan
   assert.equal(PREFERENCES['orkai.view'], 'board');
   assert.equal(PREFERENCES['orkai.session'], MAIN_SESSION);
   assert.deepEqual(JSON.parse(PREFERENCES['orkai.expanded']), [MAIN_SESSION]);
-  assert.deepEqual(JSON.parse(PREFERENCES['orkai.tabs']), ['overview', 'octo']);
-  assert.equal(PREFERENCES['octo.octoTab'], 'on');
+  assert.deepEqual(JSON.parse(PREFERENCES['orkai.tabs']), [], 'the overview and Octo live in the sidebar, so the strip starts empty');
   assert.equal(Object.hasOwn(PREFERENCES, 'orkai.help.language'), false);
   const state = readFileSync(join(REPO, 'desktop/ui/js/state.js'), 'utf8') + readFileSync(join(REPO, 'desktop/ui/js/octo.js'), 'utf8') + readFileSync(join(REPO, 'desktop/ui/js/theme.js'), 'utf8');
   for (const key of Object.keys(PREFERENCES)) assert.ok(state.includes(`'${key}'`), `${key} is not a key of the app`);

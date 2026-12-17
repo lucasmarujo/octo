@@ -559,6 +559,19 @@ function renderTrash() {
   );
 }
 
+export function renderOverviewNav() {
+  const list = inSession();
+  const waiting = list.filter(needsYou).length;
+  const note = $('overview-note');
+  const signature = JSON.stringify([state.session, list.length, waiting, language()]);
+  if (note.dataset.signature === signature) return;
+  note.dataset.signature = signature;
+  note.replaceChildren(
+    [state.session, plural(list.length, t('agent'), t('agents'))].filter(Boolean).join(' · '),
+    waiting ? h('span', { class: 't-yellow' }, ` · ${waiting === 1 ? t('{count} needs you', { count: waiting }) : t('{count} need you', { count: waiting })}`) : null,
+  );
+}
+
 export function renderSidebar(onSelect, onOpen) {
   $('host').textContent = state.host;
   const overview = state.overview;
