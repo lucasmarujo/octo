@@ -43,8 +43,23 @@ pub(crate) fn ask_key(asking: &Asking) -> AgentId {
 
 fn asking_of(bot: &Bot, answer: &Answer, at: u64, chat: bool) -> Option<Asking> {
     let session = answer.session.clone()?;
-    let asks = bot.agent == AgentKind::Claude && bot.effective_autonomy() == Autonomy::AskBefore;
-    (asks && !answer.denied.is_empty()).then(|| Asking { at, chat, session, asked: answer.denied.clone() })
+    if bot.agent != AgentKind::Claude || answer.denied.is_empty() {
+        return None;
+    }
+    let asked = match bot.effective_autonomy() {
+        Autonomy::AskBefore => answer.denied.clone(),
+        Autonomy::FolderOnly => answer
+            .denied
+            .iter()
+            .filter(|denial| {
+                crate::connectors::deliver::claude_tool_connector(&denial.tool)
+                    .is_some_and(|id| bot.connectors.iter().any(|enabled| enabled == id))
+            })
+            .cloned()
+            .collect(),
+        Autonomy::FullAccess => return None,
+    };
+    (!asked.is_empty()).then_some(Asking { at, chat, session, asked })
 }
 
 fn with_request(text: &str, asking: Option<&Asking>) -> String {
@@ -327,7 +342,7 @@ mod tests {
     }
 
     #[test]
-    fn only_a_claude_bot_that_asks_before_acting_waits_for_what_it_was_denied() {
+    fn ask_before_requires_a_claude_session_and_a_denied_tool() {
         let asking = asking_of(&bot(AgentKind::Claude, Autonomy::AskBefore), &answer(&["Write"]), 5, true).unwrap();
         assert_eq!((asking.at, asking.chat, asking.asked.len()), (5, true, 1));
         assert!(asking_of(&bot(AgentKind::Claude, Autonomy::AskBefore), &answer(&[]), 5, true).is_none());
@@ -335,6 +350,22 @@ mod tests {
         assert!(asking_of(&bot(AgentKind::Codex, Autonomy::AskBefore), &answer(&["Write"]), 5, true).is_none());
         let sessionless = Answer { session: None, ..answer(&["Write"]) };
         assert!(asking_of(&bot(AgentKind::Claude, Autonomy::AskBefore), &sessionless, 5, true).is_none());
+    }
+
+    #[test]
+    fn folder_only_asks_only_for_tools_of_enabled_connectors_in_runs_and_chat() {
+        let mut bot = bot(AgentKind::Claude, Autonomy::FolderOnly);
+        let post = "mcp__octo-x__create_posts";
+        let denied = answer(&["Bash", "mcp__octo-xyz__create_posts", "mcp__octo-x__", post]);
+        assert!(asking_of(&bot, &denied, 5, false).is_none());
+        bot.connectors.push("x".into());
+        for chat in [false, true] {
+            let asking = asking_of(&bot, &denied, 5, chat).unwrap();
+            assert_eq!(asking.asked, answer(&[post]).denied);
+            assert_eq!((asking.chat, Some(asking.session)), (chat, denied.session.clone()));
+        }
+        bot.autonomy = Autonomy::FullAccess;
+        assert!(asking_of(&bot, &denied, 5, false).is_none());
     }
 
     #[test]

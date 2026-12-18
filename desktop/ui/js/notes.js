@@ -7,6 +7,16 @@ const SEEN_KEY = 'octo.notesSeen';
 
 export const NOTES = [
   {
+    version: '0.2.79',
+    date: '2026-12-18',
+    en: [
+      'When Claude blocks a connector tool such as posting on X, you can approve or deny the request even in folder-only mode.',
+    ],
+    'pt-BR': [
+      'Quando o Claude bloqueia uma ferramenta de um conector, como publicar no X, você pode aprovar ou recusar o pedido mesmo no modo restrito à pasta.',
+    ],
+  },
+  {
     version: '0.2.78',
     date: '2026-12-17',
     en: [

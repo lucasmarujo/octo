@@ -102,6 +102,11 @@ fn server_name(id: &str) -> String {
     format!("{SERVER_PREFIX}{id}")
 }
 
+pub(crate) fn claude_tool_connector(tool: &str) -> Option<&str> {
+    let (id, action) = tool.strip_prefix("mcp__")?.strip_prefix(SERVER_PREFIX)?.split_once("__")?;
+    (!id.is_empty() && !action.is_empty()).then_some(id)
+}
+
 fn env_name(id: &str) -> String {
     format!("{ENV_PREFIX}{}{ENV_SUFFIX}", id.to_ascii_uppercase().replace('-', "_"))
 }

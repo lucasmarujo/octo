@@ -79,7 +79,7 @@ export function autonomyChip(level) {
 export function autonomyHint(level) {
   if (level === 'askBefore') return t('Each risky action shows up in the app and on your phone for a one-tap approval.');
   if (level === 'fullAccess') return t('Runs commands and edits files without asking. Use with care.');
-  return t('Reads and writes inside the project folder and nowhere else. It may ask before running commands.');
+  return t('Reads and writes inside the project folder. Claude asks you to approve blocked tools from enabled connectors for the next turn.');
 }
 
 export const confinementWarning = (bot) => (bot.effectiveAutonomy && bot.effectiveAutonomy !== bot.autonomy ? t('This agent cannot be kept inside its folder, so it asks before acting instead.') : '');
