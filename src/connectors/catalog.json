@@ -38,5 +38,6 @@
   {"id": "amplitude", "name": "Amplitude (US)", "category": "analytics", "url": "https://mcp.amplitude.com/mcp", "transport": "streamable_http", "auth": "oauth", "docs": "https://amplitude.com/docs/amplitude-ai/amplitude-mcp"},
   {"id": "exa", "name": "Exa", "category": "search", "url": "https://mcp.exa.ai/mcp", "transport": "streamable_http", "auth": "none", "docs": "https://docs.exa.ai/reference/exa-mcp"},
   {"id": "firecrawl", "name": "Firecrawl", "category": "search", "url": "https://mcp.firecrawl.dev/v2/mcp-oauth", "transport": "streamable_http", "auth": "oauth", "docs": "https://docs.firecrawl.dev/mcp-server"},
-  {"id": "apify", "name": "Apify", "category": "search", "url": "https://mcp.apify.com", "transport": "streamable_http", "auth": "oauth", "docs": "https://docs.apify.com/platform/integrations/mcp"}
+  {"id": "apify", "name": "Apify", "category": "search", "url": "https://mcp.apify.com", "transport": "streamable_http", "auth": "oauth", "docs": "https://docs.apify.com/platform/integrations/mcp"},
+  {"id": "healthvietnam", "name": "Health Vietnam", "category": "search", "url": "https://healthvietnam.com/mcp", "transport": "streamable_http", "auth": "none", "docs": "https://github.com/healthvietnam/healthvietnam.com"}
 ]
