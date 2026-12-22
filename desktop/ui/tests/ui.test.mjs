@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { COLUMNS, USAGE_ALERT, USAGE_WARN, column, duration, elapsed, glyph, kindColor, kindHex, label, usageColor } from '../js/format.js';
 import { MOODS, moodOf } from '../js/kai.js';
+import { createTabHistory } from '../js/tabhistory.js';
 
 const REPO = fileURLToPath(new URL('../../../', import.meta.url));
 const rust = (file) => readFileSync(join(REPO, file), 'utf8');
@@ -8073,4 +8074,61 @@ test('describing a bot and editing one with AI build the sentence box only after
   const declared = body.indexOf('const prompt =');
   assert.ok(declared > 0, 'the label of the box');
   assert.ok(declared < body.indexOf("'aria-label': prompt"), 'reading it earlier throws and the click opens nothing');
+});
+
+test('side buttons step back and forward through the tabs opened', () => {
+  const history = createTabHistory('overview');
+  const opened = [];
+  const open = (id) => opened.push(id);
+  const anything = () => true;
+  history.note('a');
+  history.note('b');
+  history.note('c');
+  assert.equal(history.move(-1, anything, open), true);
+  assert.equal(history.move(-1, anything, open), true);
+  assert.equal(history.move(1, anything, open), true);
+  assert.deepEqual(opened, ['b', 'a', 'b']);
+});
+
+test('moving between tabs does not add new history entries', () => {
+  const history = createTabHistory('overview');
+  history.note('a');
+  history.note('b');
+  const opened = [];
+  history.move(-1, () => true, (id) => {
+    history.note('during-move');
+    opened.push(id);
+  });
+  assert.deepEqual(opened, ['a']);
+  assert.equal(history.move(1, () => true, (id) => opened.push(id)), true);
+  assert.deepEqual(opened, ['a', 'b']);
+});
+
+test('opening a new tab after going back drops the forward tabs', () => {
+  const history = createTabHistory('overview');
+  history.note('a');
+  history.note('b');
+  history.move(-1, () => true, () => {});
+  history.note('d');
+  assert.equal(history.move(1, () => true, () => {}), false);
+});
+
+test('tabs that were closed are skipped and repeated visits are not recorded twice', () => {
+  const history = createTabHistory('overview');
+  history.note('a');
+  history.note('a');
+  history.note('b');
+  history.note('c');
+  const opened = [];
+  const open = (id) => opened.push(id);
+  history.move(-1, (id) => id !== 'b', open);
+  assert.deepEqual(opened, ['a']);
+  assert.equal(history.move(-1, (id) => id !== 'b', open), true);
+  assert.deepEqual(opened, ['a', 'overview']);
+});
+
+test('side buttons do nothing when there is nowhere to go', () => {
+  const history = createTabHistory('overview');
+  assert.equal(history.move(-1, () => true, () => assert.fail('should not open')), false);
+  assert.equal(history.move(1, () => true, () => assert.fail('should not open')), false);
 });
