@@ -11,9 +11,11 @@ export const NOTES = [
     date: '2026-12-23',
     en: [
       'The mouse side buttons step back and forward through the overview, the pages and the agents you opened, skipping any that were closed.',
+      'The short messages can sit at the bottom of the window instead of the top, so they stop covering the buttons up there. Settings › Appearance › Toast position.',
     ],
     'pt-BR': [
       'Os botões laterais do mouse voltam e avançam pela visão geral, pelas páginas e pelos agentes que você abriu, pulando os que foram fechados.',
+      'As mensagens curtas podem ficar embaixo da janela em vez de em cima, para não cobrir os botões de lá. Configurações › Aparência › Posição dos avisos.',
     ],
   },
   {

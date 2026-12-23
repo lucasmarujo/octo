@@ -177,6 +177,7 @@ continua na tela com `unavailable`.
 | `↑` `↓` / mouse | seleciona; `enter` ou clique abre o agente numa aba |
 | `ctrl+]` | sai da aba do agente e volta para a visão geral |
 | `shift+pgup` / roda do mouse | histórico do agente |
+| botões laterais do mouse (4 e 5) | volta e avança pela visão geral, pelas páginas e pelos agentes que você abriu; os fechados são pulados |
 | arrastar · `ctrl`+clique | num agente que não usa o mouse: seleciona e copia o texto · abre o link web sob o ponteiro |
 | `alt+1..9` | pula para uma aba aberta |
 | `alt+n` | abre o próximo agente esperando você (ou que terminou), de qualquer tela |
@@ -646,6 +647,7 @@ A variável `ORKAI_HOME` muda esse local.
   "notify_volume": 100,
   "notify_command": null,
   "notify_args": [],
+  "toast_position": "top",
   "pwa_tunnel": "cloudflare",
   "pwa_port": 7470
 }
@@ -657,6 +659,9 @@ faltam no arquivo usam o padrão, então um `config.json` antigo continua valend
 
 `pwa_tunnel` escolhe o túnel do Octo PWA (`cloudflare` ou `tailscale`) e `pwa_port` a porta local da
 ponte, que só escuta em `127.0.0.1`.
+
+`toast_position` (`top` ou `bottom`) define onde as mensagens curtas aparecem. `top`, o padrão, pode cobrir os
+botões no alto da janela; `bottom` deixa eles livres. A mesma escolha fica em Configurações › Aparência.
 
 `notify: false` desliga o sininho, o sino e a notificação do terminal; `notify_sound: false` troca o sininho do
 Octo pelo sino padrão do terminal na TUI e não toca som na janela do Octo. `notify_volume` (0 a 100) define a altura do sininho sem mexer no volume do

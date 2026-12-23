@@ -177,6 +177,7 @@ stays on screen with `unavailable`.
 | `↑` `↓` / mouse | selects; `enter` or a click opens the agent in a tab |
 | `ctrl+]` | leaves the agent's tab and goes back to the overview |
 | `shift+pgup` / mouse wheel | agent history |
+| mouse side buttons (4 and 5) | steps back and forward through the overview, the pages and the agents you opened; closed ones are skipped |
 | drag · `ctrl`+click | in an agent that doesn't use the mouse: selects and copies its text · opens the web link under the pointer |
 | `alt+1..9` | jumps to an open tab |
 | `alt+n` | opens the next agent waiting for you (or that is done), from any screen |
@@ -671,6 +672,7 @@ The `ORKAI_HOME` variable changes this location.
   "notify_volume": 100,
   "notify_command": null,
   "notify_args": [],
+  "toast_position": "top",
   "pwa_tunnel": "cloudflare",
   "pwa_port": 7470
 }
@@ -682,6 +684,9 @@ missing from the file use the default, so an old `config.json` still works.
 
 `pwa_tunnel` picks the Octo PWA tunnel (`cloudflare` or `tailscale`) and `pwa_port` the bridge's local
 port, which only listens on `127.0.0.1`.
+
+`toast_position` (`top` or `bottom`) sets where the short messages pop up. `top`, the default, can cover the
+buttons at the top of the window; `bottom` keeps them clear. The same choice is under Settings › Appearance.
 
 `notify: false` turns off the chime, the bell and the terminal notification; `notify_sound: false` swaps the Octo
 chime for the terminal's default bell in the TUI and plays no sound in the Octo window. `notify_volume` (0 to 100) sets how loud the chime plays, without touching the
