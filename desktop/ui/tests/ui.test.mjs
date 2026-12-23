@@ -4566,6 +4566,17 @@ test('the plan warning stays off the card, the row and the tab, and the way to c
   assert.match(settings, /save\(\{ plan_auto_continue: on \}\)/, 'and so is the automatic handoff');
 });
 
+test('the toast sits at the top or the bottom, as the setting says', () => {
+  const settings = readFileSync(join(REPO, 'desktop/ui/js/settings.js'), 'utf8');
+  assert.match(settings, /segmented\(\[\['top', t\('Top'\)\], \['bottom', t\('Bottom'\)\]\], current\.config\.toast_position \|\| 'top', \(position\) => save\(\{ toast_position: position \}\)/, 'the setting has two choices');
+  assert.match(settings, /placeToasts\(current\.config\.toast_position\);\n\s*renderSound\(\);\n\s*render\(\);/, 'a change moves the toast at once');
+  assert.match(settings, /async function load\(\) \{\n\s*current = await invoke\('settings'\);\n\s*acked = current;\n\s*placeToasts\(current\.config\.toast_position\);/, 'and the saved place is used when Octo opens');
+  const toast = readFileSync(join(REPO, 'desktop/ui/js/toast.js'), 'utf8');
+  assert.match(toast, /\$\('toasts'\)\.dataset\.position = position === 'bottom' \? 'bottom' : 'top';/, 'anything but bottom is the top');
+  const css = readFileSync(join(REPO, 'desktop/ui/styles.css'), 'utf8');
+  assert.match(css, /\.toasts\[data-position="bottom"\] \{ top: auto; bottom: 20px; \}/, 'the bottom place drops the top offset');
+});
+
 test('the core and the window rank the agents to continue in the same way', async () => {
   const { DEFAULT_WARN } = await import('../js/handoff.js');
   assert.match(rust('src/config.rs'), new RegExp(`DEFAULT_PLAN_WARN_PERCENT: u8 = ${DEFAULT_WARN};`));

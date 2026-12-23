@@ -440,6 +440,10 @@ export const PT = {
   'Always on in the Old theme.': 'Sempre ligado no tema Antigo.',
   'The animated Kai replaces the Octo mark in the sidebar, in any theme.': 'O Kai animado substitui a marca do Octo na barra lateral, em qualquer tema.',
   'Island on the screen': 'Ilha na tela',
+  'Toast position': 'Posição dos avisos',
+  'Where the short messages pop up. Top can cover the buttons up there, bottom keeps them clear.': 'Onde as mensagens curtas aparecem. Em cima pode cobrir os botões de lá, embaixo mantém eles livres.',
+  'Top': 'Em cima',
+  'Bottom': 'Embaixo',
   'Windows Defender': 'Windows Defender',
   'Add the folders Octo uses to the Windows Defender exclusions, so scans do not slow its agents down or flag it. Windows asks for administrator permission.':
     'Adiciona as pastas que o Octo usa às exclusões do Windows Defender, para que as verificações não deixem os agentes lentos nem o sinalizem. O Windows pede permissão de administrador.',

@@ -296,6 +296,17 @@ mod tests {
             crate::pwa::tunnel::TunnelKind::Tailscale
         );
         assert_eq!(set(&config, "notify", "true").unwrap(), config, "the rest stays as it was");
+        assert_eq!(
+            set(&config, "toast_position", "bottom").unwrap().toast_position,
+            crate::config::ToastPosition::Bottom
+        );
+    }
+
+    #[test]
+    fn the_toast_position_is_only_top_or_bottom() {
+        let config = Config::default();
+        assert!(set(&config, "toast_position", "left").unwrap_err().contains("toast_position does not accept"));
+        assert_eq!(set(&config, "toast_position", "top").unwrap(), config, "top is the default");
     }
 
     #[test]
