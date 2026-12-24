@@ -395,6 +395,7 @@ export class Workspace {
     answered.delete(id);
     this.store.patch({ answered });
     this.answeredSig = '';
+    this.approvalSig = '';
     this.peekKey = '';
     this.syncPeek();
     if (this.store.get().agent === id) this.askSoon();
@@ -491,6 +492,7 @@ export class Workspace {
     switch (message.type) {
       case 'welcome':
         this.peekKey = '';
+        this.dropEarlier();
         this.reopen();
         this.followChat();
         this.helpersKey = '';
@@ -556,6 +558,13 @@ export class Workspace {
     this.stopChat();
     this.chat.set({ agent, session: null, start: 0, next: 0, blocks: [], heard: false, earlier: false });
     this.followChat();
+  }
+
+  private dropEarlier(): void {
+    const chat = this.chat.get();
+    if (chat?.earlier) this.chat.set({ ...chat, earlier: false });
+    const helper = this.helper.get();
+    if (helper?.earlier) this.helper.set({ ...helper, earlier: false });
   }
 
   private followChat(): void {

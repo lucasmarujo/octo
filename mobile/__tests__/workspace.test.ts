@@ -4,7 +4,7 @@ import { DeviceLink } from '../src/core/link';
 import { questionFrom } from '../src/core/asking';
 import model from '../src/core/model';
 import { answerMessage } from '../src/core/octo';
-import type { ActivityEntry, AgentView, BridgeMsg, Decision, OrchestratorView, PhoneMsg, Run, StateMsg } from '../src/core/protocol';
+import type { ActivityEntry, AgentView, AskView, BridgeMsg, Decision, OrchestratorView, PhoneMsg, Run, StateMsg } from '../src/core/protocol';
 import type { Source } from '../src/core/uploads';
 import type { Effects } from '../src/core/workspace';
 import { Workspace } from '../src/core/workspace';
@@ -232,6 +232,70 @@ describe('the workspace of a computer', () => {
     hear({ type: 'folders', seq: 1, path: '/a', parent: null, dirs: [], repo: null, missing: false, truncated: false });
     hear({ type: 'folders', seq: 2, path: '/b', parent: null, dirs: [], repo: null, missing: false, truncated: false });
     expect(heard).toEqual(['/b']);
+  });
+});
+
+describe('what a computer from 0.2.80 on adds to a conversation', () => {
+  const says = (id: string, text: string) => ({ kind: 'text' as const, id, text });
+  const ASK: AskView = { id: 'q1', question: 'Edit app.js?', context: [], tool: 'Edit', detail: '/w/app.js', body: ['+a'], insertions: 1, deletions: 0, options: [{ key: '1', label: 'Yes', role: 'allow' }, { key: '3', label: 'No', role: 'deny' }] };
+
+  function opened(part: Partial<AgentView> = {}) {
+    const made = setup();
+    made.hear(welcome('0.2.80'));
+    made.hear(state([agent({ stateSince: 5, ...part })]));
+    made.workspace.openAgent(7);
+    return made;
+  }
+
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => {
+    jest.clearAllTimers();
+    jest.useRealTimers();
+  });
+
+  it('asks for the page before the first one, once, and puts it on top', () => {
+    const { workspace, sent, hear } = opened();
+    hear({ type: 'chat', agent: 7, session: 's1', reset: true, start: 40, next: 41, items: [says('b', 'new')] });
+    sent.length = 0;
+    workspace.earlier();
+    workspace.earlier();
+    expect(sent).toEqual([{ type: 'chatBefore', agent: 7, session: 's1', before: 40 }]);
+    hear({ type: 'chatBefore', agent: 7, session: 's1', subagent: null, before: 40, start: 0, items: [says('a', 'old')] });
+    expect(workspace.chat.get()).toMatchObject({ start: 0, earlier: false });
+    expect(workspace.chat.get()?.blocks).toHaveLength(2);
+    sent.length = 0;
+    workspace.earlier();
+    expect(sent).toEqual([]);
+  });
+
+  it('can ask again for older messages when the answer was lost with the connection', () => {
+    const { workspace, hear } = opened();
+    hear({ type: 'chat', agent: 7, session: 's1', reset: true, start: 40, next: 41, items: [says('b', 'new')] });
+    workspace.earlier();
+    expect(workspace.chat.get()?.earlier).toBe(true);
+    hear(welcome('0.2.80'));
+    expect(workspace.chat.get()?.earlier).toBe(false);
+  });
+
+  it('answers a question by its id and brings it back if nothing changes', () => {
+    const { workspace, sent, hear } = opened({ state: 'paused' });
+    hear({ type: 'ask', agent: 7, ask: ASK, menu: false });
+    expect(workspace.store.get().approval?.question.title).toBe('Edit app.js?');
+    sent.length = 0;
+    workspace.answer({ option: '1' });
+    workspace.answer({ option: '1' });
+    expect(sent.filter(message => message.type === 'answerAsk')).toEqual([{ type: 'answerAsk', agent: 7, ask: 'q1', option: '1' }]);
+    expect(workspace.store.get().answered.has(7)).toBe(true);
+    jest.advanceTimersByTime(7000);
+    expect(workspace.store.get().answered.has(7)).toBe(false);
+    hear({ type: 'ask', agent: 7, ask: ASK, menu: false });
+    expect(workspace.store.get().approval?.answered).toBe(false);
+  });
+
+  it('says when a menu can only be answered in the terminal', () => {
+    const { workspace, hear } = opened({ state: 'paused' });
+    hear({ type: 'ask', agent: 7, ask: null, menu: true });
+    expect(workspace.store.get()).toMatchObject({ approval: null, menu: true });
   });
 });
 
