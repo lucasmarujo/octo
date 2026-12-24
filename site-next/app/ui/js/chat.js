@@ -177,6 +177,19 @@ export function agentRows(steps, subagents) {
   });
 }
 
+function lastAsked(log) {
+  for (const page of log.pages.toReversed()) {
+    const said = page.items.findLast((item) => item.kind === 'user' && !INTERRUPTED.test(item.text));
+    if (said) return said.at ?? 0;
+  }
+  return Infinity;
+}
+
+export function recentSubagents(subagents, agent, log) {
+  const started = Math.min(agent?.turnStarted || Infinity, lastAsked(log));
+  return subagents.filter((sub) => sub.state === 'working' || started === Infinity || (sub.endedAt || 0) >= started);
+}
+
 export function filesRead(log) {
   const files = new Set();
   for (const page of log.pages) for (const item of page.items) if (item.kind === 'step' && item.tool === 'Read' && item.detail) files.add(item.detail);

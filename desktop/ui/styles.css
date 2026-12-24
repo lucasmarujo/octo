@@ -2671,7 +2671,7 @@ button.octo-line:hover, button.octo-line.selected { background: var(--color-surf
 .chat-note-line { align-self: center; color: var(--color-text-faint); font-size: 13px; line-height: 18px; }
 .chat-empty { align-self: center; margin: auto; color: var(--color-text-faint); font-size: 14px; }
 .chat-user { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
-.chat-user.pending { opacity: 0.6; }
+.chat-user.pending { opacity: 0.6; white-space: pre-wrap; }
 .chat-bubble { max-width: min(500px, 88%); padding: 10px 14px; border-radius: 14px 14px 4px 14px; background: var(--color-surface-raised); font-size: 15px; line-height: 22px; overflow-wrap: anywhere; }
 .chat-from { color: var(--color-text-muted); font-size: 13px; line-height: 16px; }
 .chat-text { font-size: 15px; line-height: 23px; overflow-wrap: anywhere; }

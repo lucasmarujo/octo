@@ -2,7 +2,7 @@ import { activeDevice } from './device.js';
 import { closeMenu, menuItem, menuShown, openMenu } from './dialogs.js';
 import { elementAt, h, keep, place, svg } from './dom.js';
 import { alive, duration, label, shortModel } from './format.js';
-import { agentRows, askLabel, askTitle, blocksOf, inline, prose, stepRows } from './chat.js';
+import { agentRows, askLabel, askTitle, blocksOf, inline, prose, recentSubagents, stepRows } from './chat.js';
 import { problemOf } from './chatfeed.js';
 import { hubText, t } from './i18n.js';
 import { ICON_CHECK, ICON_CHEVRON_RIGHT, ICON_CLOSE, ICON_LOADER, ICON_MINUS, ICON_PLUS } from './icons.js';
@@ -216,9 +216,9 @@ export class ChatView {
   }
 
   shownSubagents() {
-    const started = this.current()?.turnStarted || 0;
-    const opened = this.feed.sub?.id;
-    return this.feed.subagents.filter((sub) => sub.state === 'working' || (sub.endedAt || 0) >= started || sub.id === opened);
+    const { sub, subagents, log } = this.feed;
+    const recent = recentSubagents(subagents, this.current(), log);
+    return subagents.filter((known) => known.id === sub?.id || recent.includes(known));
   }
 
   renderTabs() {
@@ -483,6 +483,7 @@ export class ChatView {
     this.input.style.height = 'auto';
     this.input.style.height = `${Math.min(this.input.scrollHeight, MAX_HEIGHT)}px`;
     this.input.style.overflowY = this.input.scrollHeight > MAX_HEIGHT ? 'auto' : 'hidden';
+    if (this.pinned) this.scroller.scrollTop = this.scroller.scrollHeight;
   }
 
   clear(agent, text) {

@@ -1,4 +1,4 @@
-import { baseName, filesRead } from './chat.js';
+import { baseName, filesRead, recentSubagents } from './chat.js';
 import { h, place, svg } from './dom.js';
 import { duration, plural } from './format.js';
 import { t } from './i18n.js';
@@ -45,8 +45,7 @@ function testText(test, at) {
 }
 
 export function mapLevels({ agent, info, subagents, log, at }) {
-  const started = agent.turnStarted || agent.startedAt || 0;
-  const recent = subagents.filter((sub) => sub.state === 'working' || (sub.endedAt || 0) >= started);
+  const recent = recentSubagents(subagents, agent, log);
   const shown = recent.slice(-MAX_SUBAGENTS);
   const helpers = shown.map((sub) => subagentNode(sub, at));
   if (recent.length > shown.length) helpers.push({ id: 'more', title: t('{count} more', { count: recent.length - shown.length }), text: t('Subagents that already ended'), tone: 'muted', about: '' });

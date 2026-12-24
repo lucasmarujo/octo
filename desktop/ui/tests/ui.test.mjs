@@ -8167,6 +8167,12 @@ test('the map of an agent shows what the turn did, only offers a merge once it c
   assert.deepEqual(levels.map((nodes) => nodes.map((node) => node.id)), [['agent'], ['subagent-new'], ['changes'], ['test'], ['merge']]);
   assert.equal(levels.at(-1)[0].ready, false);
   assert.equal(levels[3][0].tone, 'lost');
+  const { recentSubagents } = await import('../js/chat.js');
+  const log = { pages: [{ items: [{ kind: 'user', text: 'go', at: 400 }, { kind: 'text', text: 'ok', at: 450 }] }] };
+  const names = (state, asked) => recentSubagents(subs, state, asked).map((sub) => sub.id);
+  assert.deepEqual([names({ turnStarted: null }, log), names({ turnStarted: 1_000 }, log)], [['old', 'new'], ['old', 'new']], 'who helped with the last request stays while and after it is answered');
+  log.pages.push({ items: [{ kind: 'user', text: 'next', at: 900 }] });
+  assert.deepEqual([names({ turnStarted: null }, log), names({ turnStarted: 1_000 }, log)], [['new'], ['new']], 'a new request starts a new list, working or not');
   assert.equal(mapLevels({ agent: { ...agent, state: 'done' }, info, subagents: [], log: { pages: [] }, at: 10_000 }).at(-1)[0].ready, true);
   const drawn = layout(levels);
   assert.equal(drawn.placed.length, 5);
