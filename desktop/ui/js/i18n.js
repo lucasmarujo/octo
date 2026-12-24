@@ -1771,6 +1771,7 @@ export const PT = {
   'Load earlier messages': 'Carregar mensagens anteriores',
   'Reading the conversation…': 'Lendo a conversa…',
   'Nothing said yet.': 'Nada foi dito ainda.',
+  'You interrupted it here.': 'Você interrompeu aqui.',
   'Request from the main agent': 'Pedido do agente principal',
   'Open the conversation of {name}': 'Abrir a conversa de {name}',
   'In folder {name}': 'Na pasta {name}',

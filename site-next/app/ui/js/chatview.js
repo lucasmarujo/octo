@@ -282,6 +282,7 @@ export class ChatView {
         h('div', { class: 'chat-user' }, h('div', { class: 'chat-bubble selectable' }, ...richText(block.text, link)), request ? h('span', { class: 'chat-from' }, t('Request from the main agent')) : null),
       );
     }
+    if (block.type === 'interrupted') return keep(this.nodes, block.key, '', () => h('div', { class: 'chat-note-line' }, t('You interrupted it here.')));
     if (block.type === 'text') return keep(this.nodes, block.key, '', () => h('div', { class: 'chat-text selectable' }, ...richText(block.text, link)));
     if (block.type === 'agents') return this.agentsNode(block);
     const settled = block.steps.filter((step) => step.outcome).length;

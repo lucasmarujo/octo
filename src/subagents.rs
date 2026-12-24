@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::chat::{self, Log};
+use crate::flows::clipped;
 use crate::fsutil;
 use crate::holder::nested::{ClaudeSession, claude_sessions_among, descendants};
 use crate::launch::{codex_rollout, find_codex_session, is_safe_session_id, recent_codex_rollouts};
@@ -657,7 +658,7 @@ fn read_window(path: &Path, start: u64, limit: u64) -> Option<String> {
 }
 
 fn single_line(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(ACTIVITY_MAX_CHARS).collect()
+    clipped(&text.split_whitespace().collect::<Vec<_>>().join(" "), ACTIVITY_MAX_CHARS)
 }
 
 fn first_line(text: &str) -> String {

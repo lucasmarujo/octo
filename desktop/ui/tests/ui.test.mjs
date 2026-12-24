@@ -8086,6 +8086,10 @@ test('the chat of an agent joins its pages in order, keeps what it knows and for
   assert.deepEqual([log.start, log.next], [20, 300]);
   assert.equal(addEarlier(log, { before: 100, start: 0, items: [said('stale')] }), log, 'an answer to an older question is dropped');
   const other = addPage(log, { session: 's2', start: 0, next: 10, items: [said('new session')] });
+  const begun = addPage(addPage(emptyLog(), { session: 's3', reset: true, start: 0, next: 40, items: [] }), { session: 's3', start: 40, next: 90, items: [said('hi')] });
+  assert.equal(begun.start, 0, 'a conversation followed from its first byte has nothing earlier to load');
+  const stopped = addPage(emptyLog(), { session: 's4', reset: true, start: 0, next: 9, items: [{ kind: 'user', text: '[Request interrupted by user for tool use]' }] });
+  assert.equal(blocksOf(stopped)[0].type, 'interrupted', 'a mark Claude writes is not something you said');
   assert.deepEqual(blocksOf(other).map((block) => block.text), ['new session']);
   const long = { ...log, pages: Array.from({ length: MAX_PAGES + 3 }, (_, index) => ({ start: index * 10, items: [said(String(index))] })) };
   const short = dropOldest(long);

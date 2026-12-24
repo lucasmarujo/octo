@@ -26,6 +26,8 @@ const TITLES = {
   ImageGen: t('Drew an image'),
 };
 
+const INTERRUPTED = /^\[Request interrupted by user[^\]]*\]$/;
+
 export const emptyLog = () => ({ session: null, start: 0, next: 0, pages: [] });
 
 export function addPage(log, page) {
@@ -40,7 +42,7 @@ export function addPage(log, page) {
     return { ...log, next: page.next, pages: [...log.pages.slice(0, -1), joined] };
   }
   const at = page.start ?? log.next;
-  return { ...log, start: log.pages.length ? log.start : at, next: page.next, pages: [...log.pages, { start: at, items: page.items }] };
+  return { ...log, next: page.next, pages: [...log.pages, { start: at, items: page.items }] };
 }
 
 export function addEarlier(log, page) {
@@ -67,7 +69,8 @@ export function blocksOf(log) {
         return;
       }
       if (item.kind !== 'step') {
-        blocks.push({ type: item.kind, key, text: item.text, at: item.at ?? null });
+        const type = item.kind === 'user' && INTERRUPTED.test(item.text) ? 'interrupted' : item.kind;
+        blocks.push({ type, key, text: item.text, at: item.at ?? null });
         return;
       }
       const step = { ...item, outcome: null };

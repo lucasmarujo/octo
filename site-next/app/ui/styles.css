@@ -2668,6 +2668,7 @@ button.octo-line:hover, button.octo-line.selected { background: var(--color-surf
 .chat-stream > * { flex-shrink: 0; }
 .chat-earlier { align-self: center; height: 28px; padding: 0 12px; border-radius: 7px; color: var(--color-text-muted); font-size: 13px; }
 .chat-earlier:hover { color: var(--color-text); }
+.chat-note-line { align-self: center; color: var(--color-text-faint); font-size: 13px; line-height: 18px; }
 .chat-empty { align-self: center; margin: auto; color: var(--color-text-faint); font-size: 14px; }
 .chat-user { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 .chat-user.pending { opacity: 0.6; }
