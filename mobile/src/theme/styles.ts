@@ -3,8 +3,6 @@ import type { Theme } from './tokens';
 
 type Maker<T> = (theme: Theme) => T;
 
-export const FILL = { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 } as const;
-
 const cache = new Map<Maker<unknown>, WeakMap<Theme, unknown>>();
 
 export function useStyles<T>(make: Maker<T>): T {

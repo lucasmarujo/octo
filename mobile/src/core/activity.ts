@@ -5,6 +5,7 @@ import { findDevice } from './devices';
 import type { DeviceLink, LinkPhase } from './link';
 import type { Links } from './links';
 import { openDevice } from './nav';
+import { settings } from './settings';
 import type { AgentView, FollowView, Overview } from './protocol';
 
 export type Shown = {
@@ -34,6 +35,7 @@ const LINK_SCHEME = 'octo:';
 const LINK_HOST = 'agent';
 const REACHABLE: LinkPhase[] = ['live', 'connecting'];
 export const PENDING_MS = 15000;
+export const AUTO_MAX = 3;
 
 export function followsOf(overview: Overview | null, now: number): FollowView[] {
   return (overview?.follows || []).filter(follow => follow.until > now);
@@ -112,6 +114,21 @@ export function plan(
   return steps;
 }
 
+export function toFollow(devices: Followed[], running: RunningActivity[], offered: ReadonlySet<string>, now: number): { device: string; agent: AgentView; key: string }[] {
+  const free = AUTO_MAX - running.length;
+  if (free <= 0) return [];
+  const found: { device: string; agent: AgentView; key: string }[] = [];
+  for (const { device, phase, overview } of devices) {
+    if (phase !== 'live' || !overview) continue;
+    for (const agent of overview.agents) {
+      if (agent.kind === 'terminal' || agent.state !== 'working' || !followable(overview, agent) || following(overview, agent.id, now)) continue;
+      const key = `${keyOf(device, agent.id)}@${agent.turnStarted ?? agent.stateSince ?? 0}`;
+      if (!offered.has(key)) found.push({ device, agent, key });
+    }
+  }
+  return found.sort((first, second) => (second.agent.turnStarted || 0) - (first.agent.turnStarted || 0)).slice(0, free);
+}
+
 export function agentLink(url: string | null | undefined): AgentLink | null {
   if (!url) return null;
   let parsed: URL;
@@ -131,6 +148,7 @@ export class LiveActivities {
   private readonly started = new Set<string>();
   private readonly ending = new Set<string>();
   private readonly begun = new Map<string, number>();
+  private readonly offered = new Set<string>();
 
   constructor(
     private readonly native: LiveActivityModule | null,
@@ -156,6 +174,14 @@ export class LiveActivities {
     this.started.add(key);
     this.begun.set(key, now);
     return true;
+  }
+
+  followWorking(devices: Followed[], now: number, follow: (device: string, agent: number) => void): void {
+    if (!this.native || !this.native.enabled()) return;
+    for (const { device, agent, key } of toFollow(devices, this.native.list(), this.offered, now)) {
+      this.offered.add(key);
+      if (this.begin(device, agent, now)) follow(device, agent.id);
+    }
   }
 
   reconcile(devices: Followed[], active: boolean, now: number): Promise<void> {
@@ -203,7 +229,10 @@ export function watchActivities(links: Links, activities: LiveActivities): void 
   Linking.addEventListener('url', event => openLinked(event.url));
   if (!activities.supported()) return;
   const reconcile = () => {
-    activities.reconcile(followedOf(links.store.get()), AppState.currentState === 'active', Date.now());
+    const active = AppState.currentState === 'active';
+    const followed = followedOf(links.store.get());
+    if (active && settings.get().lockScreen) activities.followWorking(followed, Date.now(), (device, agent) => links.of(device)?.send({ type: 'follow', agent }));
+    activities.reconcile(followed, active, Date.now());
   };
   let stops: (() => void)[] = [];
   const watch = () => {
@@ -212,6 +241,7 @@ export function watchActivities(links: Links, activities: LiveActivities): void 
     reconcile();
   };
   links.store.subscribe(watch);
+  settings.subscribe(reconcile);
   AppState.addEventListener('change', reconcile);
   watch();
 }

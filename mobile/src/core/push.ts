@@ -12,12 +12,34 @@ export type PushTarget = {
   agent: number;
 };
 
+export type BotTarget = {
+  device: string;
+  bot: number;
+};
+
+export type PlanTarget = {
+  device: string;
+  plan: string;
+};
+
 export const push = new Store<PushState>({ known: false, token: null });
 
 export function pushTarget(data: unknown): PushTarget | null {
   const value = data as Partial<PushTarget> | null;
   if (!value || typeof value.device !== 'string' || typeof value.agent !== 'number') return null;
   return { device: value.device, agent: value.agent };
+}
+
+export function botTarget(data: unknown): BotTarget | null {
+  const value = data as Partial<BotTarget> | null;
+  if (!value || typeof value.device !== 'string' || typeof value.bot !== 'number') return null;
+  return { device: value.device, bot: value.bot };
+}
+
+export function planTarget(data: unknown): PlanTarget | null {
+  const value = data as Partial<PlanTarget> | null;
+  if (!value || typeof value.device !== 'string' || typeof value.plan !== 'string') return null;
+  return { device: value.device, plan: value.plan };
 }
 
 export type Moved = {

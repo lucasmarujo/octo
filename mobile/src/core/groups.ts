@@ -51,12 +51,6 @@ export function membersOf(group: GroupView, bots: BotView[] | null): BotView[] {
   return group.members.map(id => known.get(id)).filter((bot): bot is BotView => Boolean(bot));
 }
 
-export function groupLine(group: GroupView, bots: BotView[] | null): string {
-  const count = `${group.members.length} ${group.members.length === 1 ? 'bot' : 'bots'}`;
-  const lead = (bots || []).find(bot => bot.id === group.lead);
-  return lead ? `${count} · lead ${lead.name}` : count;
-}
-
 export function messageMood(message: GroupMessage, now: number): MascotMood {
   if (message.status === 'thinking') return 'working';
   if (message.status === 'failed') return 'failed';
@@ -88,4 +82,30 @@ export function insertMention(text: string, name: string): string {
 export function canSayGroup(sending: boolean, text: string, limit: number): boolean {
   const trimmed = text.trim();
   return Boolean(trimmed) && trimmed.length <= limit && !sending;
+}
+
+export function teamLine(group: GroupView, bots: BotView[] | null): string {
+  if (group.working.length) return 'Working now';
+  const names = membersOf(group, bots).map(bot => bot.name);
+  if (!names.length) return 'No one in it yet';
+  return names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
+export function statusText(message: Pick<GroupMessage, 'status'>): string {
+  return message.status === 'queued' ? 'Waits for its turn' : 'Thinking';
+}
+
+export function mentionParts(text: string, names: string[]): { text: string; mention: boolean }[] {
+  const wanted = [EVERYONE, 'todos', ...names].sort((a, b) => b.length - a.length).map(name => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const pattern = new RegExp(`@(${wanted.join('|')})(?![\\p{L}\\p{N}_])`, 'giu');
+  const parts: { text: string; mention: boolean }[] = [];
+  let from = 0;
+  for (const found of text.matchAll(pattern)) {
+    const at = found.index || 0;
+    if (at > from) parts.push({ text: text.slice(from, at), mention: false });
+    parts.push({ text: found[0], mention: true });
+    from = at + found[0].length;
+  }
+  if (from < text.length) parts.push({ text: text.slice(from), mention: false });
+  return parts;
 }

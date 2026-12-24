@@ -4,8 +4,8 @@ import { AppState, Platform } from 'react-native';
 import app from '../../app.json';
 import { devices, findDevice } from './devices';
 import type { Links } from './links';
-import { openDevice } from './nav';
-import { latestMoves, movedTarget, push, pushTarget, shown } from './push';
+import { openBot, openDevice, openLimits } from './nav';
+import { botTarget, latestMoves, movedTarget, planTarget, push, pushTarget, shown } from './push';
 
 const CHANNEL_NAME = 'Agents';
 export const QUIET_CHANNEL = 'quiet';
@@ -26,7 +26,17 @@ function open(links: Links, data: unknown): void {
     return;
   }
   const target = pushTarget(data);
-  if (target && findDevice(target.device)) openDevice(target.device, target.agent);
+  if (target && findDevice(target.device)) {
+    openDevice(target.device, target.agent);
+    return;
+  }
+  const bot = botTarget(data);
+  if (bot) {
+    openBot(bot.device, bot.bot);
+    return;
+  }
+  const plan = planTarget(data);
+  if (plan) openLimits(plan.device);
 }
 
 async function followDelivered(links: Links): Promise<void> {
@@ -97,7 +107,8 @@ export function startNotifications(links: Links): void {
         const show = AppState.currentState !== 'active';
         return { shouldShowBanner: show, shouldShowList: show, shouldPlaySound: false, shouldSetBadge: false };
       }
-      const target = pushTarget(notification.request.content.data);
+      const { data } = notification.request.content;
+      const target = pushTarget(data) || botTarget(data) || planTarget(data);
       const phase = target ? links.of(target.device)?.store.get().phase || null : null;
       const show = shown(Boolean(target && findDevice(target.device)), AppState.currentState === 'active', phase);
       return { shouldShowBanner: show, shouldShowList: show, shouldPlaySound: show, shouldSetBadge: false };
@@ -110,12 +121,9 @@ export function startNotifications(links: Links): void {
     Notifications.clearLastNotificationResponse();
   }
   followDelivered(links);
-  let paired = devices.get().length > 0;
-  if (paired) syncPush(true);
+  if (devices.get().length > 0) syncPush(false);
   devices.subscribe(() => {
-    const now = devices.get().length > 0;
-    if (now && !paired) syncPush(true);
-    paired = now;
+    if (devices.get().length > 0) syncPush(false);
   });
   AppState.addEventListener('change', state => {
     if (state !== 'active' || !devices.get().length) return;

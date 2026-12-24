@@ -1,5 +1,5 @@
 import type { Attachment, Picked, Refusal } from './attach';
-import { attachMessage, base64, cancelled, CHANGED, DROPPED, failed, heard, interrupted, paths, partCount, partRange, pending, progressed, removed, started, UNANSWERED, UNREADABLE, uploading, withFiles } from './attach';
+import { attachMessage, base64, cancelled, CHANGED, DROPPED, failed, heard, interrupted, paths, partCount, partRange, pending, progressed, removed, started, UNANSWERED, UNREADABLE, withFiles } from './attach';
 import type { DeviceLink } from './link';
 import type { AttachedMsg } from './protocol';
 import { Store } from './store';

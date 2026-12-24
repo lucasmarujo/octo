@@ -1,14 +1,14 @@
 import { alive, holdsMessages, waiting } from './agents';
+import type { Question, Reply } from './asking';
+import { questionFrom, questionOf } from './asking';
 import type { Block } from './chat';
-import { chatCapable, fold } from './chat';
+import { chatCapable, fold, prepend, talkCapable } from './chat';
 import type { DevicePrefs } from './devices';
 import type { Buzz } from './haptics';
 import type { DeviceLink } from './link';
-import type { Asked, Choice } from './model';
 import model from './model';
-import type { OctoTab } from './octo';
 import { Orchestrator } from './orchestrator';
-import type { AgentKind, AgentView, BridgeMsg, ChatMsg, DiffMsg, FolderSearchMsg, FoldersMsg, Overview, PhoneMsg, ProfileSummary, Run, ScreenMsg, StartMsg, Tone } from './protocol';
+import type { AgentKind, AgentView, AskMsg, BridgeMsg, ChatBeforeMsg, ChatMsg, DiffMsg, FolderMadeMsg, FolderSearchMsg, FoldersMsg, Overview, PhoneMsg, ProfileSummary, Run, ScreenMsg, StartMsg, SubagentChatMsg, SubagentsMsg, SubagentView, Tone } from './protocol';
 import { Store } from './store';
 import type { Opener } from './uploads';
 import { Uploads } from './uploads';
@@ -23,9 +23,14 @@ export const MIN_COLS = 20;
 const PEEK_ROWS = 18;
 const PENDING_MS = 6000;
 const ANSWER_MS = 240;
+const UNANSWERED_MS = 6000;
+const ASK_AFTER_MS = 250;
+const HELPERS_EVERY_MS = 4000;
+const QUIET_SIZE: TermSize = { rows: 24, cols: 80 };
+const ATTACHED_HEADING = 'Attached files:';
 const SCROLL_EVERY_MS = 40;
 export const CHAT_EVERY_MS = 1500;
-const INTERRUPT = '';
+const INTERRUPT = '\x1b';
 const ENTER = '\r';
 const FALLBACK_DIR = '~';
 const FALLBACK_KIND: AgentKind = 'terminal';
@@ -46,40 +51,48 @@ export type ScreenState = {
 export type ChatState = {
   agent: number;
   session: string | null;
+  start: number;
   next: number;
   blocks: Block[];
   heard: boolean;
+  earlier: boolean;
+};
+
+export type HelpersState = {
+  agent: number;
+  list: SubagentView[];
+  heard: boolean;
+};
+
+export type HelperChat = {
+  agent: number;
+  helper: string;
+  start: number;
+  next: number;
+  steps: number;
+  blocks: Block[];
+  heard: boolean;
+  earlier: boolean;
 };
 
 export type Approval = {
-  asked: Asked;
-  sig: string;
+  question: Question;
   answered: boolean;
 };
 
-export type Home = 'overview' | 'octo';
-
 export type WorkspaceState = {
-  view: Home | 'agent';
-  home: Home;
-  tab: OctoTab;
   filter: string | null;
   savedView: number | null;
   agent: number | null;
   where: string | null;
-  previews: ReadonlyMap<number, Asked>;
+  questions: ReadonlyMap<number, Question>;
+  answered: ReadonlyMap<number, number>;
   approval: Approval | null;
-  raw: boolean;
-  entered: number;
-};
-
-export type ToastAsk = {
-  title?: string;
-  mark?: { text: string; tile: 'idle' | 'working' };
+  menu: boolean;
 };
 
 export type Effects = {
-  toast(text: string, tone: Tone, ask?: ToastAsk): void;
+  toast(text: string, tone: Tone, title?: string): void;
   buzz(kind: Buzz): void;
   diff(message: DiffMsg): void;
   prefs(): DevicePrefs;
@@ -87,7 +100,7 @@ export type Effects = {
   open: Opener;
 };
 
-export type FolderNews = FoldersMsg | FolderSearchMsg;
+export type FolderNews = FoldersMsg | FolderSearchMsg | FolderMadeMsg;
 
 type Pending = {
   agent: number;
@@ -102,9 +115,16 @@ export class Workspace {
   readonly store: Store<WorkspaceState>;
   readonly screen = new Store<ScreenState | null>(null);
   readonly chat = new Store<ChatState | null>(null);
+  readonly helpers = new Store<HelpersState | null>(null);
+  readonly helper = new Store<HelperChat | null>(null);
   readonly octo: Orchestrator;
   readonly uploads: Uploads;
   private chatTimer: ReturnType<typeof setInterval> | null = null;
+  private helperTimer: ReturnType<typeof setInterval> | null = null;
+  private askTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly unanswered = new Map<number, ReturnType<typeof setTimeout>>();
+  private helpersAt = 0;
+  private helpersKey = '';
   private wanted: TermSize | null = null;
   private opened = false;
   private peekKey = '';
@@ -119,21 +139,17 @@ export class Workspace {
   private readonly unlisten: () => void;
 
   constructor(readonly link: DeviceLink, private readonly effects: Effects) {
-    const overview = link.store.get().overview;
     this.octo = new Orchestrator(link);
     this.uploads = new Uploads(link, effects.open);
     this.store = new Store<WorkspaceState>({
-      view: 'overview',
-      home: 'overview',
-      tab: 'chat',
-      filter: overview ? overview.session : null,
+      filter: null,
       savedView: null,
       agent: null,
       where: null,
-      previews: new Map(),
+      questions: new Map(),
+      answered: new Map(),
       approval: null,
-      raw: false,
-      entered: 0,
+      menu: false,
     });
     this.unlisten = link.listen(message => this.hear(message));
     this.syncPeek();
@@ -144,9 +160,13 @@ export class Workspace {
     this.unlisten();
     if (this.answerTimer) clearTimeout(this.answerTimer);
     if (this.scrollTimer) clearTimeout(this.scrollTimer);
+    if (this.askTimer) clearTimeout(this.askTimer);
+    this.unanswered.forEach(timer => clearTimeout(timer));
+    this.unanswered.clear();
     this.stopChat();
+    this.leaveHelper();
     this.uploads.dispose();
-    if (this.store.get().view === 'agent') this.link.send({ type: 'close' });
+    if (this.store.get().agent !== null) this.link.send({ type: 'close' });
     this.folders = null;
   }
 
@@ -161,7 +181,7 @@ export class Workspace {
 
   inSession(): AgentView[] {
     const filter = this.store.get().filter;
-    return this.agents().filter(agent => agent.session === filter);
+    return filter === null ? this.agents() : this.agents().filter(agent => agent.session === filter);
   }
 
   findAgent(id: number | null): AgentView | null {
@@ -183,78 +203,99 @@ export class Workspace {
     return (overview && overview.profiles && overview.profiles.find(profile => profile.id === chosen && profile.agent === who)) || null;
   }
 
+  currentSession(): string {
+    const overview = this.overview();
+    return this.store.get().filter || (overview ? overview.session : '');
+  }
+
   currentWhere(): string {
     const state = this.store.get();
     if (state.where) return state.where;
     const overview = this.overview();
     if (!overview) return FALLBACK_DIR;
-    return (state.filter !== null && overview.dirs[state.filter]) || overview.whereDir || FALLBACK_DIR;
+    return overview.dirs[this.currentSession()] || overview.whereDir || FALLBACK_DIR;
   }
 
   send(message: PhoneMsg): void {
     this.link.send(message);
   }
 
-  pickSession(name: string): void {
+  pickSession(name: string | null): void {
     if (name === this.store.get().filter) return;
-    this.store.update(state => ({ ...state, filter: name, where: null, entered: state.entered + 1 }));
+    this.store.patch({ filter: name, where: null });
     this.syncPeek();
   }
 
   pickView(id: number): void {
-    this.store.update(state => ({ ...state, savedView: state.savedView === id ? null : id, entered: state.entered + 1 }));
+    this.store.update(state => ({ ...state, savedView: state.savedView === id ? null : id }));
   }
 
   newSession(name: string): void {
     this.link.send({ type: 'session', name });
-    this.store.update(state => ({ ...state, filter: name, where: null, entered: state.entered + 1 }));
+    this.store.patch({ filter: name, where: null });
   }
 
   setWhere(path: string): void {
     this.store.patch({ where: path });
   }
 
-  replay(): void {
-    this.store.update(state => ({ ...state, entered: state.entered + 1 }));
-  }
-
   openAgent(id: number): void {
+    if (this.store.get().agent === id) return;
     this.screen.set(null);
     this.approvalSig = '';
     this.answeredSig = '';
     this.opened = false;
-    this.store.patch({ view: 'agent', agent: id, approval: null, raw: false });
+    this.pending = null;
+    this.store.patch({ agent: id, approval: null, menu: false });
     this.startChat(id);
+    this.helpers.set({ agent: id, list: this.findAgent(id)?.subagents || [], heard: false });
+    this.askHelpers();
+    this.askSoon();
   }
 
-  leaveAgent(): void {
-    if (this.store.get().view !== 'agent') return;
+  leaveAgent(id?: number): void {
+    const open = this.store.get().agent;
+    if (open === null || (id !== undefined && id !== open)) return;
     this.link.send({ type: 'close' });
     this.screen.set(null);
     this.stopChat();
+    this.helpers.set(null);
+    this.uploads.clear();
     this.opened = false;
-    this.store.update(state => ({ ...state, view: state.home, agent: null, approval: null, entered: state.entered + 1 }));
+    this.store.patch({ agent: null, approval: null, menu: false });
     this.syncPeek();
   }
 
-  openOcto(tab?: OctoTab): void {
-    if (this.store.get().view === 'agent') this.leaveAgent();
-    this.store.update(state => ({ ...state, view: 'octo', home: 'octo', tab: tab || state.tab }));
+  openHelper(agent: number, helper: string): void {
+    this.leaveHelper();
+    this.helper.set({ agent, helper, start: 0, next: 0, steps: 0, blocks: [], heard: false, earlier: false });
+    this.askHelper();
+    this.helperTimer = setInterval(() => this.askHelper(), CHAT_EVERY_MS);
   }
 
-  showTab(tab: OctoTab): void {
-    this.store.patch({ tab });
+  leaveHelper(): void {
+    if (this.helperTimer) clearInterval(this.helperTimer);
+    this.helperTimer = null;
+    this.helper.set(null);
   }
 
-  leaveOcto(): void {
-    if (this.store.get().view !== 'octo') return;
-    this.store.update(state => ({ ...state, view: 'overview', home: 'overview', entered: state.entered + 1 }));
-    this.syncPeek();
+  earlier(): void {
+    const chat = this.chat.get();
+    if (!chat || !chat.session || !chat.start || chat.earlier || this.link.store.get().phase !== 'live') return;
+    this.chat.set({ ...chat, earlier: true });
+    this.link.send({ type: 'chatBefore', agent: chat.agent, session: chat.session, before: chat.start });
+  }
+
+  earlierHelper(): void {
+    const chat = this.helper.get();
+    if (!chat || !chat.start || chat.earlier || this.link.store.get().phase !== 'live') return;
+    this.helper.set({ ...chat, earlier: true });
+    this.link.send({ type: 'chatBefore', agent: chat.agent, session: '', subagent: chat.helper, before: chat.start });
   }
 
   fit(size: TermSize): void {
     const state = this.store.get();
-    if (state.view !== 'agent' || state.agent === null) return;
+    if (state.agent === null) return;
     const changed = !this.wanted || size.rows !== this.wanted.rows || size.cols !== this.wanted.cols;
     this.wanted = size;
     if (!this.opened) {
@@ -269,12 +310,10 @@ export class Workspace {
     if (this.wanted && this.opened) this.link.send({ type: 'size', rows: this.wanted.rows, cols: this.wanted.cols });
   }
 
-  showRaw(raw: boolean): void {
-    this.store.patch({ raw });
-  }
-
   interrupt(): void {
-    this.link.send({ type: 'keys', data: INTERRUPT });
+    const agent = this.store.get().agent;
+    if (agent !== null && talkCapable(this.link.version)) this.link.send({ type: 'interrupt', agent });
+    else this.link.send({ type: 'keys', data: INTERRUPT });
     this.effects.buzz('tap');
   }
 
@@ -297,39 +336,95 @@ export class Workspace {
     }, SCROLL_EVERY_MS);
   }
 
-  answer(key: string, sig: string): void {
-    this.link.send({ type: 'keys', data: key });
-    this.effects.buzz('tap');
-    this.answeredSig = sig;
-    const approval = this.store.get().approval;
-    if (approval) this.store.patch({ approval: { ...approval, answered: true } });
+  answer(reply: Reply): void {
+    const { agent, approval } = this.store.get();
+    if (agent === null || !approval || approval.answered) return;
+    const { question } = approval;
+    if (talkCapable(this.link.version)) this.link.send({ type: 'answerAsk', agent, ask: question.id, ...reply });
+    else if (reply.option) this.link.send({ type: 'keys', data: reply.option });
+    else return;
+    this.answeredSig = question.id;
+    this.settled(agent);
+    this.store.patch({ approval: { question, answered: true } });
     if (this.answerTimer) clearTimeout(this.answerTimer);
     this.answerTimer = setTimeout(
       () => {
         this.answerTimer = null;
-        if (this.answeredSig === sig) this.store.patch({ approval: null });
+        if (this.answeredSig === question.id) this.store.patch({ approval: null });
       },
       this.effects.reduced() ? 0 : ANSWER_MS,
     );
   }
 
-  answerFromOverview(agent: AgentView, choice: Choice): void {
-    this.pending = { agent: agent.id, key: choice.key, label: choice.label, at: Date.now() };
-    this.openAgent(agent.id);
+  answerFrom(agent: AgentView, question: Question, option: { key: string; label: string }): void {
+    if (this.link.store.get().phase !== 'live') {
+      this.effects.toast("Can't reach the computer. Try again in a moment.", 'warn');
+      return;
+    }
+    this.settled(agent.id);
+    if (talkCapable(this.link.version)) {
+      this.link.send({ type: 'answerAsk', agent: agent.id, ask: question.id, option: option.key });
+      return;
+    }
+    this.screen.set(null);
+    this.pending = { agent: agent.id, key: option.key, label: option.label, at: Date.now() };
+    const size = this.wanted || QUIET_SIZE;
+    this.link.send({ type: 'open', agent: agent.id, rows: size.rows, cols: size.cols });
+  }
+
+  private settled(id: number): void {
+    const agent = this.findAgent(id);
+    this.effects.buzz('done');
+    const answered = new Map(this.store.get().answered);
+    answered.set(id, (agent && agent.stateSince) || 0);
+    this.store.patch({ answered });
+    const known = this.unanswered.get(id);
+    if (known) clearTimeout(known);
+    this.unanswered.set(
+      id,
+      setTimeout(() => this.reopenQuestion(id), UNANSWERED_MS),
+    );
+  }
+
+  private reopenQuestion(id: number): void {
+    const timer = this.unanswered.get(id);
+    if (timer) clearTimeout(timer);
+    this.unanswered.delete(id);
+    if (!this.store.get().answered.has(id)) return;
+    const answered = new Map(this.store.get().answered);
+    answered.delete(id);
+    this.store.patch({ answered });
+    this.answeredSig = '';
+    this.peekKey = '';
+    this.syncPeek();
+    if (this.store.get().agent === id) this.askSoon();
   }
 
   submit(text: string): boolean {
-    const state = this.store.get();
     const task = text.trim();
-    if (state.view === 'agent') {
-      const agent = this.findAgent(state.agent);
-      if (task && agent && holdsMessages(agent)) this.link.send({ type: 'enqueue', agent: agent.id, text: task });
-      else if (task) this.link.send({ type: 'send', text });
-      else this.link.send({ type: 'keys', data: ENTER });
-      return true;
+    const agent = this.findAgent(this.store.get().agent);
+    if (!agent) return false;
+    if (task && holdsMessages(agent)) this.link.send({ type: 'enqueue', agent: agent.id, text: task });
+    else if (task) this.link.send({ type: 'send', text });
+    else this.link.send({ type: 'keys', data: ENTER });
+    return true;
+  }
+
+  async submitWithFiles(text: string): Promise<boolean> {
+    const files = await this.uploads.send();
+    if (!files) return false;
+    if (this.link.store.get().phase !== 'live') {
+      this.effects.toast("Can't reach the computer. The files are ready, send again.", 'warn');
+      return false;
     }
-    if (state.view === 'octo') return this.octo.say(text);
-    const start = this.starting(task, false);
+    const listed = files.map(file => `- ${file}`).join('\n');
+    if (!this.submit(`${text.trim()}\n\n${ATTACHED_HEADING}\n${listed}`.trimStart())) return false;
+    this.uploads.clear();
+    return true;
+  }
+
+  begin(text: string): boolean {
+    const start = this.starting(text.trim(), false);
     if (start) this.link.send(start);
     return Boolean(start);
   }
@@ -340,7 +435,7 @@ export class Workspace {
     const attachments = await this.uploads.send();
     if (!attachments) return false;
     if (this.link.store.get().phase !== 'live') {
-      this.effects.toast("Can't reach the computer. The files are ready, launch again.", 'warn');
+      this.effects.toast("Can't reach the computer. The files are ready, send again.", 'warn');
       return false;
     }
     this.link.send({ ...start, attachments });
@@ -351,16 +446,13 @@ export class Workspace {
   private starting(task: string, attached: boolean): StartMsg | null {
     const who = this.currentWho();
     const ai = who !== FALLBACK_KIND;
-    if (!task && ai && !attached) {
-      this.effects.toast('Write the task first', 'info', { mark: { text: '✎', tile: 'idle' } });
-      return null;
-    }
+    if (!task && ai && !attached) return null;
     const prefs = this.effects.prefs();
     const profile = ai ? this.currentProfile() : null;
     return {
       type: 'start',
       kind: who,
-      session: this.store.get().filter || '',
+      session: this.currentSession(),
       cwd: this.currentWhere(),
       task,
       worktree: prefs.worktree && ai,
@@ -381,6 +473,15 @@ export class Workspace {
     this.link.send({ type: 'folders', path, seq: this.folderSeq });
   }
 
+  report(problem: string): void {
+    this.effects.toast(problem, 'error');
+  }
+
+  makeFolder(parent: string, name: string): void {
+    this.folderSeq += 1;
+    this.link.send({ type: 'makeFolder', parent, name, seq: this.folderSeq });
+  }
+
   search(root: string, query: string): void {
     this.folderSeq += 1;
     this.link.send({ type: 'folderSearch', root, query, seq: this.folderSeq });
@@ -392,6 +493,10 @@ export class Workspace {
         this.peekKey = '';
         this.reopen();
         this.followChat();
+        this.helpersKey = '';
+        this.askHelpers();
+        this.askSoon();
+        this.askHelper();
         this.uploads.reset();
         this.octo.ask();
         break;
@@ -409,6 +514,7 @@ export class Workspace {
         break;
       case 'folders':
       case 'folderSearch':
+      case 'folderMade':
         if (this.folders && (!message.seq || message.seq === this.folderSeq)) this.folders(message);
         break;
       case 'diff':
@@ -416,6 +522,18 @@ export class Workspace {
         break;
       case 'chat':
         this.onChat(message);
+        break;
+      case 'chatBefore':
+        this.onEarlier(message);
+        break;
+      case 'subagents':
+        this.onHelpers(message);
+        break;
+      case 'subagentChat':
+        this.onHelper(message);
+        break;
+      case 'ask':
+        this.onAsk(message);
         break;
       case 'attached':
         this.uploads.hear(message);
@@ -436,7 +554,7 @@ export class Workspace {
 
   private startChat(agent: number): void {
     this.stopChat();
-    this.chat.set({ agent, session: null, next: 0, blocks: [], heard: false });
+    this.chat.set({ agent, session: null, start: 0, next: 0, blocks: [], heard: false, earlier: false });
     this.followChat();
   }
 
@@ -455,6 +573,7 @@ export class Workspace {
   private askChat(): void {
     const chat = this.chat.get();
     if (!chat || !chatCapable(this.link.version) || this.link.store.get().phase !== 'live') return;
+    if (Date.now() - this.helpersAt >= HELPERS_EVERY_MS && this.helpers.get()?.list.some(helper => !helper.state || helper.state === 'working')) this.askHelpers();
     const agent = this.findAgent(chat.agent);
     if (chat.heard && agent && !alive(agent)) return;
     this.link.send({ type: 'chat', agent: chat.agent, session: chat.session, from: chat.next });
@@ -465,51 +584,154 @@ export class Workspace {
     if (!chat || chat.agent !== message.agent) return;
     const fresh = message.reset || message.session !== chat.session;
     if (!fresh && message.next === chat.next && chat.heard) return;
-    this.chat.set({ agent: chat.agent, session: message.session, next: message.next, blocks: fold(fresh ? [] : chat.blocks, message.items), heard: true });
+    const start = fresh || !chat.heard ? message.start || 0 : chat.start;
+    this.chat.set({ agent: chat.agent, session: message.session, start, next: message.next, blocks: fold(fresh ? [] : chat.blocks, message.items, message.start === undefined), heard: true, earlier: fresh ? false : chat.earlier });
+  }
+
+  private onEarlier(message: ChatBeforeMsg): void {
+    if (message.subagent) {
+      const helper = this.helper.get();
+      if (!helper || helper.agent !== message.agent || helper.helper !== message.subagent || helper.start !== message.before) return;
+      this.helper.set({ ...helper, start: message.start, blocks: prepend(helper.blocks, message.items), earlier: false });
+      return;
+    }
+    const chat = this.chat.get();
+    if (!chat || chat.agent !== message.agent || chat.session !== message.session || chat.start !== message.before) return;
+    this.chat.set({ ...chat, start: message.start, blocks: prepend(chat.blocks, message.items), earlier: false });
+  }
+
+  private askHelpers(): void {
+    const helpers = this.helpers.get();
+    if (!helpers || !talkCapable(this.link.version) || this.link.store.get().phase !== 'live') return;
+    this.helpersAt = Date.now();
+    this.link.send({ type: 'subagents', agent: helpers.agent });
+  }
+
+  private onHelpers(message: SubagentsMsg): void {
+    const helpers = this.helpers.get();
+    if (!helpers || helpers.agent !== message.agent) return;
+    if (helpers.heard && JSON.stringify(helpers.list) === JSON.stringify(message.subagents)) return;
+    this.helpers.set({ agent: message.agent, list: message.subagents, heard: true });
+  }
+
+  private askHelper(): void {
+    const chat = this.helper.get();
+    if (!chat || this.link.store.get().phase !== 'live') return;
+    this.link.send({ type: 'subagentChat', agent: chat.agent, subagent: chat.helper, from: chat.next });
+  }
+
+  private onHelper(message: SubagentChatMsg): void {
+    const chat = this.helper.get();
+    if (!chat || chat.agent !== message.agent || chat.helper !== message.subagent) return;
+    if (!message.reset && message.next === chat.next && chat.heard) return;
+    const start = message.reset || !chat.heard ? message.start : chat.start;
+    this.helper.set({ ...chat, start, next: message.next, steps: message.steps, blocks: fold(message.reset ? [] : chat.blocks, message.items, false), heard: true, earlier: message.reset ? false : chat.earlier });
+  }
+
+  private askSoon(): void {
+    if (this.askTimer || !talkCapable(this.link.version)) return;
+    const agent = this.findAgent(this.store.get().agent);
+    if (!agent || !waiting(agent)) return;
+    this.askTimer = setTimeout(() => {
+      this.askTimer = null;
+      const open = this.findAgent(this.store.get().agent);
+      if (open && waiting(open)) this.link.send({ type: 'ask', agent: open.id });
+    }, ASK_AFTER_MS);
+  }
+
+  private onAsk(message: AskMsg): void {
+    const question = message.ask ? questionOf(message.ask) : null;
+    this.keep(message.agent, question);
+    if (message.agent !== this.store.get().agent) return;
+    const agent = this.findAgent(message.agent);
+    this.show(agent && waiting(agent) ? question : null, message.menu && !question);
+  }
+
+  private keep(agent: number, question: Question | null): void {
+    const known = this.store.get().questions;
+    if ((known.get(agent)?.id || null) === (question ? question.id : null)) return;
+    const questions = new Map(known);
+    if (question) questions.set(agent, question);
+    else questions.delete(agent);
+    this.store.patch({ questions });
+  }
+
+  private show(question: Question | null, menu: boolean): void {
+    const state = this.store.get();
+    if (state.menu !== menu) this.store.patch({ menu });
+    if (!question || question.id === this.answeredSig) {
+      if (state.approval && !state.approval.answered) this.store.patch({ approval: null });
+      this.approvalSig = '';
+      if (!question) this.answeredSig = '';
+      return;
+    }
+    if (question.id === this.approvalSig) return;
+    this.approvalSig = question.id;
+    this.store.patch({ approval: { question, answered: false } });
   }
 
   private reopen(): void {
     const state = this.store.get();
-    if (state.view !== 'agent' || state.agent === null || !this.wanted) return;
+    if (state.agent === null || !this.wanted) return;
     this.opened = true;
     this.link.send({ type: 'open', agent: state.agent, rows: this.wanted.rows, cols: this.wanted.cols });
   }
 
   private onOverview(overview: Overview): void {
     const state = this.store.get();
-    if (!overview.sessions.some(session => session.name === state.filter)) {
-      this.store.update(current => ({ ...current, filter: overview.session, entered: current.entered + 1 }));
-    }
+    if (state.filter !== null && !overview.sessions.some(session => session.name === state.filter)) this.store.patch({ filter: null });
+    this.forget(overview);
     const chosen = this.store.get().savedView;
     if (chosen !== null && !(overview.views || []).some(view => view.id === chosen)) this.store.patch({ savedView: null });
     this.syncPeek();
     this.judge();
+    const agent = this.findAgent(this.store.get().agent);
+    if (agent && !talkCapable(this.link.version)) this.helpers.set({ agent: agent.id, list: agent.subagents || [], heard: true });
+    const key = agent ? `${agent.state}:${agent.stateSince}:${(agent.subagents || []).map(helper => helper.startedAt).join(',')}` : '';
+    if (key === this.helpersKey) return;
+    this.helpersKey = key;
+    this.askHelpers();
+    if (agent && !waiting(agent)) this.show(null, false);
+    this.askSoon();
+  }
+
+  private forget(overview: Overview): void {
+    const { answered } = this.store.get();
+    if (!answered.size) return;
+    const kept = new Map([...answered].filter(([id, since]) => overview.agents.some(agent => agent.id === id && waiting(agent) && (agent.stateSince || 0) === since)));
+    if (kept.size === answered.size) return;
+    for (const id of answered.keys()) {
+      const timer = kept.has(id) ? undefined : this.unanswered.get(id);
+      if (!timer) continue;
+      clearTimeout(timer);
+      this.unanswered.delete(id);
+    }
+    this.store.patch({ answered: kept });
   }
 
   private onPeek(previews: { agent: number; lines: Run[][] }[]): void {
-    const next = new Map(this.store.get().previews);
     for (const preview of previews) {
       const asked = model.choices(preview.lines.map(model.runsText));
-      if (asked) next.set(preview.agent, asked);
-      else next.delete(preview.agent);
+      this.keep(preview.agent, asked ? questionFrom(asked) : null);
     }
-    this.store.patch({ previews: next });
   }
 
   private syncPeek(): void {
-    const state = this.store.get();
-    if (state.view !== 'overview' || !this.overview()) return;
-    const asking = this.inSession().filter(waiting);
+    if (!this.overview()) return;
+    const asking = this.agents().filter(waiting);
     const key = asking.map(agent => `${agent.id}:${agent.stateSince}`).join(',');
     if (key === this.peekKey) return;
     this.peekKey = key;
-    const kept = new Map([...state.previews].filter(([id]) => asking.some(agent => agent.id === id)));
-    if (kept.size !== state.previews.size) this.store.patch({ previews: kept });
-    if (asking.length) this.link.send({ type: 'peek', agents: asking.map(agent => agent.id), rows: PEEK_ROWS });
+    const { questions } = this.store.get();
+    const kept = new Map([...questions].filter(([id]) => asking.some(agent => agent.id === id)));
+    if (kept.size !== questions.size) this.store.patch({ questions: kept });
+    if (!asking.length) return;
+    if (talkCapable(this.link.version)) asking.forEach(agent => this.link.send({ type: 'ask', agent: agent.id }));
+    else this.link.send({ type: 'peek', agents: asking.map(agent => agent.id), rows: PEEK_ROWS });
   }
 
   private applyScreen(message: ScreenMsg): void {
-    if (message.agent !== this.store.get().agent) return;
+    if (message.agent !== this.store.get().agent && message.agent !== this.pending?.agent) return;
     const current = this.screen.get();
     const fresh = message.full || !current || current.rows.length !== message.rows;
     const rows = fresh ? Array.from({ length: message.rows }, () => NO_RUNS) : current.rows.slice();
@@ -517,8 +739,9 @@ export class Workspace {
       if (index < rows.length) rows[index] = runs;
     }
     this.screen.set({ rows, cols: message.cols, cursor: message.cursor, scroll: message.scroll });
-    this.settlePending();
+    this.settlePending(message.agent);
     this.judge();
+    this.askSoon();
   }
 
   private lines(): string[] {
@@ -527,34 +750,31 @@ export class Workspace {
   }
 
   private judge(): void {
-    const state = this.store.get();
-    if (state.view !== 'agent') return;
-    const agent = this.findAgent(state.agent);
+    if (talkCapable(this.link.version)) return;
+    const agent = this.findAgent(this.store.get().agent);
+    if (!agent) return;
     const screen = this.screen.get();
-    const asked = agent && waiting(agent) && screen && !screen.scroll ? model.choices(this.lines()) : null;
-    const sig = asked ? JSON.stringify(asked) : '';
-    if (!asked || sig === this.answeredSig) {
-      if (state.approval) this.store.patch({ approval: null });
-      this.approvalSig = '';
-      if (!asked) this.answeredSig = '';
-      return;
-    }
-    if (sig === this.approvalSig) return;
-    this.approvalSig = sig;
-    this.store.patch({ approval: { asked, sig, answered: false } });
+    const asked = waiting(agent) && screen && !screen.scroll ? model.choices(this.lines()) : null;
+    this.show(asked ? questionFrom(asked) : null, false);
   }
 
-  private settlePending(): void {
+  private settlePending(id: number): void {
     const pending = this.pending;
-    if (!pending || pending.agent !== this.store.get().agent) return;
+    if (!pending || pending.agent !== id) return;
     this.pending = null;
-    if (Date.now() - pending.at > PENDING_MS) return;
-    const asked = model.choices(this.lines());
-    const same = asked && asked.options.find(choice => choice.key === pending.key && choice.label === pending.label);
-    if (!asked || !same) {
-      this.effects.toast('The question changed. Answer it on the screen.', 'warn');
+    if (Date.now() - pending.at > PENDING_MS) {
+      this.reopenQuestion(id);
       return;
     }
-    this.answer(pending.key, JSON.stringify(asked));
+    const asked = model.choices(this.lines());
+    const same = asked && asked.options.some(choice => choice.key === pending.key && choice.label === pending.label);
+    if (same) this.link.send({ type: 'keys', data: pending.key });
+    else {
+      this.effects.toast('The question changed. Read it again before you answer.', 'warn');
+      this.reopenQuestion(id);
+    }
+    if (this.store.get().agent !== null) return;
+    this.screen.set(null);
+    this.link.send({ type: 'close' });
   }
 }

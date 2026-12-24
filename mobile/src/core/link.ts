@@ -1,6 +1,7 @@
 import { socketUrl } from './pairing';
 import type { BridgeMsg, DeviceMsg, Overview, PhoneMsg, UsageEntry } from './protocol';
 import { OUTDATED, REPLACED, UNPAIRED } from './protocol';
+import type { AlertPrefs } from './settings';
 import { Store } from './store';
 
 export type LinkPhase = 'connecting' | 'live' | 'offline' | 'unpaired' | 'replaced' | 'outdated';
@@ -52,6 +53,7 @@ export class DeviceLink {
   private opened = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private pushToken: string | null | undefined = undefined;
+  private alerts: AlertPrefs | null = null;
   private fallback: string | null = null;
   private readonly heard = new Set<Heard>();
   private readonly flashes = new Map<number, Flash>();
@@ -146,9 +148,10 @@ export class DeviceLink {
     return flash && Date.now() - flash.at < FLASH_MS ? flash.tone : null;
   }
 
-  announce(token: string | null): void {
-    if (this.pushToken === token) return;
+  announce(token: string | null, alerts: AlertPrefs | null = this.alerts): void {
+    if (this.pushToken === token && this.alerts === alerts) return;
     this.pushToken = token;
+    this.alerts = alerts;
     if (this.ready) this.introduce();
   }
 
@@ -193,7 +196,7 @@ export class DeviceLink {
   private introduce(): void {
     const token = this.pushToken;
     if (token === undefined) this.send(this.identity.device);
-    else this.send({ ...this.identity.device, push: token ? { token, device: this.id } : null });
+    else this.send({ ...this.identity.device, push: token ? { token, device: this.id } : null, ...(this.alerts ? { alerts: this.alerts } : {}) });
   }
 
   private handle(message: BridgeMsg): void {

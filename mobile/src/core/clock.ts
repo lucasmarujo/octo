@@ -2,8 +2,8 @@ import { useSyncExternalStore } from 'react';
 
 import type { Listener } from './store';
 
-const FRAME_MS = 100;
 const SECOND_MS = 1000;
+const SLOW_MS = 15000;
 
 class Ticker {
   private count = 0;
@@ -32,13 +32,14 @@ class Ticker {
   };
 }
 
-const frames = new Ticker(FRAME_MS);
 const seconds = new Ticker(SECOND_MS);
+const slow = new Ticker(SLOW_MS);
+const still = (): (() => void) => () => {};
 
-export function useFrame(): number {
-  return useSyncExternalStore(frames.subscribe, frames.get);
+export function useSecond(active = true): number {
+  return useSyncExternalStore(active ? seconds.subscribe : still, seconds.get);
 }
 
-export function useSecond(): number {
-  return useSyncExternalStore(seconds.subscribe, seconds.get);
+export function useSlow(active = true): number {
+  return useSyncExternalStore(active ? slow.subscribe : still, slow.get);
 }
