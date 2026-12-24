@@ -124,7 +124,8 @@ pub fn snapshot(screen: &mut vt100::Screen) -> Vec<u8> {
 
 pub fn screen_tail(screen: &vt100::Screen, rows: usize) -> String {
     let (_, cols) = screen.size();
-    let all: Vec<String> = screen.rows(0, cols).collect();
+    let mut all: Vec<String> = screen.rows(0, cols).collect();
+    all.truncate(all.iter().rposition(|row| !row.trim().is_empty()).map_or(0, |last| last + 1));
     let start = all.len().saturating_sub(rows);
     all[start..].join("\n")
 }
@@ -232,5 +233,7 @@ mod tests {
     fn screen_tail_returns_last_rows() {
         let source = parser(4, 10, 0, b"a\r\nb\r\nc\r\nd");
         assert_eq!(screen_tail(source.screen(), 2), "c\nd");
+        let short = parser(40, 10, 0, b"a\r\nb\r\nc");
+        assert_eq!(screen_tail(short.screen(), 2), "b\nc", "a tall window does not hide what is on its top");
     }
 }
