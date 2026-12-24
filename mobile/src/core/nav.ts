@@ -77,6 +77,13 @@ let keys = 0;
 export const nav = new Store<NavState>(START);
 export const watching = new Store<Watching | null>(null);
 
+export function watch(target: Watching): () => void {
+  watching.set(target);
+  return () => {
+    if (watching.get() === target) watching.set(null);
+  };
+}
+
 function entry(page: Page, from: Origin | null = null): Entry {
   keys += 1;
   return { key: keys, page, from };

@@ -1,4 +1,4 @@
-import { asksToLeave, closePage, goTab, home, nav, openBot, openDevice, openLimits, openPairing, pop, push, rises, swap, write } from '../src/core/nav';
+import { asksToLeave, closePage, goTab, home, nav, openBot, openDevice, openLimits, openPairing, pop, push, rises, swap, watch, watching, write } from '../src/core/nav';
 import { devices } from '../src/core/devices';
 import { changeSettings, settings } from '../src/core/settings';
 import { hereOf } from '../src/shell/hereOf';
@@ -137,5 +137,18 @@ describe('the tab bar', () => {
     expect(hereOf(list, 'work')).toBe(list[1]);
     expect(hereOf(list, 'gone')).toBe(list[0]);
     expect(hereOf([], null)).toBeNull();
+  });
+});
+
+describe('what is on the screen', () => {
+  afterEach(() => watching.set(null));
+
+  it('keeps the open agent when the tab behind it steps back later', () => {
+    const tabGone = watch({ device: 'home', agent: null });
+    const pageGone = watch({ device: 'home', agent: 7 });
+    tabGone();
+    expect(watching.get()).toEqual({ device: 'home', agent: 7 });
+    pageGone();
+    expect(watching.get()).toBeNull();
   });
 });

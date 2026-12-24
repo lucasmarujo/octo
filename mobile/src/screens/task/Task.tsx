@@ -151,7 +151,6 @@ export function Task({ text: initial }: { text?: string }) {
           keyboardAppearance={t.light ? 'light' : 'dark'}
           autoCapitalize={terminal ? 'none' : 'sentences'}
           autoCorrect={!terminal}
-          accessibilityLabel={ASK}
         />
         {added.map(file => (
           <Added key={file.key} file={file} onRemove={() => workspace.uploads.remove(file.key)} />

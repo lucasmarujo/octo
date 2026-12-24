@@ -6,7 +6,7 @@ import { alive, waiting } from '../../core/agents';
 import { attachCapable, uploading } from '../../core/attach';
 import { chatCapable } from '../../core/chat';
 import { useSecond } from '../../core/clock';
-import { pop, push, watching } from '../../core/nav';
+import { pop, push, watch } from '../../core/nav';
 import type { AgentView, SubagentView } from '../../core/protocol';
 import { settings } from '../../core/settings';
 import { useSelect, useStore } from '../../core/store';
@@ -115,8 +115,7 @@ export function AgentPage({ id }: { id: number }) {
 
   useEffect(() => {
     if (!active) return undefined;
-    watching.set({ device: link.id, agent: id });
-    return () => watching.set(null);
+    return watch({ device: link.id, agent: id });
   }, [active, link.id, id]);
 
   const mine = chat && chat.agent === id ? chat : null;

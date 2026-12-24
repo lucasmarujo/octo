@@ -86,7 +86,6 @@ export const Composer = React.forwardRef<ComposerHandle, Props>(function Compose
         autoCapitalize={plain ? 'none' : 'sentences'}
         autoCorrect={!plain}
         spellCheck={!plain}
-        accessibilityLabel={placeholder}
       />
       {stopping ? <Round icon="square" tone="text" size={BUTTON} glyph={GLYPH} label={stopLabel} onPress={onStop!} /> : <Round icon="send" tone={ready ? 'accent' : 'raised'} size={BUTTON} glyph={GLYPH} label="send" disabled={!ready} onPress={send} />}
     </>

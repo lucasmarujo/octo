@@ -6,7 +6,7 @@ import { talkCapable } from '../../core/chat';
 import { useSlow } from '../../core/clock';
 import type { Homed, Row } from '../../core/home';
 import { ago, calmOf, leave, left, lineOf, rowsOf, sorted, timeOf } from '../../core/home';
-import { nav, push, watching } from '../../core/nav';
+import { nav, push, watch } from '../../core/nav';
 import type { AgentView } from '../../core/protocol';
 import { useSelect, useStore } from '../../core/store';
 import { inView } from '../../core/views';
@@ -195,8 +195,7 @@ export function AgentsTab() {
 
   useEffect(() => {
     if (!active || tab !== 'agents') return undefined;
-    watching.set({ device: device.id, agent: null });
-    return () => watching.set(null);
+    return watch({ device: device.id, agent: null });
   }, [active, tab, device.id]);
 
   const now = link.now();
