@@ -93,7 +93,8 @@ function Intro({ title, text, children }: HeroProps) {
 
 function TurnOn({ view }: { view: OrchestratorView }) {
   const s = useStyles(styles);
-  const { workspace } = useHere();
+  const { link, workspace } = useHere();
+  const live = useSelect(link.store, state => state.phase === 'live');
   const engine = startChoice(view, null);
   const start = () => {
     if (!engine) return;
@@ -106,7 +107,7 @@ function TurnOn({ view }: { view: OrchestratorView }) {
   };
   return (
     <Intro title="Octo looks after your agents" text="It answers the easy questions and calls you for the big ones.">
-      <Button kind="primary" text="Turn on Octo" disabled={!engine} onPress={start} />
+      <Button kind="primary" text="Turn on Octo" disabled={!engine || !live} onPress={start} />
       {engine ? (
         <Press soft label="You choose how far it can go" onPress={() => push({ name: 'octoSettings' })}>
           <Text style={s.small}>You choose how far it can go</Text>

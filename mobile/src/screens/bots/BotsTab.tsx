@@ -28,6 +28,7 @@ import { Mascot } from '../../ui/Mascot';
 import { originOf } from '../../ui/origin';
 import { Trouble } from '../../ui/PageScroll';
 import { Press } from '../../ui/Press';
+import { Shade } from '../../ui/Shade';
 import { Switch } from '../../ui/Switch';
 import { Face, lineColor, TeamFace, useBots } from './parts';
 
@@ -185,11 +186,12 @@ export function BotsTab() {
         {telegram ? (
           <View style={s.other}>
             <Card>
-              <Row last icon="send" title="Telegram" text={chat.text} textColor={lineColor(t, chat.tone)} more={telegram.configured} onPress={telegram.configured ? () => openTelegram(scope) : undefined} />
+              <Row last icon="phone" title="Telegram" text={chat.text} textColor={lineColor(t, chat.tone)} more={telegram.configured} onPress={telegram.configured ? () => openTelegram(scope) : undefined} />
             </Card>
           </View>
         ) : null}
       </Animated.ScrollView>
+      <Shade />
     </View>
   );
 }

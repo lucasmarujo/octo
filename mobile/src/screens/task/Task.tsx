@@ -52,7 +52,7 @@ const styles = (t: Theme) =>
     choices: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingTop: 10, paddingHorizontal: 16 },
     who: { flexShrink: 1 },
     where: { flexShrink: 3, minWidth: 64 },
-    space: { flexGrow: 1 },
+    go: { marginLeft: 'auto' },
     mark: mono(15),
     on: { borderWidth: 1.5, borderColor: t.accent },
   });
@@ -166,8 +166,7 @@ export function Task({ text: initial }: { text?: string }) {
         </View>
         {terminal ? null : <Round icon="sliders" label="more options" style={device.prefs.worktree || device.prefs.bypass ? s.on : undefined} onPress={() => openMore(scope)} />}
         {attachable ? <Round icon="plus" label="add something" disabled={sending} onPress={() => openAttach(scope)} /> : null}
-        <View style={s.space} />
-        <Round icon={sending ? 'close' : 'send'} glyph={24} tone={ready || sending ? 'accent' : 'raised'} label={sending ? 'stop sending the files' : 'start'} disabled={!ready && !sending} onPress={send} />
+        <Round style={s.go} icon={sending ? 'close' : 'send'} glyph={24} tone={ready || sending ? 'accent' : 'raised'} label={sending ? 'stop sending the files' : 'start'} disabled={!ready && !sending} onPress={send} />
       </Animated.View>
     </View>
   );

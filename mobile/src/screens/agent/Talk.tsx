@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, StyleSheet, Text, View } from 'react-native';
 
 import { useSecond } from '../../core/clock';
@@ -32,6 +32,7 @@ const GAP = 20;
 const MARK = 22;
 const NEAR = 0.6;
 const STICK = 80;
+const SETTLE_MS = 700;
 const KEEP = { minIndexForVisible: 0, autoscrollToTopThreshold: STICK };
 const NO_HELPERS: SubagentView[] = [];
 
@@ -82,6 +83,13 @@ export function Talk({ blocks, heard, working, helpers, above, below, loading, o
   const list = useMemo(() => entries(blocks, working).reverse(), [blocks, working]);
   if (heard && known.current === null) known.current = new Set(list.map(entry => entry.key));
   const seen = known.current;
+  const [settled, setSettled] = useState(false);
+
+  useEffect(() => {
+    if (!heard) return undefined;
+    const timer = setTimeout(() => setSettled(true), SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, [heard]);
   const top = list.length ? list[list.length - 1].key : null;
 
   const render = useCallback(
@@ -128,7 +136,7 @@ export function Talk({ blocks, heard, working, helpers, above, below, loading, o
       }
       onEndReached={onEarlier}
       onEndReachedThreshold={NEAR}
-      maintainVisibleContentPosition={KEEP}
+      maintainVisibleContentPosition={settled ? KEEP : undefined}
       initialNumToRender={12}
       windowSize={9}
       keyboardShouldPersistTaps="handled"

@@ -27,6 +27,7 @@ import { BigHead, SectionHead } from '../../ui/Head';
 import { Icon } from '../../ui/Icon';
 import { originOf } from '../../ui/origin';
 import { Press } from '../../ui/Press';
+import { Shade } from '../../ui/Shade';
 import { AgentRow } from './AgentRow';
 import { ComputerRow } from './Computer';
 import { Needs } from './Needs';
@@ -239,6 +240,7 @@ export function AgentsTab() {
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       />
+      <Shade />
     </View>
   );
 }

@@ -13,11 +13,12 @@ import { useActive } from '../../ui/active';
 import { Mascot } from '../../ui/Mascot';
 
 const FACE = 48;
-const TEAM_FACE = 28;
+const TEAM_FACE = 23;
+const TEAM_GAP = 2;
 
 const styles = (t: Theme) =>
   StyleSheet.create({
-    team: { width: FACE, height: FACE, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: -TEAM_FACE / 6 },
+    team: { width: FACE, height: FACE, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: TEAM_GAP },
     more: { ...sans(13, 600, 17), color: t.textMuted },
   });
 

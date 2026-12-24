@@ -35,6 +35,10 @@ const RADIUS = 36;
 const SHOWN_AT = 0.35;
 const DEAD_MS = 260;
 
+function hideKeyboard(): void {
+  Keyboard.dismiss();
+}
+
 export function shouldPop(moved: number, speed: number, width: number): boolean {
   'worklet';
   return moved > width * POP_SHARE || (speed > POP_SPEED && moved > START);
@@ -79,7 +83,7 @@ function Sheet({ layer, depth, covered, gone, children }: SheetProps) {
     .activeOffsetX(START)
     .failOffsetY([-FAIL, FAIL])
     .onStart(() => {
-      runOnJS(Keyboard.dismiss)();
+      runOnJS(hideKeyboard)();
     })
     .onUpdate(event => {
       drag.value = Math.max(0, event.translationX);

@@ -21,6 +21,7 @@ import { THEME_NAMES } from '../../theme/tokens';
 import { Card, Row } from '../../ui/Card';
 import { BigHead } from '../../ui/Head';
 import type { IconName } from '../../ui/Icon';
+import { Shade } from '../../ui/Shade';
 
 const TALL = 68;
 
@@ -86,6 +87,7 @@ export function YouTab() {
           <Card>{phone.map(row)}</Card>
         </View>
       </ScrollView>
+      <Shade />
     </View>
   );
 }
