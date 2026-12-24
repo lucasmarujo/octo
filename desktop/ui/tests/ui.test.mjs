@@ -8172,7 +8172,9 @@ test('the map of an agent shows what the turn did, only offers a merge once it c
   const names = (state, asked) => recentSubagents(subs, state, asked).map((sub) => sub.id);
   assert.deepEqual([names({ turnStarted: null }, log), names({ turnStarted: 1_000 }, log)], [['old', 'new'], ['old', 'new']], 'who helped with the last request stays while and after it is answered');
   log.pages.push({ items: [{ kind: 'user', text: 'next', at: 900 }] });
-  assert.deepEqual([names({ turnStarted: null }, log), names({ turnStarted: 1_000 }, log)], [['new'], ['new']], 'a new request starts a new list, working or not');
+  assert.deepEqual(names({ turnStarted: 1_000 }, log), ['new'], 'a request with its own subagents starts a new list');
+  const after = (state) => recentSubagents([subs[0], { ...subs[0], id: 'older', startedAt: -9, endedAt: -1 }], state, { pages: [{ items: [{ kind: 'user', text: 'first', at: -10 }, { kind: 'user', text: 'go', at: 0 }, { kind: 'user', text: 'next', at: 900 }] }] }).map((sub) => sub.id);
+  assert.deepEqual([after({ turnStarted: 1_000 }), after({ turnStarted: null })], [['old'], ['old']], 'a follow-up without subagents keeps the last ones, working or not');
   assert.equal(mapLevels({ agent: { ...agent, state: 'done' }, info, subagents: [], log: { pages: [] }, at: 10_000 }).at(-1)[0].ready, true);
   const drawn = layout(levels);
   assert.equal(drawn.placed.length, 5);

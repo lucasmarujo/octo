@@ -177,17 +177,21 @@ export function agentRows(steps, subagents) {
   });
 }
 
-function lastAsked(log) {
+function askedAt(log, before = Infinity) {
   for (const page of log.pages.toReversed()) {
-    const said = page.items.findLast((item) => item.kind === 'user' && !INTERRUPTED.test(item.text));
+    const said = page.items.findLast((item) => item.kind === 'user' && !INTERRUPTED.test(item.text) && (item.at ?? 0) <= before);
     if (said) return said.at ?? 0;
   }
   return Infinity;
 }
 
 export function recentSubagents(subagents, agent, log) {
-  const started = Math.min(agent?.turnStarted || Infinity, lastAsked(log));
-  return subagents.filter((sub) => sub.state === 'working' || started === Infinity || (sub.endedAt || 0) >= started);
+  const since = (started) => subagents.filter((sub) => sub.state === 'working' || (sub.endedAt || 0) >= started);
+  const started = Math.min(agent?.turnStarted || Infinity, askedAt(log));
+  if (started === Infinity) return subagents;
+  const recent = since(started);
+  if (recent.length || !subagents.length) return recent;
+  return since(askedAt(log, Math.max(...subagents.map((sub) => sub.startedAt || 0))));
 }
 
 export function filesRead(log) {
