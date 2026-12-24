@@ -283,7 +283,8 @@ export function running(blocks: Block[]): Step | null {
 }
 
 export type Entry =
-  | { type: 'user' | 'interrupted'; key: string; text: string }
+  | { type: 'user'; key: string; text: string }
+  | { type: 'interrupted'; key: string; text: string }
   | { type: 'text'; key: string; text: string; last: boolean }
   | { type: 'steps'; key: string; steps: Step[]; line: string }
   | { type: 'worked'; key: string; entries: Entry[]; line: string };
