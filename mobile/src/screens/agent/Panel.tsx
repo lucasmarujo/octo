@@ -1,4 +1,4 @@
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import Animated, { FadeIn, SlideInDown, SlideOutDown } from 'react-native-reanimated';
 
 import type { AskOption, Question, Reply } from '../../core/asking';
@@ -24,11 +24,13 @@ type Props = {
 const BODY_LINES = 60;
 const REMOVED = /^-/;
 const REST = 12;
+const TALLEST = 0.66;
 
 const styles = (t: Theme) =>
   StyleSheet.create({
-    panel: { borderTopLeftRadius: 32, borderTopRightRadius: 32, backgroundColor: t.surface, maxHeight: '78%', flexShrink: 1 },
+    panel: { borderTopLeftRadius: 32, borderTopRightRadius: 32, backgroundColor: t.surface, maxHeight: '100%', flexShrink: 1 },
     content: { gap: 16, paddingTop: 20, paddingHorizontal: 20 },
+    write: { paddingTop: 16, paddingHorizontal: 20 },
     words: { gap: 4 },
     title: { ...sans(24, 700, 30), ...tracking(24, -0.01), color: t.text },
     text: { ...sans(16, 400, 22), color: t.textMuted },
@@ -91,6 +93,7 @@ export function Panel({ question, answered, onAnswer }: Props) {
   const s = useStyles(styles);
   const reduced = useReduced();
   const lift = useLiftStyle(REST);
+  const { height } = useWindowDimensions();
   const quick = simple(question);
   const reply = (option: AskOption) => onAnswer({ option: option.key });
   const wrote = (text: string) => {
@@ -105,7 +108,7 @@ export function Panel({ question, answered, onAnswer }: Props) {
       accessibilityViewIsModal={false}
       accessibilityLiveRegion="polite">
       <Animated.View style={[{ flexShrink: 1 }, lift]}>
-        <ScrollView contentContainerStyle={[s.content, answered && s.gone]} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} pointerEvents={answered ? 'none' : 'auto'} bounces={false}>
+        <ScrollView style={{ flexShrink: 1, maxHeight: height * TALLEST }} contentContainerStyle={[s.content, answered && s.gone]} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} pointerEvents={answered ? 'none' : 'auto'} bounces={false}>
           <View style={s.words}>
             <Text style={s.title} accessibilityRole="header">
               {question.title}
@@ -128,8 +131,12 @@ export function Panel({ question, answered, onAnswer }: Props) {
               ))}
             </View>
           )}
-          {question.writes ? <Composer outlined placeholder={quick ? 'Or say what to do instead' : 'Or write your answer'} onSend={wrote} /> : null}
         </ScrollView>
+        {question.writes ? (
+          <View style={[s.write, answered && s.gone]} pointerEvents={answered ? 'none' : 'auto'}>
+            <Composer outlined placeholder={quick ? 'Or say what to do instead' : 'Or write your answer'} onSend={wrote} />
+          </View>
+        ) : null}
       </Animated.View>
     </Animated.View>
   );
