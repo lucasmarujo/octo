@@ -29,7 +29,8 @@ import { glyph as kai, moodOf } from './kai.js';
 import { initTooltips } from './motion.js';
 import { renderList, tickList } from './list.js';
 import { initNotes } from './notes.js';
-import { initOcto, renderOcto, renderOctoNav, showActivity, showInstructions, tickOcto } from './octo.js';
+import { flowAlert, flowNews, flowNotice, flowsWaiting } from './flows.js';
+import { initOcto, renderOcto, renderOctoNav, showActivity, showFlow, showInstructions, tickOcto } from './octo.js';
 import { needsCount, orchestratorView, viewRequest } from './orchestrator.js';
 import { openPairing, watchPhone } from './pair.js';
 import { applyTheme, initSound, pickSection, renderSettings, setAgentOpener, setBotsOpener, showProfiles, watchInstalls } from './settings.js';
@@ -64,7 +65,7 @@ const PEEK_STALE_MS = 10_000;
 const DETAILS_MS = 3000;
 const RENDERERS = { board: [renderBoard, tickBoard], list: [renderList, tickList], grid: [renderGrid, tickGrid] };
 const PAGES = {
-  octo: { label: t('Octo'), icon: ICON_OCTO, render: renderOcto, badge: () => needsCount(state.orchestrator) },
+  octo: { label: t('Octo'), icon: ICON_OCTO, render: renderOcto, badge: () => needsCount(state.orchestrator) + flowsWaiting(state.overview) },
   spend: { label: t('Spend'), icon: ICON_SPEND, render: showSpend },
   connectors: { label: t('Connectors'), icon: ICON_PLUG, render: showConnectors },
   bots: { label: t('Bots'), icon: ICON_BOT, render: showBots, badge: botsBadge, tab: botsTab },
@@ -77,11 +78,11 @@ const REMOTE = activeDevice();
 const remoteView = REMOTE ? new RemoteView(send, (id) => alive(findAgent(id))) : null;
 const handlers = { open: (agent) => openAgent(agent), term: terminalHandlers(gridShortcut) };
 let terminal = null;
-let watchedState = null;
 let screen = null;
+let watchedState = null;
 let pageAfterReload = null;
 let agentAfterReload = null;
-const alerting = { previous: new Map(), last: new Map(), checks: new Map(), remembered: new Map(), routines: new Map(), routineSeen: readRoutineSeen(window.sessionStorage, scopedKey(ROUTINE_SEEN_KEY, REMOTE)), title: null };
+const alerting = { previous: new Map(), last: new Map(), checks: new Map(), remembered: new Map(), routines: new Map(), routineSeen: readRoutineSeen(window.sessionStorage, scopedKey(ROUTINE_SEEN_KEY, REMOTE)), flows: null, title: null };
 
 function sessionNames() {
   return state.overview ? state.overview.sessions.map((session) => session.name) : [];
@@ -333,7 +334,9 @@ function raiseAlerts(agents) {
     } catch {}
   }
   alerting.routineSeen = raised.seen;
-  const alerts = [...finished, ...failing.alerts.map(checksAlert), ...ended.alerts.map(routineAlert), ...raised.fresh.map((item) => failedRoutineAlert(item, hubText))];
+  const flows = flowNews(alerting.flows, state.overview);
+  alerting.flows = flows.known;
+  const alerts = [...flows.fresh.map(flowAlert), ...finished, ...failing.alerts.map(checksAlert), ...ended.alerts.map(routineAlert), ...raised.fresh.map((item) => failedRoutineAlert(item, hubText))];
   const scope = currentScope();
   if (alerts.length) {
     const rules = rulesOf(state.overview);
@@ -343,6 +346,7 @@ function raiseAlerts(agents) {
     for (const alert of finished) if (alertFires(rules, alert, DESKTOP_CHANNEL, now(), outside)) toast(notice(alert).text, notice(alert).tone);
     for (const agent of failing.alerts) if (alertFires(rules, checksAlert(agent), DESKTOP_CHANNEL, now(), outside)) toast(checksNotice(agent), 'warn', { label: t('Ask the agent to fix'), run: () => askToFix(agent) });
     for (const item of ended.alerts) if (alertFires(rules, routineAlert(item), DESKTOP_CHANNEL, now(), outside)) toast(routineNotice(item).text, routineNotice(item).tone);
+    for (const flow of flows.fresh) toast(flowNotice(flow).text, flowNotice(flow).tone, { label: t('Open'), run: () => showFlow(flow.id) });
     for (const item of raised.fresh) toast(failedRoutineNotice(item).text, failedRoutineNotice(item).tone);
     const facts = (alert) => ({ ...alert, facts: focusFacts(byId.get(alert.id) || alert, context) });
     invoke('alert', { alerts: alerts.map(facts), language: language(), remote: Boolean(REMOTE) }).catch((err) => toast(t('could not alert: {error}', { error: err }), 'warn'));
@@ -738,17 +742,17 @@ function gridShortcut(event) {
   return appShortcut(event);
 }
 
-function initTerminal() {
-  terminal = new Terminal($('terminal'), terminalHandlers(appShortcut), { zoomable: true });
-}
-
 function connectTerminal(agent, line = null) {
   terminal.open(agent, true, line).catch((err) => toast(t('could not open the terminal: {error}', { error: err }), 'error'));
 }
 
+function initTerminal() {
+  terminal = new Terminal($('terminal'), terminalHandlers(appShortcut), { zoomable: true });
+  screen = new AgentScreen({ terminal: () => terminal, connect: connectTerminal, link: openLink, image: pasteImage });
+}
+
 function reopenTerminal() {
   if (!watching()) return;
-  screen = new AgentScreen({ terminal: () => terminal, connect: connectTerminal, link: openLink, image: pasteImage });
   const agent = findAgent(state.active);
   if (agent && alive(agent) && !agent.starting && terminal.stale(agent.id)) connectTerminal(agent.id);
 }

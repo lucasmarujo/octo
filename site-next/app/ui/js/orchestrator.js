@@ -5,7 +5,7 @@ export { shortAge };
 
 export const MODES = ['observe', 'moderate', 'bypass'];
 export const DEFAULT_MODE = 'moderate';
-export const OCTO_VIEWS = ['overview', 'chat', 'decisions', 'activity', 'projects', 'settings'];
+export const OCTO_VIEWS = ['overview', 'chat', 'decisions', 'activity', 'projects', 'flows', 'settings'];
 export const ACTIVITY_KINDS = ['allowed', 'denied', 'replied', 'asked'];
 export const PROJECT_FILTERS = ['all', 'needs', 'own'];
 export const ENGINE_KINDS = ['claude', 'codex', 'kilo', 'opencode', 'antigravity', 'grok', 'qwen', 'kimi', 'pi', 'cursor', 'kiro'];

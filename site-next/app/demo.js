@@ -225,7 +225,7 @@ export function agentName(kind, task, taken) {
   }
 }
 
-const EMPTY_EXTRAS = { race: null, queue: [], continuedFrom: null, continuedIn: null, pr: null, routine: null, notes: [], tokens: null, profile: null };
+const EMPTY_EXTRAS = { race: null, queue: [], continuedFrom: null, continuedIn: null, pr: null, routine: null, notes: [], tokens: null, profile: null, left: false };
 
 function seedAgent(seed, id, now) {
   const since = now - seed.age * SECOND;
@@ -251,7 +251,7 @@ function seedAgent(seed, id, now) {
     exit: null,
     changes: seed.changes || null,
     test: seed.test || null,
-    subagents: (seed.subagents || []).map((sub) => ({ role: sub.role, description: sub.description, activity: sub.activity, startedAt: now - sub.age * SECOND })),
+    subagents: (seed.subagents || []).map((sub, index) => ({ id: `${id}-${index + 1}`, call: '', state: 'working', result: '', endedAt: null, role: sub.role, description: sub.description, activity: sub.activity, startedAt: now - sub.age * SECOND })),
     model: seed.model || null,
     ...EMPTY_EXTRAS,
   };
@@ -611,6 +611,7 @@ export function stateMessage(state, now) {
     routineAlerts: [],
     planWarn: PLAN_WARN,
     handoff: {},
+    flows: [],
   };
 }
 
@@ -705,7 +706,25 @@ const REPLIES = {
   orchestratorInstructions: (state, message) => [instructionsOf(state, message.project)],
   orchestratorSaveInstructions: (state, message) => [instructionsOf(state, message.project)],
   orchestratorActivity: (state, message) => [{ type: 'orchestratorActivity', items: state.orchestrator.handled, next: null, filter: message.filter }],
+  flows: () => [{ type: 'flows', flows: [] }],
+  readyFlows: () => [{ type: 'readyFlows', flows: [] }],
+  chat: (state, message) => [chatOf(state, message)],
+  subagents: (state, message) => [{ type: 'subagents', agent: message.agent, subagents: state.agents.find((agent) => agent.id === message.agent)?.subagents || [] }],
+  subagentChat: (state, message) => [subagentChatOf(state, message)],
+  ask: (state, message) => [{ type: 'ask', agent: message.agent, ask: null, menu: false, mode: null }],
 };
+
+function subagentChatOf(state, message) {
+  const subagent = state.agents.flatMap((agent) => agent.subagents).find((entry) => entry.id === message.subagent);
+  const items = subagent && message.from === 0 ? [{ kind: 'user', text: subagent.description, at: subagent.startedAt }, { kind: 'text', text: subagent.activity, at: subagent.startedAt }] : [];
+  return { type: 'subagentChat', agent: message.agent, subagent: message.subagent, start: 0, next: 1, reset: message.from === 0, steps: items.length, items };
+}
+
+function chatOf(state, message) {
+  const agent = state.agents.find((entry) => entry.id === message.agent);
+  const items = agent && message.from === 0 ? [...(agent.task ? [{ kind: 'user', text: agent.task, at: agent.startedAt }] : []), { kind: 'text', text: agent.activity || agent.name, at: agent.stateSince }] : [];
+  return { type: 'chat', agent: message.agent, session: null, start: 0, next: 1, reset: message.from === 0, items };
+}
 
 function instructionsOf(state, project) {
   const key = project || '';
@@ -823,6 +842,11 @@ export function createHub({ now = Date.now, later = setTimeout, version = FALLBA
   });
 
   const receive = (message) => {
+    if (message.type === 'call') {
+      for (const reply of repliesTo(state, message.message)) push({ type: 'reply', id: message.id, message: reply });
+      push({ type: 'done', id: message.id });
+      return;
+    }
     const before = state;
     change(applyMessage(state, message, now()));
     for (const reply of repliesTo(state, message)) push(reply);
