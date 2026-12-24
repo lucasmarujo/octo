@@ -286,7 +286,7 @@ fn check_block(block: &Block) -> Result<(), String> {
             if !tokens::supports(*who) {
                 return Err(format!("{} {UNMETERED}", who.label()));
             }
-            if *judges && !matches!(who, AgentKind::Claude | AgentKind::Codex) {
+            if *judges && !can_judge(*who) {
                 return Err(format!("{} {CANNOT_JUDGE}", who.label()));
             }
             if model.as_deref().is_some_and(|model| !models::is_valid_id(model)) {
@@ -640,6 +640,10 @@ impl Run {
         let excess = self.log.len().saturating_sub(MAX_LOG);
         self.log.drain(..excess);
     }
+}
+
+pub fn can_judge(kind: AgentKind) -> bool {
+    matches!(kind, AgentKind::Claude | AgentKind::Codex)
 }
 
 pub fn clipped(text: &str, limit: usize) -> String {

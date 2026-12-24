@@ -393,7 +393,7 @@ agent leads. The blocks are:
 - Steps work in a separate folder (a git worktree) unless you choose the folder itself. A merge needs the separate one.
 - Everything is on disk. If Octo closes in the middle of a run, agents that are still alive are followed again. A step
   that Octo cannot follow becomes **Interrupted** and asks you to run it again or stop. No step runs twice by itself.
-  The same happens when you interrupt a Claude agent in the middle of its step.
+  The same happens when you interrupt a Claude agent in the middle of its step, or when Claude or Codex ends without an answer.
 - Test commands can only be written on the computer that runs them, never from the phone or another Octo.
 - Flows live in `flows/` inside the data folder, with the last 10 runs of each one.
 

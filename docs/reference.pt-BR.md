@@ -396,7 +396,8 @@ linhas: nenhum agente lidera. Os blocos são:
   precisa da separada.
 - Tudo fica em disco. Se o Octo fechar no meio de uma execução, os agentes que continuam vivos voltam a ser seguidos. Um
   passo que o Octo não consegue seguir fica **Interrompido** e pede para você rodar de novo ou parar. Nenhum passo roda
-  duas vezes sozinho. O mesmo acontece quando você interrompe um agente Claude no meio do passo dele.
+  duas vezes sozinho. O mesmo acontece quando você interrompe um agente Claude no meio do passo
+  dele, ou quando o Claude ou o Codex termina sem uma resposta.
 - Comandos de teste só podem ser escritos no computador que os roda, nunca pelo celular ou por outro Octo.
 - Os fluxos ficam em `flows/` dentro da pasta de dados, com as últimas 10 execuções de cada um.
 

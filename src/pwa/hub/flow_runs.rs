@@ -164,12 +164,12 @@ fn last_words(items: &[ChatItem]) -> String {
     whole.chars().skip(excess).collect()
 }
 
-fn cut_short(items: &[ChatItem]) -> bool {
-    items.iter().rev().find_map(|item| match item {
-        ChatItem::User { text, .. } => Some(chat::is_interruption(text)),
-        ChatItem::Text { .. } => Some(false),
-        ChatItem::Step { .. } | ChatItem::Result { .. } => None,
-    }) == Some(true)
+fn cut_short(items: &[ChatItem]) -> Option<&'static str> {
+    match items.last() {
+        Some(ChatItem::User { text, .. }) if chat::is_interruption(text) => Some(FLOW_CUT_SHORT),
+        Some(ChatItem::User { .. }) | None => Some(NO_ANSWER),
+        Some(ChatItem::Text { .. } | ChatItem::Step { .. } | ChatItem::Result { .. }) => None,
+    }
 }
 
 fn ending(judges: bool, said: &str) -> (bool, String) {
@@ -645,8 +645,9 @@ impl Hub {
             Turn::Stopped(why) => self.pause_step(run, block, why),
             Turn::Answered => {
                 let items = self.flow_conversation(agent);
-                if cut_short(&items) {
-                    return self.pause_step(run, block, FLOW_CUT_SHORT);
+                let shows_all = self.record(agent).is_some_and(|record| flows::can_judge(record.kind));
+                if let Some(why) = cut_short(&items).filter(|_| shows_all) {
+                    return self.pause_step(run, block, why);
                 }
                 let said = last_words(&items);
                 let (passed, mut note) = ending(judges, &said);
@@ -907,10 +908,11 @@ mod tests {
     fn a_turn_you_interrupted_does_not_count_as_a_step_that_passed() {
         let user = |text: &str| ChatItem::User { text: text.into(), at: None };
         let said = |text: &str| ChatItem::Text { text: text.into(), at: None };
-        assert!(cut_short(&[user("fix it"), said("on it"), user("[Request interrupted by user for tool use]")]));
-        assert!(!cut_short(&[user("[Request interrupted by user]"), user("do it another way")]));
-        assert!(!cut_short(&[user("[Request interrupted by user]"), said("done")]));
-        assert!(!cut_short(&[]));
+        let cut = [user("fix it"), said("on it"), user("[Request interrupted by user for tool use]")];
+        assert_eq!(cut_short(&cut), Some(FLOW_CUT_SHORT));
+        assert_eq!(cut_short(&[user("[Request interrupted by user]"), said("done")]), None);
+        assert_eq!(cut_short(&[user("fix it")]), Some(NO_ANSWER));
+        assert_eq!(cut_short(&[]), Some(NO_ANSWER), "Claude forgets a request you interrupt before it answers");
     }
 
     const PASSES: &str = "echo fine";
