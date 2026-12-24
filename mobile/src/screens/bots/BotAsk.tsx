@@ -58,6 +58,8 @@ export function BotAsk({ id }: { id: number }) {
       </View>
     );
   }
+  const [asked, ...more] = (bot.asking || 'Can I go on?').split('\n');
+  const lines = question ? question.body : more.filter(line => line.trim());
   const answer = (type: BotAction) => {
     buzz('done');
     feed.act(type, id);
@@ -70,13 +72,13 @@ export function BotAsk({ id }: { id: number }) {
         <Face bot={bot} now={link.now()} size={FACE} />
         <View style={s.block}>
           <Text style={s.question} accessibilityRole="header">
-            {question ? question.title : bot.asking || 'Can I go on?'}
+            {question ? question.title : asked}
           </Text>
           {question?.text ? <Text style={s.about}>{question.text}</Text> : null}
         </View>
-        {question?.body.length ? (
+        {lines.length ? (
           <View style={s.command}>
-            {question.body.map((line, index) => (
+            {lines.map((line, index) => (
               <Text key={index} style={s.line} selectable>
                 {line || ' '}
               </Text>

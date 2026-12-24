@@ -84,7 +84,7 @@ describe('the conversation of an agent', () => {
   });
 
   it('keeps the two dashes of a flag apart, which the font of the app would join into one', () => {
-    expect(unjoined('cargo test --test holder_e2e')).toBe('cargo test -\u2060-test holder_e2e');
+    expect(unjoined('cargo test --test holder_e2e')).toBe('cargo test -\u200a-test holder_e2e');
     expect(unjoined('ls -la')).toBe('ls -la');
   });
 

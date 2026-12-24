@@ -48,7 +48,7 @@ const FENCE = '```';
 const PATH_SEPARATOR = /[\\/]/;
 const INTERRUPTED = /^\[Request interrupted by user[^\]]*\]$/;
 const DASHES = /--/g;
-const WORD_JOINER = '\u2060';
+const HAIR_SPACE = '\u200a';
 const TITLES: Readonly<Record<string, string>> = {
   Read: 'Read',
   Edit: 'Edited',
@@ -154,7 +154,7 @@ export function stepTitle(step: Step): string {
 }
 
 export function unjoined(text: string): string {
-  return text.replace(DASHES, `-${WORD_JOINER}-`);
+  return text.replace(DASHES, `-${HAIR_SPACE}-`);
 }
 
 export function stepNote(step: Step): Note {

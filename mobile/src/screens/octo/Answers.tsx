@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
-import Animated, { FadeIn, FadeOut, SlideInRight, SlideOutLeft } from 'react-native-reanimated';
+import Animated, { FadeIn, SlideInRight, SlideOutLeft } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { buzz } from '../../core/haptics';
@@ -148,11 +148,11 @@ export function Answers() {
       <PageHead title="Answers to check" line={current ? `${total - needs.length + 1} of ${total}` : undefined} onBack={pop} />
       <View style={s.stage}>
         {current ? (
-          <Animated.View key={current.id} style={s.card} entering={reduced ? FadeIn.duration(REDUCED_MS) : SlideInRight.duration(PAGE_MS)} exiting={reduced ? FadeOut.duration(REDUCED_MS) : SlideOutLeft.duration(GONE_MS)}>
+          <Animated.View key={current.id} style={s.card} entering={reduced ? undefined : SlideInRight.duration(PAGE_MS)} exiting={reduced ? undefined : SlideOutLeft.duration(GONE_MS)}>
             <One decision={current} />
           </Animated.View>
         ) : (
-          <Animated.View style={s.done} entering={FadeIn.duration(REDUCED_MS)}>
+          <Animated.View style={s.done} entering={reduced ? undefined : FadeIn.duration(REDUCED_MS)}>
             <Icon name="check" size={48} color={t.done} />
             <Text style={s.doneText}>All answered</Text>
           </Animated.View>

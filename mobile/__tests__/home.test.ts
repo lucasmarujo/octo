@@ -72,6 +72,7 @@ describe('the line of an agent', () => {
   it('says what it does, what it did, or what it was doing when the computer left', () => {
     expect(lineOf(agent(1, 'working', { activity: 'Editing app.css' }), NOW)).toBe('Editing app.css');
     expect(lineOf(agent(1, 'working', { activity: 'Editing app.css' }), NOW, true)).toBe('Was editing app.css');
+    expect(lineOf(agent(1, 'lost', { activity: 'Which branch do I use?' }), NOW)).toBe('Was working');
     expect(lineOf(agent(1, 'done', { changes: { files: 3, insertions: 1, deletions: 0 }, test: 'passed' }), NOW)).toBe('Done, 3 files changed, tests pass');
     expect(lineOf(agent(1, 'exited', { stateSince: NOW - 5 * MIN }), NOW)).toBe('Stopped 5 min ago');
     expect(lineOf(agent(1, 'idle'), NOW)).toBe('Waiting for a task');

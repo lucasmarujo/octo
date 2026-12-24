@@ -4,7 +4,7 @@ import Animated, { FadeIn, SlideInDown, SlideOutDown } from 'react-native-reanim
 import type { AskOption, Question, Reply } from '../../core/asking';
 import { simple } from '../../core/asking';
 import { lineKind } from '../../core/chat';
-import { REDUCED_MS, SPRINGS } from '../../theme/motion';
+import { SPRINGS } from '../../theme/motion';
 import { useStyles } from '../../theme/styles';
 import { useReduced, useTheme } from '../../theme/ThemeContext';
 import type { Theme } from '../../theme/tokens';
@@ -100,7 +100,7 @@ export function Panel({ question, answered, onAnswer }: Props) {
   return (
     <Animated.View
       style={s.panel}
-      entering={reduced ? FadeIn.duration(REDUCED_MS) : SlideInDown.springify().duration(SPRINGS.sheet.duration as number).dampingRatio(1)}
+      entering={reduced ? undefined : SlideInDown.springify().duration(SPRINGS.sheet.duration as number).dampingRatio(1)}
       exiting={reduced ? undefined : SlideOutDown.duration(SPRINGS.press.duration as number)}
       accessibilityViewIsModal={false}
       accessibilityLiveRegion="polite">
@@ -137,9 +137,10 @@ export function Panel({ question, answered, onAnswer }: Props) {
 
 export function MenuPanel({ onTerminal }: { onTerminal: () => void }) {
   const s = useStyles(styles);
+  const reduced = useReduced();
   const lift = useLiftStyle(REST);
   return (
-    <Animated.View style={[s.panel, lift]} entering={FadeIn}>
+    <Animated.View style={[s.panel, lift]} entering={reduced ? undefined : FadeIn}>
       <View style={s.content}>
         <View style={s.words}>
           <Text style={s.title}>It is waiting for you</Text>

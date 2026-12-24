@@ -5,12 +5,12 @@ import { Store } from './store';
 
 export const calm = new Store<boolean>(false);
 
-export function watchCalm(): void {
-  AccessibilityInfo.isReduceMotionEnabled().then(
+export async function watchCalm(): Promise<void> {
+  AccessibilityInfo.addEventListener('reduceMotionChanged', enabled => calm.set(enabled));
+  await AccessibilityInfo.isReduceMotionEnabled().then(
     enabled => calm.set(enabled),
     () => {},
   );
-  AccessibilityInfo.addEventListener('reduceMotionChanged', enabled => calm.set(enabled));
 }
 
 export function reducedNow(): boolean {

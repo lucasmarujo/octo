@@ -18,7 +18,7 @@ export const activities = new LiveActivities(OctoActivity, (device, agent) => li
 export const watch = new WatchBridge(OctoWatch, links, confirmLink, openFromWatch, keepWatch);
 
 export async function boot(): Promise<void> {
-  const [identity] = await Promise.all([loadIdentity(), loadSettings(), loadDevices(), loadLeft(), loadWatch(watch)]);
+  const [identity] = await Promise.all([loadIdentity(), loadSettings(), loadDevices(), loadLeft(), loadWatch(watch), watchCalm()]);
   Link.addListener('onReady', event => links.onReady(event.id));
   Link.addListener('onMessage', event => links.onMessage(event.id, event.text));
   Link.addListener('onClosed', event => links.onClosed(event.id, event.code));
@@ -26,7 +26,6 @@ export async function boot(): Promise<void> {
     if (state === 'active') links.foreground(Date.now());
     else if (state === 'background') links.background(Date.now());
   });
-  watchCalm();
   links.start(identity);
   startNotifications(links);
   watchActivities(links, activities);

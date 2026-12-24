@@ -198,15 +198,21 @@ export function filesLine(agent: AgentView): string {
   return agent.changes && agent.changes.files ? `${plural(agent.changes.files, 'file', 'files')} changed` : '';
 }
 
+const DOING = /^\p{L}+ing\b/u;
+
 function lower(text: string): string {
   return /^[A-Z][a-z]/.test(text) ? text[0].toLowerCase() + text.slice(1) : text;
 }
 
+function was(doing: string): string {
+  return DOING.test(doing) ? `Was ${lower(doing)}` : 'Was working';
+}
+
 export function lineOf(agent: AgentView, now: number, away = false): string {
   const doing = agent.activity || agent.task || '';
-  if (agent.state === 'lost') return doing ? `Was ${lower(doing)}` : 'Cut off';
+  if (agent.state === 'lost') return doing ? was(doing) : 'Cut off';
   if (away && agent.state === 'paused') return 'Was waiting for you';
-  if (away && agent.state === 'working') return doing ? `Was ${lower(doing)}` : 'Was working';
+  if (away && agent.state === 'working') return was(doing);
   if (agent.starting) return 'Starting';
   if (agent.state === 'paused') return 'Going on with your answer';
   if (agent.kind === 'terminal' && alive(agent)) return agent.activity || (agent.state === 'working' ? 'Running a command' : 'Open terminal');
