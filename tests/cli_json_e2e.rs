@@ -229,7 +229,10 @@ fn errors_stay_on_stderr_without_json() {
 fn a_run_that_a_flow_never_had_is_an_error_with_and_without_json() {
     let fx = fixture();
     let folder = fx.dir.join("work").to_string_lossy().into_owned();
-    succeeds(&fx, &["flow", "add", "Check", "--ready", "ask-before-merging", "-C", &folder, "--json"]);
+    succeeds(
+        &fx,
+        &["flow", "add", "Check", "--ready", "ask-before-merging", "-C", &folder, "--test", "echo hi", "--json"],
+    );
     succeeds(&fx, &["flow", "show", "1", "--json"]);
     let told = "that flow has no such run";
     let json = run(&fx, &["flow", "show", "1", "--run", "9", "--json"]);
