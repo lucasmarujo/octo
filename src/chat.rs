@@ -39,6 +39,7 @@ const TODO_ACTIVE: &str = "in_progress";
 const DELEGATES: &[&str] = &["Agent", "Task"];
 pub const HANDBACK_TOOL: &str = "SubagentHandback";
 pub const HANDBACK_FIELD: &str = "message";
+const INTERRUPTED: &str = "[Request interrupted by user";
 const STEP_TYPE: &str = "\"tool_use\"";
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -351,6 +352,10 @@ fn full_texts(line: &str) -> Vec<String> {
         .map(|text| text.trim().to_string())
         .filter(|text| !text.is_empty())
         .collect()
+}
+
+pub fn is_interruption(text: &str) -> bool {
+    text.starts_with(INTERRUPTED)
 }
 
 pub fn is_wrapped(text: &str) -> bool {

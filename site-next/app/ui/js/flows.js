@@ -251,15 +251,16 @@ export const briefOf = (run) => {
 
 export const runFacts = (run, now) => `${duration((run.ended || now) - run.at)} · ${money(run.spent)}`;
 
-export function stepLook(step, block, now, hubText = (text) => text) {
+export function stepLook(step, block, now, hubText = (text) => text, paused = false) {
   const time = step?.at ? duration(Math.max(0, (step.ended || now) - step.at)) : '';
   const state = step?.state || 'pending';
   if (state === 'passed') return { tone: 'done', text: block.kind === 'you' ? t('You said yes') : t('Done · {time}', { time }) };
   if (state === 'failed') return { tone: 'lost', text: block.kind === 'condition' ? t('It was not so') : step.note ? hubText(step.note) : t('Failed') };
-  if (state === 'skipped') return { tone: 'skipped', text: t('Not needed') };
+  if (state === 'skipped') return { tone: 'skipped', text: step.at ? t('Stopped') : t('Not needed') };
   if (state === 'waiting') return { tone: 'waiting', text: t('Waiting for you') };
   if (state === 'interrupted') return { tone: 'waiting', text: t('Interrupted') };
   if (state === 'starting') return { tone: 'accent', text: t('Starting…') };
+  if (state === 'running' && paused) return { tone: 'waiting', text: t('Waiting for your answer') };
   if (state === 'running') return { tone: 'accent', text: t('Working · {time}', { time }) };
   return { tone: 'pending', text: block.kind === 'merge' ? t('After your yes') : t('Not started yet') };
 }

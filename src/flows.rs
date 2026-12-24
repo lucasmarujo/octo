@@ -607,7 +607,6 @@ pub struct Run {
     pub state: RunState,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub why: String,
-    #[serde(skip_serializing_if = "String::is_empty")]
     pub input: String,
     pub scheduled: bool,
     pub plan: Plan,

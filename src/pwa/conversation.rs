@@ -21,6 +21,7 @@ use crate::util::now_ms;
 const MENU_CHANGES: Duration = Duration::from_secs(4);
 const MENU_POLL: Duration = Duration::from_millis(150);
 const MODE_SETTLES: Duration = Duration::from_millis(300);
+const ENTER: &str = "Enter";
 const ESCAPE: &[u8] = b"\x1b";
 const NEXT_MODE: &[u8] = b"\x1b[Z";
 const NO_MODE: &str = "only a Claude agent that is not showing a menu can change its permission mode";
@@ -29,6 +30,7 @@ const CHANGED: &str = "the question changed; read it again before you answer";
 const NO_OPTION: &str = "that option is not in the menu";
 const NO_ANSWER: &str = "choose an option or write what to do instead";
 const NO_WRITING: &str = "this menu takes no text; answer it in the terminal";
+const NOT_CHOSEN: &str = "the menu did not take the answer; answer it in the terminal";
 const STILL_ASKING: &str = "the menu is still open, so your text was not typed; answer it in the terminal";
 const ANSWERING: &str = "another answer to this agent is still on its way";
 const NOT_WORKING: &str = "that agent is not working right now";
@@ -215,7 +217,8 @@ fn give(
     text: Option<String>,
 ) -> Result<(), String> {
     let text = text.map(|text| text.trim().to_string()).filter(|text| !text.is_empty());
-    let shown = look(hub, agent).ok_or(GONE)?.ask.filter(|ask| ask.id == asked).ok_or(CHANGED)?;
+    let Shown { ask, rows, .. } = look(hub, agent).ok_or(GONE)?;
+    let shown = ask.filter(|ask| ask.id == asked).ok_or(CHANGED)?;
     let role_key =
         |role: Role| shown.options.iter().find(|option| option.role == role).map(|option| option.key.clone());
     let (key, writes) = match (&option, &text) {
@@ -229,11 +232,13 @@ fn give(
         },
         (None, None) => return Err(NO_ANSWER.to_string()),
     };
-    match runner::press(hub, agent, &[key]) {
-        Answered::Sent => {}
-        Answered::Stale => return Err(CHANGED.to_string()),
-        Answered::Gone => return Err(GONE.to_string()),
-        Answered::Failed(problem) => return Err(problem),
+    press(hub, agent, &key)?;
+    if ask::waits_for_enter(&rows) {
+        match pointed(hub, agent, asked, &key) {
+            Some(true) => press(hub, agent, ENTER)?,
+            Some(false) => return Err(NOT_CHOSEN.to_string()),
+            None => {}
+        }
     }
     let gone = writes || settled(hub, agent, asked);
     let Some(text) = text else { return Ok(()) };
@@ -245,6 +250,30 @@ fn give(
     }
     let view = hub.agent_view(agent).ok_or(GONE)?;
     runner::type_message(hub, &view, &text).map_err(|err| err.to_string())
+}
+
+fn press(hub: &Hub, agent: AgentId, key: &str) -> Result<(), String> {
+    match runner::press(hub, agent, &[key.to_string()]) {
+        Answered::Sent => Ok(()),
+        Answered::Stale => Err(CHANGED.to_string()),
+        Answered::Gone => Err(GONE.to_string()),
+        Answered::Failed(problem) => Err(problem),
+    }
+}
+
+fn pointed(hub: &Hub, agent: AgentId, asked: &str, key: &str) -> Option<bool> {
+    let until = Instant::now() + MENU_CHANGES;
+    loop {
+        thread::sleep(MENU_POLL);
+        let shown = look(hub, agent)?;
+        shown.ask.filter(|ask| ask.id == asked)?;
+        if ask::points_at(&shown.rows, key) {
+            return Some(true);
+        }
+        if Instant::now() >= until {
+            return Some(false);
+        }
+    }
 }
 
 fn settled(hub: &Hub, agent: AgentId, asked: &str) -> bool {

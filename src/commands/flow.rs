@@ -137,9 +137,14 @@ pub enum FlowCommand {
         id: u64,
         #[arg(help = "Number of the block (see flow show)")]
         block: u32,
-        #[arg(long, conflicts_with = "no", required_unless_present = "no")]
+        #[arg(
+            long,
+            conflicts_with = "no",
+            required_unless_present = "no",
+            help = "Go on, or run an interrupted step again"
+        )]
         yes: bool,
-        #[arg(long)]
+        #[arg(long, help = "Do not go on; an interrupted run stops")]
         no: bool,
         #[arg(long, default_value = "", help = "A note for the next steps")]
         note: String,

@@ -27,6 +27,7 @@ const PLACE: u32 = 0;
 
 pub(crate) const FLOW_CLOSED: &str = "Octo closed while this step was running";
 pub(crate) const FLOW_AGENT_STOPPED: &str = "the agent stopped before it finished";
+const FLOW_CUT_SHORT: &str = "you interrupted the agent in the middle of this step";
 const NEVER_STARTED: &str = "the agent did not start its work";
 const BOT_GONE: &str = "the bot of this step no longer exists";
 const NO_ANSWER: &str = "the agent finished without an answer";
@@ -161,6 +162,14 @@ fn last_words(items: &[ChatItem]) -> String {
     let whole = said.join("\n\n");
     let excess = whole.chars().count().saturating_sub(flows::MAX_SAID_CHARS);
     whole.chars().skip(excess).collect()
+}
+
+fn cut_short(items: &[ChatItem]) -> bool {
+    items.iter().rev().find_map(|item| match item {
+        ChatItem::User { text, .. } => Some(chat::is_interruption(text)),
+        ChatItem::Text { .. } => Some(false),
+        ChatItem::Step { .. } | ChatItem::Result { .. } => None,
+    }) == Some(true)
 }
 
 fn ending(judges: bool, said: &str) -> (bool, String) {
@@ -635,7 +644,11 @@ impl Hub {
             Turn::Moved(next) => self.move_step(run, block, next),
             Turn::Stopped(why) => self.pause_step(run, block, why),
             Turn::Answered => {
-                let said = self.flow_words(agent);
+                let items = self.flow_conversation(agent);
+                if cut_short(&items) {
+                    return self.pause_step(run, block, FLOW_CUT_SHORT);
+                }
+                let said = last_words(&items);
                 let (passed, mut note) = ending(judges, &said);
                 if said.is_empty() && judges {
                     note = NO_ANSWER.to_string();
@@ -688,12 +701,12 @@ impl Hub {
         }
     }
 
-    fn flow_words(&self, agent: AgentId) -> String {
-        let Some(parent) = self.conversation_parent(agent) else { return String::new() };
+    fn flow_conversation(&self, agent: AgentId) -> Vec<ChatItem> {
+        let Some(parent) = self.conversation_parent(agent) else { return Vec::new() };
         let Some((_, transcript)) = self.reading(|watcher| watcher.conversation(&parent)) else {
-            return String::new();
+            return Vec::new();
         };
-        last_words(&chat::read(&transcript.path, transcript.log, 0).items)
+        chat::read(&transcript.path, transcript.log, 0).items
     }
 
     fn price_agent(&self, run: &FlowRun, block: u32, agent: AgentId, settled: bool) {
@@ -889,6 +902,16 @@ mod tests {
 
     use super::*;
     use crate::flows::{Block, Change, Check, Edge, On};
+
+    #[test]
+    fn a_turn_you_interrupted_does_not_count_as_a_step_that_passed() {
+        let user = |text: &str| ChatItem::User { text: text.into(), at: None };
+        let said = |text: &str| ChatItem::Text { text: text.into(), at: None };
+        assert!(cut_short(&[user("fix it"), said("on it"), user("[Request interrupted by user for tool use]")]));
+        assert!(!cut_short(&[user("[Request interrupted by user]"), user("do it another way")]));
+        assert!(!cut_short(&[user("[Request interrupted by user]"), said("done")]));
+        assert!(!cut_short(&[]));
+    }
 
     const PASSES: &str = "echo fine";
     const FAILS: &str = "echo broken && exit 3";

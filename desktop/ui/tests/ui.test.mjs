@@ -8263,6 +8263,8 @@ test('a run tells its state in one line and raises one alert each time it needs 
   assert.equal(happenedLine({ at, what: 'failed', block: 2, note: 'x' }, full).tone, 'lost');
   assert.equal(stepLook({ state: 'interrupted', at }, FLOW().blocks[0], at).tone, 'waiting');
   assert.equal(stepLook(undefined, FLOW().blocks[0], at).tone, 'pending');
+  assert.deepEqual([stepLook({ state: 'skipped', at }, FLOW().blocks[0], at).text, stepLook({ state: 'skipped' }, FLOW().blocks[0], at).text], ['Stopped', 'Not needed'], 'a step cut in the middle was not one nobody needed');
+  assert.equal(stepLook({ state: 'running', at }, FLOW().blocks[0], at, undefined, true).text, 'Waiting for your answer', 'an agent of the flow that asks you something says so on its block');
 });
 
 test('the flow limits and words match the core', async () => {

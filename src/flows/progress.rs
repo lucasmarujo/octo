@@ -139,7 +139,8 @@ fn go_back(run: &mut Run, now: u64) -> Turn {
         }
         let used = run.loops.get(index).copied().unwrap_or_default();
         if used >= times {
-            let why = format!("it went back {used} times and still did not pass");
+            let times = if used == 1 { "time" } else { "times" };
+            let why = format!("it went back {used} {times} and still did not pass");
             finish(run, RunState::Failed, &why, now);
             return Turn::Over;
         }

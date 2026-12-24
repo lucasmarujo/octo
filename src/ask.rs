@@ -17,6 +17,7 @@ const APPROVALS: &[&str] = &["yes", "allow", "approve", "proceed", "accept"];
 const LASTING: &[&str] = &["don't ask again", "don’t ask again", "always", "for this session", "during this session"];
 const WRITING: &[&str] = &["type something", "type your"];
 const HINT_KEYS: &[&str] = &["esc", "tab", "shift+tab", "enter", "ctrl+"];
+const ENTER_CONTINUES: &str = "enter continue";
 const QUESTION_TOOL: &str = "AskUserQuestion";
 
 const INPUT_BORDER: char = '─';
@@ -120,8 +121,29 @@ fn role(label: &str) -> Role {
     }
 }
 
+fn tail_of(rows: &[String]) -> Vec<&str> {
+    rows[rows.len().saturating_sub(WINDOW)..].iter().map(|row| unframed(row)).collect()
+}
+
+pub fn waits_for_enter(rows: &[String]) -> bool {
+    tail_of(rows).iter().any(|line| line.starts_with(ENTER_CONTINUES))
+}
+
+pub fn points_at(rows: &[String], key: &str) -> bool {
+    tail_of(rows)
+        .iter()
+        .filter(|line| line.starts_with(POINTERS))
+        .filter_map(|line| numbered(line))
+        .any(|(number, _)| number.to_string() == key)
+}
+
+fn asked_inside(line: &str) -> Option<(&str, &str)> {
+    let at = line.find("? ")? + 1;
+    Some((&line[..at], line[at..].trim()))
+}
+
 pub fn read(rows: &[String]) -> Option<Ask> {
-    let tail: Vec<&str> = rows[rows.len().saturating_sub(WINDOW)..].iter().map(|row| unframed(row)).collect();
+    let tail = tail_of(rows);
     let found: Vec<(usize, u32, &str)> =
         tail.iter().enumerate().filter_map(|(at, line)| numbered(line).map(|(key, label)| (at, key, label))).collect();
     let mut group: Vec<(usize, u32, &str)> = vec![*found.last()?];
@@ -149,10 +171,16 @@ pub fn read(rows: &[String]) -> Option<Ask> {
         .collect();
     let first = group[0].0;
     let above: Vec<usize> = (0..first).rev().filter(|at| !tail[*at].is_empty()).take(QUESTION_GAP).collect();
-    let asked = above.iter().copied().find(|at| tail[*at].ends_with('?')).or_else(|| above.first().copied());
-    let (question, context) = match asked {
-        None => (String::new(), Vec::new()),
-        Some(asked) => {
+    let asked = above.iter().copied().find(|at| tail[*at].ends_with('?'));
+    let inside = above.iter().find_map(|at| Some((*at, asked_inside(tail[*at])?))).filter(|_| asked.is_none());
+    let (question, context) = match (asked.or_else(|| above.first().copied()), inside) {
+        (None, _) => (String::new(), Vec::new()),
+        (_, Some((at, (question, more)))) => {
+            let lines =
+                std::iter::once(more).chain(tail[at + 1..first].iter().copied()).filter(|line| !line.is_empty());
+            (cut(question), lines.take(CONTEXT_LINES).map(cut).collect())
+        }
+        (Some(asked), None) => {
             let mut between: Vec<usize> = above.into_iter().filter(|at| *at > asked).collect();
             if between.is_empty() {
                 between = (0..asked).rev().filter(|at| !tail[*at].is_empty()).take(CONTEXT_LINES).collect();
@@ -259,6 +287,16 @@ mod tests {
         assert_eq!(ask.options[2].label, "No, and tell Claude what to do differently");
         assert_eq!(ask.option("3").unwrap().role, Role::Deny);
         assert_eq!(ask.option("4"), None);
+    }
+
+    #[test]
+    fn a_menu_that_only_moves_with_a_number_says_so_and_shows_where_it_points() {
+        let trust = " Folder access\n C:\\work\n\n Trust this folder? Codex can read and run files here.\n Your trust decision will be saved.\n\n› 1. Trust and continue\n  2. Back to Agent Command Center\n\n enter continue · esc back · ctrl+c quit";
+        let ask = read(&rows(trust)).unwrap();
+        assert_eq!(ask.question, "Trust this folder?");
+        assert_eq!(ask.context, ["Codex can read and run files here.", "Your trust decision will be saved."]);
+        assert!(waits_for_enter(&rows(trust)) && !waits_for_enter(&rows(PERMISSION)));
+        assert!(points_at(&rows(trust), "1") && !points_at(&rows(trust), "2"));
     }
 
     #[test]

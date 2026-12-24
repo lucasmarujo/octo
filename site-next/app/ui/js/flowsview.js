@@ -736,8 +736,10 @@ function drawRun() {
 
 const runName = (run) => new Date(run.at).toLocaleString(language(), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 
+const lookOf = (step, block) => stepLook(step, block, now(), hubText, step?.agent ? findAgent(step.agent)?.state === 'paused' : false);
+
 function runNode(block, step) {
-  const look = stepLook(step, block, now(), hubText);
+  const look = lookOf(step, block);
   return h(
     'button',
     { class: `flow-node ${look.tone}`, type: 'button', dataset: { block: String(block.id) }, 'aria-pressed': String(page.selected === block.id), onclick: () => { page.selected = page.selected === block.id ? null : block.id; drawRun(); } },
@@ -794,7 +796,7 @@ function answerCard(run, step) {
 
 function stepPanel(run, block) {
   const step = run.steps.find((known) => known.block === block.id);
-  const look = stepLook(step, block, now(), hubText);
+  const look = lookOf(step, block);
   const spent = (step.earlierCost || 0) + (step.cost || 0) + (step.agents || []).reduce((sum, [, cost]) => sum + cost, 0);
   const took = step.at ? duration(Math.max(0, (step.ended || now()) - step.at)) : null;
   const facts = [
