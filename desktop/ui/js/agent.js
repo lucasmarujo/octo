@@ -1,7 +1,8 @@
 import { activeDevice } from './device.js';
 import { $, floating, h, svg } from './dom.js';
 import { ask, confirm } from './dialogs.js';
-import { SPINNER, alive, duration, glyph, kindColor, label, plural, shortModel } from './format.js';
+import { CLI, DETAILS, MAP, UI, agentMode, agentPanel, chatCapable, conversationsCapable } from './agentmode.js';
+import { SPINNER, alive, compactCount, duration, freshTokens, glyph, kindColor, label, plural, shortModel } from './format.js';
 import { hubText, t } from './i18n.js';
 import { ICON_BRANCH } from './icons.js';
 import { agents, now, state } from './state.js';
@@ -116,9 +117,18 @@ function crossReview(agent) {
   send({ type: 'crossReview', agent: agent.id });
 }
 
-function actions(agent) {
+function choices(name, options, current, act) {
+  return h(
+    'div',
+    { class: `segmented ${name}`, role: 'group' },
+    ...options.map(([value, text]) => h('button', { type: 'button', 'aria-pressed': String(value === current), onclick: () => value !== current && act(value) }, text)),
+  );
+}
+
+function actions(agent, screen) {
   const button = (text, onclick, tone = '') => h('button', { class: `button agent-action ${tone}`, type: 'button', onclick: () => onclick(agent) }, text);
   return [
+    chatCapable(agent) ? choices('agent-mode', [[UI, t('UI')], [CLI, t('CLI')]], agentMode(agent), (mode) => screen.setMode(mode)) : null,
     button(t('Rename'), rename),
     button(t('Restart'), restart),
     agent.branch ? button(t('Cross-review'), crossReview) : null,
@@ -353,11 +363,33 @@ function refresh(host, signature, build) {
   host.dataset.signature = signature;
 }
 
-export function renderAgent(agent) {
+function panelParts() {
+  const host = $('details');
+  if (!host.children.length) host.append(h('div', { class: 'panel-tabs' }), h('div', { class: 'panel-body' }));
+  return host.children;
+}
+
+export function renderAgent(agent, screen) {
   renderAgentHead(agent);
-  refresh($('agent-actions'), JSON.stringify([agent.id, agent.name, agent.kind, agent.branch, alive(agent)]), () => actions(agent));
+  refresh($('agent-actions'), JSON.stringify([agent.id, agent.name, agent.kind, agent.branch, alive(agent), agentMode(agent), chatCapable(agent)]), () => actions(agent, screen));
+  const [tabs, body] = panelParts();
+  const panel = agentPanel();
+  const reading = panel === DETAILS ? screen.subagentPanel() : null;
+  $('details').classList.toggle('with-map', panel === MAP);
+  tabs.hidden = !conversationsCapable();
+  refresh(tabs, panel, () => [choices('agent-panel', [[DETAILS, t('Details')], [MAP, t('Map')]], panel, (value) => screen.setPanel(value))]);
+  if (panel === MAP) {
+    body.dataset.signature = MAP;
+    if (screen.mapOpen()) screen.drawMap(body, agent);
+    return;
+  }
+  if (reading) {
+    delete body.dataset.signature;
+    body.replaceChildren(...reading);
+    return;
+  }
   const info = state.details && state.details.agent === agent.id ? state.details : null;
-  refresh($('details'), detailsSignature(agent, info), () => details(agent, info));
+  refresh(body, detailsSignature(agent, info), () => details(agent, info));
 }
 
 export function renderAgentHead(agent) {
@@ -395,11 +427,13 @@ export function termInfo(agent, at) {
 
 function renderTermInfo(agent) {
   const info = termInfo(agent, now());
-  refresh($('term-info'), JSON.stringify([agent.id, info]), () => [
+  const tokens = agent.tokens ? compactCount(freshTokens(agent.tokens.total)) : null;
+  refresh($('term-info'), JSON.stringify([agent.id, info, tokens]), () => [
     h('span', { class: `term-info-dot ${info.tone}` }),
     h('span', { class: 'term-info-kind', style: `color:${kindColor(info.kind)}` }, label(info.kind)),
     info.model ? h('span', { class: 'term-info-item' }, info.model) : null,
     info.branch ? h('span', { class: 'term-info-item term-info-branch', title: info.branch }, svg(ICON_BRANCH), h('span', { class: 'term-info-text' }, info.branch)) : null,
+    tokens ? h('span', { class: 'term-info-item t-faint' }, t('{count} tokens', { count: tokens })) : null,
     h('span', { class: 'grow' }),
     info.alive ? h('span', { class: 'term-info-item t-faint' }, t('alive {time}', { time: info.alive })) : null,
   ].filter(Boolean));

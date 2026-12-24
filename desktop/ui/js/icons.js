@@ -101,6 +101,12 @@ export const ICON_EYE = lucide('eye', 14, 2, '<path class="e0" d="M2.062 12.348a
 export const ICON_CPU = lucide('cpu', 14, 2, '<rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6" rx="1"/><path class="e2" d="M15 2v2"/><path class="e3" d="M15 20v2"/><path class="e4" d="M2 15h2"/><path class="e5" d="M2 9h2"/><path class="e6" d="M20 15h2"/><path class="e7" d="M20 9h2"/><path class="e8" d="M9 2v2"/><path class="e9" d="M9 20v2"/>');
 export const ICON_MEMORY = lucideStatic(14, 2, '<path d="M12 12v-2"/><path d="M12 18v-2"/><path d="M16 12v-2"/><path d="M16 18v-2"/><path d="M2 11h1.5"/><path d="M20 18v-2"/><path d="M20.5 11H22"/><path d="M4 18v-2"/><path d="M8 12v-2"/><path d="M8 18v-2"/><rect x="2" y="6" width="20" height="10" rx="2"/>');
 export const ICON_COPY = lucide('copy', 14, 2, '<rect class="e0" x="8" y="8" width="14" height="14" rx="2" ry="2"/><path class="e1" d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>');
+export const ICON_LOADER = lucideStatic(14, 2.4, '<path d="M21 12a9 9 0 1 1-6.219-8.56"/>');
+
+export const ICON_MINUS = lucideStatic(14, 2.4, '<path d="M5 12h14"/>');
+export const ICON_USER = lucideStatic(18, 2, '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>');
+export const ICON_SPLIT = lucideStatic(18, 2, '<path d="M16 3h5v5"/><path d="M8 3H3v5"/><path d="M12 22v-8.3a4 4 0 0 0-1.172-2.872L3 3"/><path d="m15 9 6-6"/>');
+
 export const ICON_CHECK = lucide('check', 14, 2, '<path class="e0" d="M4 12 9 17L20 6" pathLength="1"/>');
 export const ICON_SPEND = lucide('chart-no-axes-column', 14, 2, '<line class="e0" x1="18" x2="18" y1="20" y2="10"/><line class="e1" x1="12" x2="12" y1="20" y2="4"/><line class="e2" x1="6" x2="6" y1="20" y2="14"/>');
 export const ICON_NOTICE = lucideStatic(14, 2, '<circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/>');

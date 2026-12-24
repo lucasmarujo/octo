@@ -1,4 +1,5 @@
-import { nextAttention, rename, renderAgent, renderAgentHead, restartWhenStopped } from './agent.js';
+import { nextAttention, rename, renderAgentHead, restartWhenStopped } from './agent.js';
+import { AgentScreen } from './agentscreen.js';
 import { checkAgentUpdates, watchAgentUpdates } from './agentupdates.js';
 import { detectAlerts, notice, windowTitle } from './alerts.js';
 import { filterContext, focusFacts } from './filter.js';
@@ -12,7 +13,7 @@ import { detectRoutineAlerts, failedRoutineAlert, failedRoutineNotice, freshRout
 import { askPrPreview, askToFix } from './prmenu.js';
 import { initComposer, renderComposer, renderPalette, setCommandRunner, toggleWorktree } from './composer.js';
 import { renameSession, runCommand } from './commands.js';
-import { activeDevice, agentToReopen, scopedKey, switchDevice } from './device.js';
+import { activeDevice, agentToReopen, deviceStorage, scopedKey, switchDevice } from './device.js';
 import { currentDevice, linkStopped, renderDevices, renderLinkProblem, watchDevices } from './devices.js';
 import { confirm, showCompare, showDiff, showTests } from './dialogs.js';
 import { focusFilterBar, initFilterBar, renderFilterBar } from './filterbar.js';
@@ -77,6 +78,7 @@ const remoteView = REMOTE ? new RemoteView(send, (id) => alive(findAgent(id))) :
 const handlers = { open: (agent) => openAgent(agent), term: terminalHandlers(gridShortcut) };
 let terminal = null;
 let watchedState = null;
+let screen = null;
 let pageAfterReload = null;
 let agentAfterReload = null;
 const alerting = { previous: new Map(), last: new Map(), checks: new Map(), remembered: new Map(), routines: new Map(), routineSeen: readRoutineSeen(window.sessionStorage, scopedKey(ROUTINE_SEEN_KEY, REMOTE)), title: null };
@@ -163,10 +165,7 @@ function askDetails() {
 function onDetails(details) {
   state.detailsAt = 0;
   state.details = details;
-  if (watching() && state.active === details.agent) {
-    const agent = findAgent(state.active);
-    if (agent) renderAgent(agent);
-  }
+  if (watching() && state.active === details.agent) screen.redraw();
 }
 
 function onPreviews(previews) {
@@ -203,8 +202,7 @@ function render() {
     renderView();
     renderComposer();
   } else if (watching()) {
-    const agent = findAgent(state.active);
-    if (agent) renderAgent(agent);
+    screen.redraw();
   } else if (state.active === OCTO_TAB) {
     renderOcto();
   } else if (state.active === SPEND_TAB) {
@@ -222,7 +220,7 @@ function show(view) {
 
 function leaveAgent() {
   watchedState = null;
-  terminal.close();
+  screen.close();
 }
 
 function openPage(name) {
@@ -270,13 +268,14 @@ function openAgent(agent, hitLine = null) {
     state.details = null;
     state.detailsAt = 0;
     askDetails();
-    terminal.open(agent.id, true, line).catch((err) => toast(t('could not open the terminal: {error}', { error: err }), 'error'));
+    screen.open(agent, line);
     watchedState = agent.state;
     if (agent.state === 'done') send({ type: 'seen', agent: agent.id });
   } else if (line !== null) {
-    terminal.scrollToLine(line);
+    if (screen.inUi()) screen.open(agent, line);
+    else terminal.scrollToLine(line);
   }
-  terminal.focus();
+  screen.focus();
 }
 
 function showOverview() {
@@ -608,7 +607,7 @@ function resumeRemote() {
   deactivateGrid();
   if (!watching()) return;
   const agent = findAgent(state.active);
-  if (agent) terminal.open(agent.id).catch((err) => toast(t('could not open the terminal: {error}', { error: err }), 'error'));
+  if (agent && !screen.inUi()) connectTerminal(agent.id);
 }
 
 function onlyHere() {
@@ -743,12 +742,15 @@ function initTerminal() {
   terminal = new Terminal($('terminal'), terminalHandlers(appShortcut), { zoomable: true });
 }
 
+function connectTerminal(agent, line = null) {
+  terminal.open(agent, true, line).catch((err) => toast(t('could not open the terminal: {error}', { error: err }), 'error'));
+}
+
 function reopenTerminal() {
   if (!watching()) return;
+  screen = new AgentScreen({ terminal: () => terminal, connect: connectTerminal, link: openLink, image: pasteImage });
   const agent = findAgent(state.active);
-  if (agent && alive(agent) && !agent.starting && terminal.stale(agent.id)) {
-    terminal.open(agent.id).catch((err) => toast(t('could not open the terminal: {error}', { error: err }), 'error'));
-  }
+  if (agent && alive(agent) && !agent.starting && terminal.stale(agent.id)) connectTerminal(agent.id);
 }
 
 function initWindow() {
@@ -799,7 +801,9 @@ function tick() {
   if (state.active === OCTO_TAB) tickOcto();
   if (!watching()) return;
   const agent = findAgent(state.active);
-  if (agent) renderAgentHead(agent);
+  if (!agent) return;
+  renderAgentHead(agent);
+  screen.tick(agent);
 }
 
 async function offerDefender() {
@@ -826,7 +830,7 @@ function start() {
   initSidebarWidth();
   initDetailsWidth();
   initPanelToggles(() => {
-    if (watching()) terminal.focus();
+    if (watching()) screen.panelMoved();
   });
   initTabs({ pages: PAGES, open: openTab, close: closeTab, closeUnpinned: closeUnpinnedTabs });
   initAgentDrag(render);
@@ -839,7 +843,7 @@ function start() {
   setAgentOpener(openAgent);
   setBotsOpener(() => openBot(null, 'list'));
   initBots({ openAgent, openPage, retab: renderTabs });
-  initOcto({ openAgent, openPage });
+  initOcto({ openAgent, openPage, store: deviceStorage, remote: REMOTE });
   initConnectors({ bots: botsList, openPage, capable: () => connectorsCapable(state.version, REMOTE) });
   initSpend({ newSession: () => promptNewSession(onSelect), capable: () => spendCapable(state.version, REMOTE) });
   initSidebarActions(onSelect);
