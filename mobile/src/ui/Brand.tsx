@@ -1,11 +1,12 @@
-import { useEffect, useRef } from 'react';
 import type { StyleProp, ViewStyle } from 'react-native';
-import { Animated, Easing, View } from 'react-native';
+import { View } from 'react-native';
+import Animated from 'react-native-reanimated';
 import Svg, { Defs, LinearGradient, Path, Stop } from 'react-native-svg';
 
 import type { Mood } from '../core/model';
 import { mix } from '../theme/color';
-import { useReduced, useTheme } from '../theme/ThemeContext';
+import { useTheme } from '../theme/ThemeContext';
+import { useMoving } from './active';
 import { Kai } from './Kai';
 
 type MarkProps = {
@@ -30,6 +31,7 @@ const GLOW_SHARE = 30;
 const SHADE_SHARE = 66;
 const ACCENT_AT = 0.42;
 const TURN_MS = 2400;
+const TURN = { from: { transform: [{ rotate: '0deg' }] }, to: { transform: [{ rotate: '360deg' }] } };
 const BLACK = '#000000';
 const WHITE = '#ffffff';
 
@@ -39,22 +41,14 @@ export function markColors(accent: string): { crest: string; glow: string; shade
 
 export function Mark({ size, turning = false, style }: MarkProps) {
   const t = useTheme();
-  const reduced = useReduced();
-  const turn = useRef(new Animated.Value(0)).current;
-  const moving = turning && !reduced;
-
-  useEffect(() => {
-    turn.setValue(0);
-    if (!moving) return undefined;
-    const motion = Animated.loop(Animated.timing(turn, { toValue: 1, duration: TURN_MS, easing: Easing.linear, useNativeDriver: true }));
-    motion.start();
-    return () => motion.stop();
-  }, [turn, moving]);
-
+  const moving = useMoving();
   const colors = markColors(t.accent);
-  const rotate = turn.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] });
   return (
-    <Animated.View pointerEvents="none" style={[{ width: size, height: size, transform: [{ rotate }] }, style]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+    <Animated.View
+      pointerEvents="none"
+      style={[{ width: size, height: size }, turning ? { animationName: TURN, animationDuration: TURN_MS, animationTimingFunction: 'linear', animationIterationCount: 'infinite', animationPlayState: moving ? 'running' : 'paused' } : null, style]}
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants">
       <Svg width={size} height={size} viewBox={VIEW_BOX}>
         <Defs>
           <LinearGradient id="ring" x1="110" y1="80" x2="410" y2="440" gradientUnits="userSpaceOnUse">
