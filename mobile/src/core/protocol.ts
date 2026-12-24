@@ -82,6 +82,7 @@ export type AgentView = {
   queue?: QueuedView[];
   race?: number | null;
   profile?: ProfileLink | null;
+  left?: boolean;
 };
 
 export type ProfileLink = {
@@ -125,6 +126,21 @@ export type Overview = {
   follows?: FollowView[];
   mutes?: MuteRule[];
   quiet?: AlertKind[];
+  flows?: FlowSummary[];
+};
+
+export type FlowRunState = 'running' | 'done' | 'failed' | 'stopped';
+
+export type FlowSummary = {
+  id: number;
+  name: string;
+  run: { id: number; state: FlowRunState; asking?: number | null; interrupted?: boolean } | null;
+};
+
+export type FlowBlock = {
+  id: number;
+  name: string;
+  question?: string;
 };
 
 export type AlertKind = 'requests' | 'finished' | 'failures';
@@ -377,6 +393,7 @@ export type BotView = {
   missed?: string;
   connectors?: string[];
   spentMonth?: number | null;
+  unpricedMonth?: boolean;
   folder: string;
   autonomy: BotAutonomy;
   effectiveAutonomy: BotAutonomy;
@@ -457,6 +474,7 @@ export type ChatBeforeMsg = { type: 'chatBefore'; agent: number; session: string
 export type SubagentsMsg = { type: 'subagents'; agent: number; subagents: SubagentView[] };
 export type SubagentChatMsg = { type: 'subagentChat'; agent: number; subagent: string; start: number; next: number; reset: boolean; steps: number; items: ChatItem[] };
 export type AskMsg = { type: 'ask'; agent: number; ask: AskView | null; menu: boolean };
+export type FlowMsg = { type: 'flow'; flow: { id: number; name: string; blocks: FlowBlock[] } };
 export type OrchestratorMsg = { type: 'orchestrator' } & OrchestratorView;
 export type OrchestratorInstructionsMsg = { type: 'orchestratorInstructions'; project: string | null; text: string; path: string };
 export type OrchestratorActivityMsg = { type: 'orchestratorActivity'; items: ActivityEntry[]; next: number | null };
@@ -521,6 +539,7 @@ export type BridgeMsg =
   | SubagentsMsg
   | SubagentChatMsg
   | AskMsg
+  | FlowMsg
   | OrchestratorMsg
   | OrchestratorInstructionsMsg
   | OrchestratorActivityMsg
@@ -538,9 +557,9 @@ export type BridgeMsg =
   | TelegramMsg
   | AttachedMsg;
 
-export type PushTo = { token: string; device: string };
+export type PushTo = { token: string; device: string; alerts?: AlertPrefs };
 
-export type DeviceMsg = { type: 'device'; model: string | null; osVersion: string | null; standalone: boolean; client: string | null; push?: PushTo | null; alerts?: AlertPrefs };
+export type DeviceMsg = { type: 'device'; model: string | null; osVersion: string | null; standalone: boolean; client: string | null; push?: PushTo | null };
 
 export type StartMsg = { type: 'start'; kind: AgentKind; session: string; cwd: string; task: string; worktree: boolean; bypass: boolean; attachments?: string[]; profile?: number };
 export type AttachMsg = { type: 'attach'; seq: number; name: string; part: number; last: boolean; data: string };
@@ -583,7 +602,10 @@ export type PhoneMsg =
   | { type: 'quiet'; kind: AlertKind; quiet: boolean }
   | StartMsg
   | { type: 'session'; name: string }
-  | { type: 'recover'; session: string }
+  | { type: 'recover'; session: string; agents?: number[] }
+  | { type: 'leaveLost'; agents: number[] }
+  | { type: 'flow'; id: number }
+  | { type: 'answerFlow'; id: number; block: number; allow: boolean; note: string }
   | { type: 'restart'; agent: number }
   | { type: 'folders'; path: string; seq: number }
   | { type: 'makeFolder'; parent: string; name: string; seq: number }

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
+import { talkCapable } from '../../core/chat';
 import { useSlow } from '../../core/clock';
 import type { Homed, Row } from '../../core/home';
 import { ago, calmOf, leave, left, lineOf, rowsOf, sorted, timeOf } from '../../core/home';
@@ -114,12 +115,20 @@ const nextStyles = (t: Theme) => StyleSheet.create({ ink: { color: t.textMuted }
 
 function Cut({ agents, now }: { agents: AgentView[]; now: number }) {
   const s = useStyles(styles);
-  const { device, workspace } = useHere();
-  const again = () => [...new Set(agents.map(agent => agent.session))].forEach(session => workspace.send({ type: 'recover', session }));
+  const { device, link, workspace } = useHere();
+  const ids = agents.map(agent => agent.id);
+  const again = () => {
+    if (talkCapable(link.version)) workspace.send({ type: 'recover', session: agents[0].session, agents: ids });
+    else [...new Set(agents.map(agent => agent.session))].forEach(session => workspace.send({ type: 'recover', session }));
+  };
+  const stay = () => {
+    leave(device.id, agents, workspace.agents());
+    if (talkCapable(link.version)) workspace.send({ type: 'leaveLost', agents: ids });
+  };
   return (
     <>
       <View style={s.pair}>
-        <Button grow text={agents.length === 1 ? 'Leave it' : 'Leave them'} onPress={() => leave(device.id, agents, workspace.agents())} />
+        <Button grow text={agents.length === 1 ? 'Leave it' : 'Leave them'} onPress={stay} />
         <Button grow kind="primary" text={agents.length === 1 ? 'Continue' : 'Continue all'} onPress={again} />
       </View>
       <View style={s.cards}>
@@ -134,12 +143,13 @@ function Cut({ agents, now }: { agents: AgentView[]; now: number }) {
 }
 
 export function useHomed(): Homed {
-  const { device, link, workspace, bots } = useHere();
+  const { device, link, workspace, bots, flows } = useHere();
   const { overview, usage } = useStore(link.store);
   const filter = useSelect(workspace.store, state => state.filter);
   const savedView = useSelect(workspace.store, state => state.savedView);
   const answered = useSelect(workspace.store, state => state.answered);
   const gone = useStore(left);
+  const asks = useStore(flows.store);
   const octo = useStore(workspace.octo.view);
   const listed = useSelect(bots.store, state => state.bots);
   return useMemo(() => {
@@ -147,8 +157,8 @@ export function useHomed(): Homed {
     const inSession = filter === null ? everyone : everyone.filter(agent => agent.session === filter);
     const view = overview?.views?.find(item => item.id === savedView);
     const agents = view ? inView(inSession, view, usage, everyone) : inSession;
-    return sorted({ device: device.id, agents, answered, left: gone, octo, bots: listed, whole: filter === null && !view });
-  }, [device.id, overview, usage, filter, savedView, answered, gone, octo, listed]);
+    return sorted({ device: device.id, agents, answered, left: gone, octo, bots: listed, flows: asks, whole: filter === null && !view });
+  }, [device.id, overview, usage, filter, savedView, answered, gone, octo, listed, asks]);
 }
 
 export function AgentsTab() {

@@ -196,7 +196,7 @@ export class DeviceLink {
   private introduce(): void {
     const token = this.pushToken;
     if (token === undefined) this.send(this.identity.device);
-    else this.send({ ...this.identity.device, push: token ? { token, device: this.id } : null, ...(this.alerts ? { alerts: this.alerts } : {}) });
+    else this.send({ ...this.identity.device, push: token ? { token, device: this.id, ...(this.alerts ? { alerts: this.alerts } : {}) } : null });
   }
 
   private handle(message: BridgeMsg): void {

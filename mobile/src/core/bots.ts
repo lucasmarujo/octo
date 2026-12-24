@@ -324,7 +324,7 @@ export function capLine(bot: BotView): string {
 }
 
 export function spentLine(bot: BotView): string {
-  return typeof bot.spentMonth === 'number' ? `${money(bot.spentMonth)} this month` : `${money(bot.spentToday)} today`;
+  return typeof bot.spentMonth === 'number' ? `${money(bot.spentMonth)}${bot.unpricedMonth ? ' or more' : ''} this month` : `${money(bot.spentToday)} today`;
 }
 
 export function editable(bot: BotView): boolean {

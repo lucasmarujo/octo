@@ -1,4 +1,6 @@
 import { alive, waiting } from './agents';
+import type { FlowAsk } from './flows';
+import { askKey } from './flows';
 import type { LinkPhase } from './link';
 import model from './model';
 import { needsYou } from './octo';
@@ -6,7 +8,7 @@ import type { AgentView, BotView, OrchestratorView, Overview, UsageEntry } from 
 import { load, save } from './storage';
 import { Store } from './store';
 
-export type Need = { type: 'agent'; key: string; agent: AgentView } | { type: 'octo'; key: string; count: number } | { type: 'bot'; key: string; bot: BotView };
+export type Need = { type: 'agent'; key: string; agent: AgentView } | { type: 'flow'; key: string; ask: FlowAsk } | { type: 'octo'; key: string; count: number } | { type: 'bot'; key: string; bot: BotView };
 
 export type Homed = {
   needs: Need[];
@@ -73,10 +75,11 @@ export type HomeInput = {
   left: string[];
   octo: OrchestratorView | null;
   bots: BotView[] | null;
+  flows: FlowAsk[];
   whole: boolean;
 };
 
-export function sorted({ device, agents, answered, left: gone, octo, bots, whole }: HomeInput): Homed {
+export function sorted({ device, agents, answered, left: gone, octo, bots, flows, whole }: HomeInput): Homed {
   const asks = octo && octo.online && octo.enabled ? needsYou(octo) : [];
   const shown = new Set(agents.map(agent => agent.id));
   const inOcto = new Set(asks.map(ask => ask.agent));
@@ -86,7 +89,7 @@ export function sorted({ device, agents, answered, left: gone, octo, bots, whole
   const answering: AgentView[] = [];
   const asking: AgentView[] = [];
   for (const agent of agents) {
-    if (agent.state === 'lost') (gone.includes(lostKey(device, agent)) ? homed.resting : homed.cut).push(agent);
+    if (agent.state === 'lost') (agent.left || gone.includes(lostKey(device, agent)) ? homed.resting : homed.cut).push(agent);
     else if (waiting(agent)) {
       if (answered.get(agent.id) === (agent.stateSince || 0)) answering.push(agent);
       else if (!inBots.has(agent.id) && !inOcto.has(agent.id)) asking.push(agent);
@@ -101,6 +104,7 @@ export function sorted({ device, agents, answered, left: gone, octo, bots, whole
   const count = whole ? asks.length : asks.filter(ask => shown.has(ask.agent)).length;
   if (count) homed.needs.push({ type: 'octo', key: 'octo', count });
   for (const bot of waitingBots) homed.needs.push({ type: 'bot', key: `b${bot.id}`, bot });
+  if (whole) for (const ask of flows) homed.needs.push({ type: 'flow', key: askKey(ask), ask });
   return homed;
 }
 

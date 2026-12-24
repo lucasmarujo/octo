@@ -5,7 +5,7 @@ import app from '../../app.json';
 import { devices, findDevice } from './devices';
 import type { Links } from './links';
 import { openBot, openDevice, openLimits } from './nav';
-import { botTarget, latestMoves, movedTarget, planTarget, push, pushTarget, shown } from './push';
+import { botTarget, flowTarget, latestMoves, movedTarget, planTarget, push, pushTarget, shown } from './push';
 
 const CHANNEL_NAME = 'Agents';
 export const QUIET_CHANNEL = 'quiet';
@@ -33,6 +33,11 @@ function open(links: Links, data: unknown): void {
   const bot = botTarget(data);
   if (bot) {
     openBot(bot.device, bot.bot);
+    return;
+  }
+  const flow = flowTarget(data);
+  if (flow && findDevice(flow.device)) {
+    openDevice(flow.device);
     return;
   }
   const plan = planTarget(data);
@@ -108,7 +113,7 @@ export function startNotifications(links: Links): void {
         return { shouldShowBanner: show, shouldShowList: show, shouldPlaySound: false, shouldSetBadge: false };
       }
       const { data } = notification.request.content;
-      const target = pushTarget(data) || botTarget(data) || planTarget(data);
+      const target = pushTarget(data) || botTarget(data) || flowTarget(data) || planTarget(data);
       const phase = target ? links.of(target.device)?.store.get().phase || null : null;
       const show = shown(Boolean(target && findDevice(target.device)), AppState.currentState === 'active', phase);
       return { shouldShowBanner: show, shouldShowList: show, shouldPlaySound: show, shouldSetBadge: false };

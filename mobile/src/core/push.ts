@@ -17,6 +17,11 @@ export type BotTarget = {
   bot: number;
 };
 
+export type FlowTarget = {
+  device: string;
+  flow: number;
+};
+
 export type PlanTarget = {
   device: string;
   plan: string;
@@ -34,6 +39,12 @@ export function botTarget(data: unknown): BotTarget | null {
   const value = data as Partial<BotTarget> | null;
   if (!value || typeof value.device !== 'string' || typeof value.bot !== 'number') return null;
   return { device: value.device, bot: value.bot };
+}
+
+export function flowTarget(data: unknown): FlowTarget | null {
+  const value = data as Partial<FlowTarget> | null;
+  if (!value || typeof value.device !== 'string' || typeof value.flow !== 'number') return null;
+  return { device: value.device, flow: value.flow };
 }
 
 export function planTarget(data: unknown): PlanTarget | null {

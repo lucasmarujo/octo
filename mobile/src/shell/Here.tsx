@@ -6,6 +6,7 @@ import { ConnectorsFeed } from '../core/connectors';
 import type { Device } from '../core/devices';
 import { devices, findDevice } from '../core/devices';
 import { openFile } from '../core/files';
+import { FlowsFeed } from '../core/flows';
 import { buzz } from '../core/haptics';
 import type { DeviceLink, LinkPhase } from '../core/link';
 import type { DiffMsg } from '../core/protocol';
@@ -24,6 +25,7 @@ export type HereScope = {
   spend: SpendFeed;
   bots: BotsFeed;
   connectors: ConnectorsFeed;
+  flows: FlowsFeed;
   diffs: Store<DiffMsg | null>;
 };
 
@@ -52,7 +54,7 @@ function Feeds({ device, link, children }: { device: Device; link: DeviceLink; c
       reduced: reducedNow,
       open: openFile,
     });
-    return { diffs, workspace, spend: new SpendFeed(link), bots: new BotsFeed(link), connectors: new ConnectorsFeed(link) };
+    return { diffs, workspace, spend: new SpendFeed(link), bots: new BotsFeed(link), connectors: new ConnectorsFeed(link), flows: new FlowsFeed(link) };
   }, [link, id]);
   const phase = useSelect(link.store, state => state.phase);
   const waiting = useSelect(link.store, state => (state.overview?.agents || []).filter(agent => agent.state === 'paused').map(agent => agent.id).join(','));
@@ -63,6 +65,7 @@ function Feeds({ device, link, children }: { device: Device; link: DeviceLink; c
       made.spend.dispose();
       made.bots.dispose();
       made.connectors.dispose();
+      made.flows.dispose();
     },
     [made],
   );

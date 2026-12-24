@@ -12,7 +12,7 @@ function agent(id: number, state: AgentView['state'], extra: Partial<AgentView> 
 }
 
 function input(agents: AgentView[], extra: Partial<HomeInput> = {}): HomeInput {
-  return { device: 'pc', agents, answered: new Map(), left: [], octo: null, bots: null, whole: true, ...extra };
+  return { device: 'pc', agents, answered: new Map(), left: [], octo: null, bots: null, flows: [], whole: true, ...extra };
 }
 
 const overview = (agents: AgentView[]) => ({ agents }) as Overview;
@@ -45,6 +45,7 @@ describe('the Agents screen', () => {
     leave('pc', [lost], [lost]);
     expect(left.get()).toEqual([lostKey('pc', lost)]);
     expect(sorted(input([lost], { left: left.get() })).resting).toHaveLength(1);
+    expect(sorted(input([{ ...agent(9, 'lost'), left: true }])).resting).toHaveLength(1);
     leave('pc', [], []);
     expect(left.get()).toEqual([]);
   });
