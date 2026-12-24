@@ -51,7 +51,7 @@ export function TabStage() {
       badgeBackgroundColor={t.waiting}>
       {TABS.map(item => (
         <NativeTabs.Trigger key={item.route} name={item.route} disableAutomaticContentInsets contentStyle={{ backgroundColor: t.bg }}>
-          <NativeTabs.Trigger.Icon sf={item.symbol} />
+          <NativeTabs.Trigger.Icon src={item.image} renderingMode="template" />
           <NativeTabs.Trigger.Label>{item.title}</NativeTabs.Trigger.Label>
           {item.tab === 'octo' && needs ? <NativeTabs.Trigger.Badge>{String(needs)}</NativeTabs.Trigger.Badge> : null}
         </NativeTabs.Trigger>

@@ -113,6 +113,7 @@ type Props = {
 const VIEW_BOX = '0 0 24 24';
 const DEFAULT_STROKE = 2;
 const VIEW_UNITS = 24;
+const FILLED: IconName[] = ['square'];
 
 export const PulseContext = createContext<SharedValue<number> | null>(null);
 
@@ -143,7 +144,7 @@ export function Icon({ name, size, color, stroke = DEFAULT_STROKE }: Props) {
   const motion = MOTIONS[name];
   const line = { stroke: color, strokeWidth: stroke, strokeLinecap: 'round', strokeLinejoin: 'round' } as const;
   const drawing = (
-    <Svg width={size} height={size} viewBox={VIEW_BOX} fill="none">
+    <Svg width={size} height={size} viewBox={VIEW_BOX} fill={FILLED.includes(name) ? color : 'none'}>
       {SHAPES[name].map((shape: Shape, index) => {
         switch (shape.tag) {
           case 'path':

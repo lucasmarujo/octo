@@ -1,5 +1,5 @@
+import type { ImageSourcePropType } from 'react-native';
 import { Platform } from 'react-native';
-import type { SFSymbol } from 'sf-symbols-typescript';
 
 import type { Tab } from '../core/nav';
 import type { IconName } from '../ui/Icon';
@@ -10,7 +10,7 @@ export type TabItem = {
   path: '/' | '/octo' | '/bots' | '/you';
   title: string;
   icon: IconName;
-  symbol: SFSymbol;
+  image: ImageSourcePropType;
 };
 
 const LIQUID_GLASS_IOS = 26;
@@ -18,10 +18,10 @@ export const NEW_ROUTE = 'new';
 export const NEW_LABEL = 'New task';
 
 export const TABS: TabItem[] = [
-  { tab: 'agents', route: 'index', path: '/', title: 'Agents', icon: 'menu', symbol: 'line.3.horizontal' },
-  { tab: 'octo', route: 'octo', path: '/octo', title: 'Octo', icon: 'octo', symbol: 'circle.circle' },
-  { tab: 'bots', route: 'bots', path: '/bots', title: 'Bots', icon: 'bot', symbol: 'faceid' },
-  { tab: 'you', route: 'you', path: '/you', title: 'You', icon: 'person', symbol: 'person' },
+  { tab: 'agents', route: 'index', path: '/', title: 'Agents', icon: 'menu', image: require('../../assets/tabs/agents.png') },
+  { tab: 'octo', route: 'octo', path: '/octo', title: 'Octo', icon: 'octo', image: require('../../assets/tabs/octo.png') },
+  { tab: 'bots', route: 'bots', path: '/bots', title: 'Bots', icon: 'bot', image: require('../../assets/tabs/bots.png') },
+  { tab: 'you', route: 'you', path: '/you', title: 'You', icon: 'person', image: require('../../assets/tabs/you.png') },
 ];
 
 export function nativeBar(os: string, version: string | number): boolean {

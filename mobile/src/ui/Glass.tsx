@@ -18,7 +18,7 @@ export function Glass({ solid, interactive = false, style, children }: Props) {
   const t = useTheme();
   if (!LIQUID_GLASS) return <View style={[style, { backgroundColor: solid }]}>{children}</View>;
   return (
-    <GlassView style={style} glassEffectStyle="regular" isInteractive={interactive} colorScheme={t.light ? 'light' : 'dark'}>
+    <GlassView style={style} glassEffectStyle="regular" tintColor={solid} isInteractive={interactive} colorScheme={t.light ? 'light' : 'dark'}>
       {children}
     </GlassView>
   );
