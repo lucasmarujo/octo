@@ -79,7 +79,7 @@ function Cut<T>({ head, cut, row }: { head: string; cut: SpendCut<T>; row: (item
       <SectionHead inset title={head} note={more ? (all ? 'Show less' : `See all ${count}`) : undefined} onPress={more ? () => setAll(!all) : undefined} />
       <Card>
         {shown(cut, all).map(row)}
-        {all && cut.others ? <Row key="others" title={`${cut.others.keys} more`} text={money(cut.others.cost)} /> : null}
+        {all && cut.others ? <Row key="others" title={`${cut.others.keys} more`} value={money(cut.others.cost)} /> : null}
       </Card>
     </>
   );
@@ -108,9 +108,9 @@ function Report({ report, period }: { report: SpendReport; period: SpendPeriod }
       <Cut
         head="Where it went"
         cut={report.agents}
-        row={item => <Row key={item.id} lead={<ProviderMark kind={item.kind} size={MARK} style={[mono(16, 700, MARK), { color: t.text }]} />} title={item.name} text={[costText(item.cost, item.unpriced), item.deleted ? 'removed' : ''].filter(Boolean).join(', ')} label={`${item.name}, ${title(item.kind as AgentKind)}, ${costText(item.cost, item.unpriced)}`} />}
+        row={item => <Row key={item.id} lead={<ProviderMark kind={item.kind} size={MARK} style={[mono(16, 700, MARK), { color: t.text }]} />} title={item.name} text={item.deleted ? 'Removed' : undefined} value={costText(item.cost, item.unpriced)} label={`${item.name}, ${title(item.kind as AgentKind)}, ${costText(item.cost, item.unpriced)}`} />}
       />
-      <Cut head="By model" cut={report.models} row={item => <Row key={item.model} title={modelName(item.model)} text={`${costText(item.cost, item.unpriced)}, ${tokenText(tokenTotal(item.tokens))} tokens`} />} />
+      <Cut head="By model" cut={report.models} row={item => <Row key={item.model} title={modelName(item.model)} text={`${tokenText(tokenTotal(item.tokens))} tokens`} value={costText(item.cost, item.unpriced)} />} />
       <Note text={[missing, `${tokenText(tokenTotal(totals.tokens))} tokens in all, at the prices of the API.`].filter(Boolean).join(' ')} />
     </>
   );

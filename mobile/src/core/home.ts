@@ -162,9 +162,15 @@ export function windowName(label: string): string {
   return label;
 }
 
+const TIGHT_HOURS = /h(?=\d)/;
+
+function lasting(ms: number): string {
+  return model.duration(ms).replace(TIGHT_HOURS, 'h ');
+}
+
 export function fillText(resetsAt: number | null, now: number): string {
   if (!resetsAt) return '';
-  return resetsAt > now ? `Fills up again in ${model.duration(resetsAt - now)}` : 'Fills up again now';
+  return resetsAt > now ? `Fills up again in ${lasting(resetsAt - now)}` : 'Fills up again now';
 }
 
 export function planLabel(plan: Plan, name: string): string {
@@ -172,7 +178,7 @@ export function planLabel(plan: Plan, name: string): string {
 }
 
 export function age(since: number | null, now: number): string {
-  return since === null ? '' : model.duration(now - since);
+  return since === null ? '' : lasting(now - since);
 }
 
 export function ago(ms: number): string {

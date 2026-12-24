@@ -94,7 +94,7 @@ function openApp(scope: HereScope, connection: ConnectionView): void {
   openSheet({ title: connection.name, text: hostOf(connection.url), content: <AppMenu scope={scope} connection={connection} /> });
 }
 
-function AppRow({ connection }: { connection: ConnectionView }) {
+function AppRow({ connection, last }: { connection: ConnectionView; last?: boolean }) {
   const t = useTheme();
   const scope = useHere();
   const bots = useSelect(scope.bots.store, state => state.bots);
@@ -108,6 +108,7 @@ function AppRow({ connection }: { connection: ConnectionView }) {
       text={line}
       textColor={state === 'needsLogin' ? t.waiting : undefined}
       tall={TALL}
+      last={last}
       more={state === 'needsLogin'}
       trail={state === 'needsLogin' ? undefined : <Switch on={on} label={connection.name} flip={() => scope.connectors.toggle(connection.id, !on)} />}
       onPress={() => openApp(scope, connection)}

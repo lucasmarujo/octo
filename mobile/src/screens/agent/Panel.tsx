@@ -22,7 +22,7 @@ type Props = {
 };
 
 const BODY_LINES = 60;
-const TEXT_ONLY = /^[+-]/;
+const REMOVED = /^-/;
 const REST = 12;
 
 const styles = (t: Theme) =>
@@ -47,7 +47,7 @@ const styles = (t: Theme) =>
   });
 
 function shownLine(line: string): string {
-  return TEXT_ONLY.test(line) ? `${line[0] === '-' ? '−' : '+'} ${line.slice(1)}` : line || ' ';
+  return line.replace(REMOVED, '−') || ' ';
 }
 
 function Body({ lines }: { lines: string[] }) {

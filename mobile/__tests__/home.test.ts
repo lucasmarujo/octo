@@ -1,5 +1,5 @@
 import type { HomeInput } from '../src/core/home';
-import { ago, awayFor, calmOf, connectionLine, deviceLine, leave, left, lineOf, lostKey, plansOf, rowsOf, sorted, timeOf, windowName } from '../src/core/home';
+import { ago, awayFor, calmOf, connectionLine, deviceLine, fillText, leave, left, lineOf, lostKey, plansOf, rowsOf, sorted, timeOf, windowName } from '../src/core/home';
 import type { AgentView, BotView, OrchestratorView, Overview, UsageEntry } from '../src/core/protocol';
 
 jest.mock('../src/core/storage', () => ({ load: jest.fn(async () => null), save: jest.fn(async () => {}) }));
@@ -80,6 +80,8 @@ describe('the line of an agent', () => {
   it('counts from the start of the turn while it works, and nothing while it starts', () => {
     expect(timeOf(agent(1, 'working', { starting: true }), NOW)).toBe('');
     expect(timeOf(agent(1, 'working', { turnStarted: NOW - 2 * MIN, stateSince: NOW }), NOW)).toContain('2m');
+    expect(timeOf(agent(1, 'idle', { stateSince: NOW - 127 * MIN }), NOW)).toBe('2h 07');
+    expect(fillText(NOW + 80 * MIN, NOW)).toBe('Fills up again in 1h 20');
   });
 
   it('tells time in words', () => {
