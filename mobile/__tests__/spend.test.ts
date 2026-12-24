@@ -1,5 +1,5 @@
 import type { Heard } from '../src/core/link';
-import type { BridgeMsg, PhoneMsg, SpendAgent, SpendCut, SpendModel, SpendMsg, SpendReport, SpendUse } from '../src/core/protocol';
+import type { BridgeMsg, PhoneMsg, SpendCut, SpendModel, SpendMsg, SpendReport, SpendUse } from '../src/core/protocol';
 import {
   activeDays,
   bars,
