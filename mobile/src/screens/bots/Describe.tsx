@@ -25,7 +25,7 @@ const styles = (t: Theme) =>
     view: { flex: 1, backgroundColor: t.bg },
     scroll: { flex: 1 },
     body: { gap: 14, paddingVertical: 12, paddingHorizontal: 24 },
-    input: { ...sans(26, 500, 34), ...tracking(26, -0.01), color: t.text, padding: 0, textAlignVertical: 'top' },
+    input: { ...sans(26, 500, 34), ...tracking(26, -0.01), color: t.text, padding: 0, paddingTop: 0, textAlignVertical: 'top' },
     problem: { ...sans(16, 400, 22), color: t.lost },
     foot: { paddingTop: 12, paddingHorizontal: 16 },
     busy: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, height: 56 },

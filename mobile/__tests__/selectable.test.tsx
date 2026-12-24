@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react';
-import { Platform, Text, TextInput } from 'react-native';
+import type { StyleProp, TextStyle } from 'react-native';
+import { Platform, StyleSheet, Text, TextInput } from 'react-native';
 
 import { Selectable } from '../src/ui/Selectable';
 
@@ -20,7 +21,8 @@ describe('the text of a chat message', () => {
     jest.replaceProperty(Platform, 'OS', 'ios');
     const shown = show();
     expect(shown.type).toBe(TextInput);
-    expect(shown.props).toMatchObject({ editable: false, multiline: true, scrollEnabled: false, style: STYLE });
+    expect(shown.props).toMatchObject({ editable: false, multiline: true, scrollEnabled: false });
+    expect(StyleSheet.flatten(shown.props.style as StyleProp<TextStyle>)).toEqual({ ...STYLE, paddingTop: 0 });
     const inner = shown.props.children as ReactElement<{ children?: unknown }>;
     expect(inner.type).toBe(Text);
     expect(inner.props.children).toBe('pick a part of this reply');

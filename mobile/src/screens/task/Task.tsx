@@ -40,7 +40,7 @@ const styles = (t: Theme) =>
     view: { flex: 1, backgroundColor: t.bg },
     scroll: { flex: 1 },
     body: { gap: 16, paddingVertical: 12, paddingHorizontal: 24 },
-    input: { ...sans(26, 500, 34), ...tracking(26, -0.01), color: t.text, padding: 0, textAlignVertical: 'top' },
+    input: { ...sans(26, 500, 34), ...tracking(26, -0.01), color: t.text, padding: 0, paddingTop: 0, textAlignVertical: 'top' },
     file: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 10, maxWidth: '100%', borderRadius: 18, paddingVertical: 8, paddingLeft: 8, paddingRight: 4, backgroundColor: t.surface, overflow: 'hidden' },
     tile: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: t.surfaceRaised },
     words: { flexShrink: 1, minWidth: 0 },

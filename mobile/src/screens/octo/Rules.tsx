@@ -26,7 +26,7 @@ const styles = (t: Theme) =>
   StyleSheet.create({
     view: { flex: 1, backgroundColor: t.bg },
     body: { gap: 14, paddingVertical: 12, paddingHorizontal: 24, paddingBottom: END },
-    input: { ...sans(20, 400, 30), color: t.text, padding: 0, textAlignVertical: 'top', minHeight: 200 },
+    input: { ...sans(20, 400, 30), color: t.text, padding: 0, paddingTop: 0, textAlignVertical: 'top', minHeight: 200 },
     error: { ...sans(15, 400, 20), color: t.lost },
   });
 
