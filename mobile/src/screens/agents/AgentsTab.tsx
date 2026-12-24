@@ -54,6 +54,7 @@ const styles = (t: Theme) =>
     pair: { flexDirection: 'row', gap: 10, paddingHorizontal: 16, paddingBottom: 14 },
     inset: { paddingHorizontal: 20 },
     cards: { paddingHorizontal: 16 },
+    followed: { paddingBottom: 10 },
     dimmed: { opacity: DIMMED },
     empty: { ...sans(17, 400, 24), color: t.textMuted, paddingHorizontal: 20, paddingTop: 24 },
   });
@@ -115,7 +116,7 @@ function Next() {
 
 const nextStyles = (t: Theme) => StyleSheet.create({ ink: { color: t.textMuted } });
 
-function Cut({ agents, now }: { agents: AgentView[]; now: number }) {
+function Cut({ agents, now, last }: { agents: AgentView[]; now: number; last: boolean }) {
   const s = useStyles(styles);
   const { device, link, workspace } = useHere();
   const ids = agents.map(agent => agent.id);
@@ -133,7 +134,7 @@ function Cut({ agents, now }: { agents: AgentView[]; now: number }) {
         <Button grow text={agents.length === 1 ? 'Leave it' : 'Leave them'} onPress={stay} />
         <Button grow kind="primary" text={agents.length === 1 ? 'Continue' : 'Continue all'} onPress={again} />
       </View>
-      <View style={s.cards}>
+      <View style={[s.cards, last ? null : s.followed]}>
         <Card>
           {agents.map(agent => (
             <AgentRow key={agent.id} card still id={agent.id} name={agent.name} kind={agent.kind} state="still" line={lineOf(agent, now)} time={timeOf(agent, now)} />
@@ -229,7 +230,7 @@ export function AgentsTab() {
           ) : known ? (
             <Plans after={!homed.needs.length && !homed.cut.length} />
           ) : null}
-          {known && !away && homed.cut.length ? <Cut agents={homed.cut} now={now} /> : null}
+          {known && !away && homed.cut.length ? <Cut agents={homed.cut} now={now} last={!homed.needs.length} /> : null}
           {known && !away && homed.needs.length ? <Needs needs={homed.needs} questions={questions} now={now} /> : null}
           {!known && !away ? <Bones /> : null}
           {away && known ? <SectionHead title={`How it was ${ago(lastSeen)}`} /> : null}

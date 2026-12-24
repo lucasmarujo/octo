@@ -350,7 +350,8 @@ export class Workspace {
     this.answerTimer = setTimeout(
       () => {
         this.answerTimer = null;
-        if (this.answeredSig === question.id) this.store.patch({ approval: null });
+        const shown = this.store.get().approval;
+        if (shown?.answered && shown.question.id === question.id) this.store.patch({ approval: null });
       },
       this.effects.reduced() ? 0 : ANSWER_MS,
     );

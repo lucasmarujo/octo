@@ -292,6 +292,17 @@ describe('what a computer from 0.2.80 on adds to a conversation', () => {
     expect(workspace.store.get().approval?.answered).toBe(false);
   });
 
+  it('takes the answered question away even when the agent moves on first', () => {
+    const { workspace, hear, effects } = opened({ state: 'paused' });
+    effects.reduced.mockReturnValue(false);
+    hear({ type: 'ask', agent: 7, ask: ASK, menu: false });
+    workspace.answer({ option: '1' });
+    hear(state([agent({ state: 'working', stateSince: 9 })]));
+    expect(workspace.store.get().approval?.answered).toBe(true);
+    jest.advanceTimersByTime(3000);
+    expect(workspace.store.get().approval).toBeNull();
+  });
+
   it('says when a menu can only be answered in the terminal', () => {
     const { workspace, hear } = opened({ state: 'paused' });
     hear({ type: 'ask', agent: 7, ask: null, menu: true });
