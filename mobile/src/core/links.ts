@@ -27,7 +27,7 @@ export function attentionOf(device: string, previous: Overview | null, next: Ove
     const was = before.get(agent.id);
     if (!was || was === agent.state) continue;
     if (agent.state === 'paused') found.push({ device, agent, kind: 'needs' });
-    else if (agent.state === 'done' && was === 'working' && agent.kind !== 'terminal') found.push({ device, agent, kind: 'done' });
+    else if (agent.state === 'done' && was === 'working' && agent.kind !== 'terminal' && agent.flow === undefined) found.push({ device, agent, kind: 'done' });
   }
   return found;
 }

@@ -3,7 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { waiting } from '../core/agents';
 import type { Device } from '../core/devices';
 import { devices } from '../core/devices';
-import { deviceLine } from '../core/home';
+import { deviceLine, left, sorted } from '../core/home';
 import type { DeviceLink } from '../core/link';
 import { chooseDevice, openPairing, write } from '../core/nav';
 import { links } from '../core/runtime';
@@ -26,15 +26,33 @@ const styles = (t: Theme) =>
     chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   });
 
-function DeviceItem({ device, link, chosen, last }: { device: Device; link: DeviceLink; chosen: boolean; last?: boolean }) {
+type DeviceItemProps = {
+  device: Device;
+  link: DeviceLink;
+  chosen: boolean;
+  needs?: number;
+};
+
+function HereItem({ scope, ...rest }: DeviceItemProps & { scope: HereScope }) {
+  const { device, link, workspace, bots, flows } = scope;
+  const agents = useSelect(link.store, state => state.overview?.agents);
+  const answered = useSelect(workspace.store, state => state.answered);
+  const gone = useStore(left);
+  const octo = useStore(workspace.octo.view);
+  const listed = useSelect(bots.store, state => state.bots);
+  const asks = useStore(flows.store);
+  const { needs } = sorted({ device: device.id, agents: agents || [], answered, left: gone, octo, bots: listed, flows: asks, whole: true });
+  return <DeviceItem {...rest} needs={needs.length} />;
+}
+
+function DeviceItem({ device, link, chosen, needs }: DeviceItemProps) {
   const t = useTheme();
   const { phase, overview } = useStore(link.store);
-  const line = deviceLine(phase, overview);
+  const line = deviceLine(phase, overview, needs);
   return (
     <Item
       lead={<Circle icon="computer" />}
       strong
-      last={last}
       text={device.name}
       detail={line.text}
       detailColor={line.waiting ? t.waiting : undefined}
@@ -118,7 +136,9 @@ function Body({ scope }: { scope?: HereScope }) {
       <Menu>
         {list.map(device => {
           const link = all.get(device.id);
-          return link ? <DeviceItem key={device.id} device={device} link={link} chosen={here?.id === device.id} /> : null;
+          if (!link) return null;
+          const item = { device, link, chosen: here?.id === device.id };
+          return scope?.device.id === device.id ? <HereItem key={device.id} scope={scope} {...item} /> : <DeviceItem key={device.id} {...item} />;
         })}
         <Item
           lead={<Circle icon="plus" hollow />}

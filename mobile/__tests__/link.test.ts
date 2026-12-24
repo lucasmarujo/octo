@@ -278,6 +278,12 @@ describe('what deserves the attention of the user', () => {
     ]);
     expect(attentionOf('home', null, after)).toEqual([]);
   });
+
+  it('stays quiet when a step of a flow finishes, but not when it needs an answer', () => {
+    const at = (state: AgentView['state']) => ({ agents: [{ id: 1, state, kind: 'claude', flow: 7 } as AgentView] }) as Overview;
+    expect(attentionOf('home', at('working'), at('done'))).toEqual([]);
+    expect(attentionOf('home', at('working'), at('paused')).map(item => item.kind)).toEqual(['needs']);
+  });
 });
 
 describe('the notifications of the phone', () => {

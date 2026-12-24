@@ -244,13 +244,13 @@ export function removable(agents: AgentView[]): AgentView[] {
   return agents.filter(agent => agent.state === 'exited' || agent.state === 'lost');
 }
 
-export function deviceLine(phase: LinkPhase, overview: Overview | null): { text: string; waiting: boolean } {
+export function deviceLine(phase: LinkPhase, overview: Overview | null, shown?: number): { text: string; waiting: boolean } {
   if (phase === 'unpaired') return { text: 'Forgot this phone', waiting: false };
   if (phase === 'outdated') return { text: 'Needs an update', waiting: false };
   if (phase === 'replaced') return { text: 'Open on another phone', waiting: false };
   if (phase === 'offline') return { text: 'Away', waiting: false };
   if (!overview) return { text: 'Connecting', waiting: false };
-  const needs = overview.agents.filter(waiting).length;
+  const needs = shown ?? overview.agents.filter(waiting).length;
   if (needs) return { text: `${needs} ${needs === 1 ? 'needs' : 'need'} you`, waiting: true };
   const working = overview.agents.filter(agent => model.column(agent) === 'working').length;
   return { text: working ? `${working} working` : 'All calm', waiting: false };

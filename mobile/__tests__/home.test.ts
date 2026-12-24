@@ -114,6 +114,7 @@ describe('the plan of each code agent', () => {
 describe('the line of a computer', () => {
   it('says who needs you there, or that it is away', () => {
     expect(deviceLine('live', overview([agent(1, 'paused')]))).toEqual({ text: '1 needs you', waiting: true });
+    expect(deviceLine('live', overview([agent(1, 'paused')]), 3).text).toBe('3 need you');
     expect(deviceLine('live', overview([]))).toEqual({ text: 'All calm', waiting: false });
     expect(deviceLine('offline', overview([])).text).toBe('Away');
     expect(connectionLine('live', undefined, NOW)).toEqual({ text: 'On', on: true });

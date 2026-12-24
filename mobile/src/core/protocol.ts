@@ -83,6 +83,7 @@ export type AgentView = {
   race?: number | null;
   profile?: ProfileLink | null;
   left?: boolean;
+  flow?: number;
 };
 
 export type ProfileLink = {
