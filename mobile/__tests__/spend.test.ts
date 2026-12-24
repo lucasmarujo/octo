@@ -10,6 +10,7 @@ import {
   modelName,
   money,
   peak,
+  readMoney,
   PERIODS,
   readSpend,
   shown,
@@ -257,5 +258,14 @@ describe('the feed of the spend', () => {
     expect(feed.store.get().status).toBe('loading');
     feed.dispose();
     expect(listening()).toBe(false);
+  });
+});
+
+describe('a daily limit typed on the phone', () => {
+  it('reads dollars with a dot or a comma and refuses the rest', () => {
+    expect(readMoney('2.50')).toBe(2_500_000);
+    expect(readMoney(' $ 3,5 ')).toBe(3_500_000);
+    expect(readMoney('10')).toBe(10_000_000);
+    for (const text of ['0', '', '-2', '1.234', 'a lot']) expect(readMoney(text)).toBeNull();
   });
 });

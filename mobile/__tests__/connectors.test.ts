@@ -1,7 +1,7 @@
 import { AppState } from 'react-native';
 
 import type { Heard } from '../src/core/link';
-import type { CatalogEntry, ConnectionView, ConnectorStatus, BridgeMsg, PhoneMsg } from '../src/core/protocol';
+import type { BotView, CatalogEntry, ConnectionView, ConnectorStatus, BridgeMsg, PhoneMsg } from '../src/core/protocol';
 import {
   CONNECT_WAIT_MS,
   CONNECTORS_POLL_MS,
@@ -10,6 +10,7 @@ import {
   connectorMark,
   connectorState,
   connectorsCapable,
+  disconnectAsk,
   enabledMessage,
   entryLine,
   hostOf,
@@ -20,6 +21,7 @@ import {
   statusText,
   TEST_WAIT_MS,
   testText,
+  usersOf,
   workingCount,
 } from '../src/core/connectors';
 
@@ -77,6 +79,21 @@ describe('the version gate of the connectors', () => {
     expect(sent).toEqual([]);
     expect(feed.store.get().open).toBe(false);
     feed.dispose();
+  });
+});
+
+describe('who uses a connector', () => {
+  const uses = (connectors?: string[]) => ({ connectors }) as BotView;
+
+  it('counts the bots, and says nothing when the computer does not tell', () => {
+    expect(usersOf('github', [uses(['github', 'linear']), uses([]), uses(['github'])])).toBe(2);
+    expect(usersOf('github', [])).toBe(0);
+    expect(usersOf('github', null)).toBeNull();
+    expect(usersOf('github', [uses(), uses()])).toBeNull();
+  });
+
+  it('asks before the login goes away', () => {
+    expect(disconnectAsk({ name: 'GitHub' })).toMatchObject({ title: 'Disconnect GitHub?', action: 'Disconnect' });
   });
 });
 

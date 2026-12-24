@@ -27,6 +27,8 @@ export type Bar = {
 type Source = Pick<DeviceLink, 'send' | 'listen' | 'version'>;
 
 const SPEND_SINCE = [0, 2, 63];
+export const MICRO = 1_000_000;
+const MONEY = /^\$?\s*(\d+(?:[.,]\d{1,2})?)$/;
 const CENT_MICRO = 10_000;
 const FINEST_MICRO = 100;
 export const UNKNOWN_MODEL = '(unknown)';
@@ -222,4 +224,11 @@ export class SpendFeed {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
   }
+}
+
+export function readMoney(text: string): number | null {
+  const found = MONEY.exec(text.trim());
+  if (!found) return null;
+  const dollars = Number(found[1].replace(',', '.'));
+  return dollars > 0 ? Math.round(dollars * MICRO) : null;
 }

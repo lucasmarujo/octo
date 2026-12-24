@@ -7,6 +7,7 @@ import { home, write } from '../core/nav';
 import type { BotView } from '../core/protocol';
 import { useSelect } from '../core/store';
 import { tidyPath } from '../core/task';
+import { MICRO, readMoney } from '../core/spend';
 import type { HereScope } from '../shell/Here';
 import { useStyles } from '../theme/styles';
 import type { Theme } from '../theme/tokens';
@@ -17,9 +18,6 @@ import { toast } from '../ui/Toast';
 import { openConfirm } from './Confirm';
 import { openWhen } from './When';
 
-const MICRO = 1_000_000;
-const MONEY = /^\$?\s*(\d+(?:[.,]\d{1,2})?)$/;
-
 const styles = (t: Theme) =>
   StyleSheet.create({
     all: { gap: 16 },
@@ -27,13 +25,6 @@ const styles = (t: Theme) =>
     checkText: { ...mono(14, 400, 20), color: t.termFg },
     note: { ...sans(15, 400, 20), color: t.textMuted },
   });
-
-export function readMoney(text: string): number | null {
-  const found = MONEY.exec(text.trim());
-  if (!found) return null;
-  const dollars = Number(found[1].replace(',', '.'));
-  return dollars > 0 ? Math.round(dollars * MICRO) : null;
-}
 
 function Body({ scope, id }: { scope: HereScope; id: number }) {
   const s = useStyles(styles);
