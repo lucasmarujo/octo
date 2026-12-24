@@ -194,6 +194,10 @@ fn repo_lock(repo: &Path) -> Arc<Mutex<()>> {
 }
 
 pub fn create(home: &Home, id: AgentId, name: &str, source: &Path) -> io::Result<(Worktree, PathBuf)> {
+    create_at(home, home.worktree_dir(id), name, source)
+}
+
+pub fn create_at(home: &Home, path: PathBuf, name: &str, source: &Path) -> io::Result<(Worktree, PathBuf)> {
     let repo = toplevel(source)?;
     let prefix = run(source, &["rev-parse", "--show-prefix"])?;
     let base = run(&repo, &["rev-parse", "--verify", "HEAD^{commit}"])
@@ -203,7 +207,6 @@ pub fn create(home: &Home, id: AgentId, name: &str, source: &Path) -> io::Result
     let guard = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let branch = free_branch(&repo, name)?;
     create_private_dir(&home.worktrees_dir())?;
-    let path = home.worktree_dir(id);
     if path.exists() {
         return Err(io::Error::new(io::ErrorKind::AlreadyExists, format!("{} already exists", path.display())));
     }
@@ -1204,6 +1207,7 @@ mod tests {
             tokens: Default::default(),
             profile: None,
             access: None,
+            left: false,
         };
         let web = Worktree { source: PathBuf::from("/src/web/app"), ..tree("/src/web") };
         let records = [record(1, None), record(2, Some(web))];

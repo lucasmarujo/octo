@@ -11,12 +11,13 @@ use crate::botcheck;
 use crate::bots;
 use crate::browser;
 use crate::channels;
-use crate::chat::{self, ChatPage};
+use crate::chat;
 use crate::cli::DEFAULT_SIZE;
 use crate::client;
 use crate::connectors::oauth::APP_CALLBACK_PORT;
 use crate::connectors::service::{self, GivenApp};
 use crate::connectors::{self, ApiKey, Auth};
+use crate::flows;
 use crate::groupchat;
 use crate::groups;
 use crate::handoff::{self, Handoff};
@@ -32,6 +33,7 @@ use crate::profiles::{self, Profile, Racer, parse_racers};
 use crate::project;
 use crate::protocol::{ClientMsg, Snapshot};
 use crate::pullrequest::{self, Problem, Request};
+use crate::pwa::conversation;
 use crate::pwa::hook;
 use crate::pwa::hub::{Event, Hub};
 use crate::pwa::protocol::{
@@ -92,6 +94,17 @@ pub(crate) fn spawn(name: &str, work: impl FnOnce() + Send + 'static) {
     let _ = thread::Builder::new().name(name.to_string()).spawn(work);
 }
 
+const FLOW_NEEDS_OCTO: &str = "it is ready and moves on when Octo is open; use --wait to run it from here";
+
+fn send_flow(hub: &Hub, id: u64, run: Option<u64>, reply: &Sender<Event>) {
+    match hub.flow_view(id, run) {
+        Some(view) => {
+            let _ = reply.send(Event::Reply(view));
+        }
+        None => notice(reply, Tone::Warn, flows::UNKNOWN),
+    }
+}
+
 fn reported(done: Result<(), String>, reply: &Sender<Event>) {
     if let Err(problem) = done {
         notice(reply, Tone::Warn, problem);
@@ -136,7 +149,8 @@ pub fn handle_from(hub: &Arc<Hub>, message: PhoneMsg, reply: &Sender<Event>, ori
             }
             Err(err) => notice(reply, Tone::Error, err.to_string()),
         },
-        PhoneMsg::Recover { session } => recover(hub, &session, reply),
+        PhoneMsg::Recover { session, agents } => recover(hub, &session, &agents, reply),
+        PhoneMsg::LeaveLost { agents } => leave_lost(hub, &agents, reply),
         PhoneMsg::Folders { path, hidden, places, seq } => folders(&path, hidden, places, seq, reply),
         PhoneMsg::FolderSearch { root, query, hidden, seq } => folder_search(root, query, hidden, seq, reply),
         PhoneMsg::MakeFolder { parent, name, seq } => make_folder(&parent, &name, seq, reply),
@@ -145,7 +159,20 @@ pub fn handle_from(hub: &Arc<Hub>, message: PhoneMsg, reply: &Sender<Event>, ori
         PhoneMsg::ReviewNotes { agent, notes, summary } => review_notes(hub, agent, notes, summary, reply),
         PhoneMsg::Peek { agents, rows } => peek(hub, agents, rows, reply),
         PhoneMsg::Details { agent } => details(hub, agent, reply),
-        PhoneMsg::Chat { agent, session, from } => chat(hub, agent, session, from, reply),
+        PhoneMsg::Chat { agent, session, from } => conversation::chat(hub, agent, session, from, reply),
+        PhoneMsg::ChatBefore { agent, session, subagent, before } => {
+            conversation::earlier(hub, agent, session, subagent, before, reply);
+        }
+        PhoneMsg::Subagents { agent } => conversation::subagents(hub, agent, reply),
+        PhoneMsg::SubagentChat { agent, subagent, from } => {
+            conversation::subagent_chat(hub, agent, subagent, from, reply);
+        }
+        PhoneMsg::Ask { agent } => conversation::ask(hub, agent, reply),
+        PhoneMsg::AnswerAsk { agent, ask, option, text } => {
+            conversation::answer_ask(hub, agent, ask, option, text, reply);
+        }
+        PhoneMsg::NextMode { agent } => conversation::next_mode(hub, agent, reply),
+        PhoneMsg::Interrupt { agent } => conversation::interrupt(hub, agent, reply),
         PhoneMsg::Restart { agent } => restart(hub, agent, reply),
         PhoneMsg::Continue { agent, kind } => {
             let (hub, reply) = (Arc::clone(hub), reply.clone());
@@ -265,6 +292,39 @@ pub fn handle_from(hub: &Arc<Hub>, message: PhoneMsg, reply: &Sender<Event>, ori
         }
         PhoneMsg::BotChatClear { id } => match hub.clear_bot_chat(id) {
             Ok(()) => send_bot_chat(hub, id, None, reply),
+            Err(problem) => notice(reply, Tone::Warn, problem),
+        },
+        PhoneMsg::Flows => {
+            let _ = reply.send(Event::Reply(BridgeMsg::Flows { flows: hub.flow_views() }));
+        }
+        PhoneMsg::Flow { id, run } => send_flow(hub, id, run, reply),
+        PhoneMsg::ReadyFlows => {
+            let _ = reply.send(Event::Reply(BridgeMsg::ReadyFlows { flows: flows::ready::list() }));
+        }
+        PhoneMsg::SaveFlow { flow } => match hub.save_flow(None, flow, origin == Origin::Remote) {
+            Ok(id) => send_flow(hub, id, None, reply),
+            Err(problem) => notice(reply, Tone::Warn, problem),
+        },
+        PhoneMsg::UpdateFlow { id, flow } => match hub.save_flow(Some(id), flow, origin == Origin::Remote) {
+            Ok(id) => send_flow(hub, id, None, reply),
+            Err(problem) => notice(reply, Tone::Warn, problem),
+        },
+        PhoneMsg::DeleteFlow { id } => reported(hub.delete_flow(id), reply),
+        PhoneMsg::RunFlow { id, about } => match hub.begin_flow(id, &about) {
+            Ok(_) => {
+                if !hub.flows_move() {
+                    notice(reply, Tone::Info, FLOW_NEEDS_OCTO);
+                }
+                send_flow(hub, id, None, reply)
+            }
+            Err(problem) => notice(reply, Tone::Warn, problem),
+        },
+        PhoneMsg::StopFlow { id } => match hub.stop_flow(id) {
+            Ok(()) => send_flow(hub, id, None, reply),
+            Err(problem) => notice(reply, Tone::Warn, problem),
+        },
+        PhoneMsg::AnswerFlow { id, block, allow, note } => match hub.answer_flow(id, block, allow, &note) {
+            Ok(()) => send_flow(hub, id, None, reply),
             Err(problem) => notice(reply, Tone::Warn, problem),
         },
         PhoneMsg::BotTemplates => match templates::load() {
@@ -457,6 +517,8 @@ impl Drop for Running {
         self.0.fetch_sub(1, Ordering::SeqCst);
     }
 }
+
+const NOTHING_LEFT: &str = "none of those agents was interrupted";
 
 fn answer(reply: &Sender<Event>, id: u64, event: Event) -> bool {
     let event = match event {
@@ -1086,8 +1148,20 @@ pub(crate) fn start(hub: &Arc<Hub>, request: StartRequest, reply: &Sender<Event>
     });
 }
 
-fn recover(hub: &Arc<Hub>, session: &str, reply: &Sender<Event>) {
-    let records = hub.lost_in(session);
+fn leave_lost(hub: &Hub, agents: &[AgentId], reply: &Sender<Event>) {
+    match hub.leave_lost(agents) {
+        Ok(0) => notice(reply, Tone::Warn, NOTHING_LEFT),
+        Ok(count) => notice(reply, Tone::Info, format!("left {count} interrupted agent(s) as they are")),
+        Err(problem) => notice(reply, Tone::Error, problem),
+    }
+}
+
+fn recover(hub: &Arc<Hub>, session: &str, agents: &[AgentId], reply: &Sender<Event>) {
+    let records = if agents.is_empty() {
+        hub.lost_in(session)
+    } else {
+        hub.lost().into_iter().filter(|record| agents.contains(&record.id)).collect()
+    };
     if records.is_empty() {
         return notice(reply, Tone::Info, "nothing to recover in this session");
     }
@@ -1331,6 +1405,7 @@ fn relaunch(hub: &Arc<Hub>, records: Vec<AgentRecord>, reply: &Sender<Event>) {
     let (hub, reply) = (Arc::clone(hub), reply.clone());
     spawn("orkai-pwa-recover", move || {
         for (mut record, _guard) in claimed {
+            record.left = false;
             if let Err(err) = hub.launcher().start(&mut record, LaunchMode::Resume, DEFAULT_SIZE) {
                 notice(&reply, Tone::Error, format!("could not recover {}: {err}", record.name));
             }
@@ -1782,13 +1857,8 @@ fn describe(hub: &Hub, record: &AgentRecord) -> Details {
         .map(|parent| SubagentWatcher::new(launch::claude_home(), launch::codex_home()).scan(&[parent], now_ms()))
         .and_then(|mut found| found.remove(&agent))
         .unwrap_or_default()
-        .into_iter()
-        .map(|sub| SubagentView {
-            role: sub.role,
-            description: sub.description,
-            activity: sub.activity,
-            started_at: sub.started_at_ms,
-        })
+        .iter()
+        .map(SubagentView::of)
         .collect();
     let mut details = Details {
         agent,
@@ -1871,26 +1941,6 @@ pub(crate) fn claude_transcript_of(hub: &Hub, record: &AgentRecord) -> Option<(S
     let cwd = nested.and_then(|nested| nested.cwd.clone()).unwrap_or_else(|| record.cwd.clone());
     let path = chat::claude_transcript(&home, &cwd, &session)?;
     Some((session, path))
-}
-
-fn chat_page(hub: &Hub, record: &AgentRecord, known: Option<&str>, from: u64) -> Option<(String, ChatPage)> {
-    let (session, path) = claude_transcript_of(hub, record)?;
-    let from = if known == Some(session.as_str()) { from } else { 0 };
-    Some((session, chat::read_claude(&path, from)))
-}
-
-fn chat(hub: &Arc<Hub>, agent: AgentId, session: Option<String>, from: u64, reply: &Sender<Event>) {
-    let Some(record) = hub.record(agent) else { return };
-    let (hub, reply) = (Arc::clone(hub), reply.clone());
-    spawn("orkai-pwa-chat", move || {
-        let message = match chat_page(&hub, &record, session.as_deref(), from) {
-            Some((session, page)) => {
-                BridgeMsg::Chat { agent, session: Some(session), next: page.next, reset: page.reset, items: page.items }
-            }
-            None => BridgeMsg::Chat { agent, session: None, next: 0, reset: true, items: Vec::new() },
-        };
-        let _ = reply.send(Event::Reply(message));
-    });
 }
 
 pub fn peek_bounds(agents: Vec<AgentId>, rows: u16) -> (Vec<AgentId>, u16) {

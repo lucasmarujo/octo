@@ -59,7 +59,7 @@ fn asking_of(bot: &Bot, answer: &Answer, at: u64, chat: bool) -> Option<Asking> 
             .collect(),
         Autonomy::FullAccess => return None,
     };
-    (!asked.is_empty()).then_some(Asking { at, chat, session, asked })
+    (!asked.is_empty()).then_some(Asking { at, chat, session, asked, folder: Some(bot.folder.clone()) })
 }
 
 fn with_request(text: &str, asking: Option<&Asking>) -> String {
@@ -189,6 +189,7 @@ impl Hub {
                         match asking {
                             Some(asking) => {
                                 let _ = bots::set_asking(home, bot.id, Some(asking));
+                                push::tell(home, push::About::Bot(bot.id), &format!("{} is waiting for you", bot.name));
                             }
                             None => {
                                 let outcome = Outcome {
@@ -221,6 +222,7 @@ impl Hub {
                         let text = with_request(&answer.text, asking.as_ref());
                         if let Some(asking) = asking {
                             let _ = bots::set_asking(home, bot.id, Some(asking));
+                            push::tell(home, push::About::Bot(bot.id), &format!("{} is waiting for you", bot.name));
                         }
                         let text = if text.trim().is_empty() { botchat::NO_ANSWER.to_string() } else { text };
                         (text, ChatStatus::Done, answer.cost)
@@ -284,6 +286,10 @@ impl Hub {
         } else {
             Purpose::Run { at: asking.at }
         };
+        let mut bot = bot.clone();
+        if let Some(folder) = &asking.folder {
+            bot.folder = folder.clone();
+        }
         let started = self.spawn_bot_turn(bot.clone(), turn, purpose);
         if let Err(problem) = &started {
             let _ = bots::set_asking(home, bot.id, Some(asking));

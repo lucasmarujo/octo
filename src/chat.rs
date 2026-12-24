@@ -1,5 +1,7 @@
+mod codex;
+
 use std::fs::{self, File};
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -7,6 +9,7 @@ use serde_json::Value;
 
 use crate::launch::is_safe_session_id;
 use crate::subagents::claude_project_slug;
+use crate::util::rfc3339_to_ms;
 
 pub const WINDOW_BYTES: u64 = 1024 * 1024;
 pub const FIRST_WINDOW_BYTES: u64 = 8 * 1024 * 1024;
@@ -16,6 +19,7 @@ pub const TEXT_MAX_CHARS: usize = 6_000;
 pub const DETAIL_MAX_CHARS: usize = 160;
 pub const BODY_MAX_LINES: usize = 48;
 pub const LINE_MAX_CHARS: usize = 200;
+const MAX_EARLIER_WINDOWS: usize = 16;
 const PROJECTS_DIR: &str = "projects";
 const TRANSCRIPT_SUFFIX: &str = ".jsonl";
 const USER: &str = "user";
@@ -32,19 +36,74 @@ const EDITS_FIELD: &str = "edits";
 const TODOS_FIELD: &str = "todos";
 const TODO_DONE: &str = "completed";
 const TODO_ACTIVE: &str = "in_progress";
+const DELEGATES: &[&str] = &["Agent", "Task"];
+pub const HANDBACK_TOOL: &str = "SubagentHandback";
+pub const HANDBACK_FIELD: &str = "message";
+const STEP_TYPE: &str = "\"tool_use\"";
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum ChatItem {
-    User { text: String },
-    Text { text: String },
-    Step { id: String, tool: String, detail: String, body: Vec<String> },
-    Result { id: String, failed: bool, summary: String, body: Vec<String> },
+    User {
+        text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        at: Option<u64>,
+    },
+    Text {
+        text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        at: Option<u64>,
+    },
+    Step {
+        id: String,
+        tool: String,
+        detail: String,
+        body: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        at: Option<u64>,
+    },
+    Result {
+        id: String,
+        failed: bool,
+        summary: String,
+        body: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        patch: Vec<PatchLine>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        at: Option<u64>,
+    },
+}
+
+impl ChatItem {
+    fn stamped(mut self, when: Option<u64>) -> Self {
+        match &mut self {
+            ChatItem::User { at, .. }
+            | ChatItem::Text { at, .. }
+            | ChatItem::Step { at, .. }
+            | ChatItem::Result { at, .. } => *at = when,
+        }
+        self
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct PatchLine {
+    pub at: u32,
+    pub text: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Log {
+    Claude,
+    ClaudeSubagent,
+    Codex,
+    CodexClassic,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ChatPage {
     pub items: Vec<ChatItem>,
+    pub start: u64,
     pub next: u64,
     pub reset: bool,
 }
@@ -58,6 +117,8 @@ struct Record {
     is_sidechain: bool,
     is_compact_summary: bool,
     message: Option<Message>,
+    tool_use_result: Value,
+    timestamp: Option<String>,
 }
 
 #[derive(Deserialize, Default)]
@@ -93,14 +154,67 @@ pub fn claude_transcript(claude_home: &Path, cwd: &Path, session_id: &str) -> Op
     fs::read_dir(&projects).ok()?.flatten().map(|entry| entry.path().join(&name)).find(|path| path.is_file())
 }
 
-pub fn read_claude(path: &Path, from: u64) -> ChatPage {
+struct Kept {
+    items: Vec<ChatItem>,
+    start: usize,
+    end: usize,
+}
+
+fn lines_with_ends(text: &[u8]) -> Vec<(usize, usize)> {
+    let mut lines = Vec::new();
+    let mut from = 0;
+    while from < text.len() {
+        let end = text[from..].iter().position(|byte| *byte == b'\n').map_or(text.len(), |at| from + at + 1);
+        lines.push((from, end));
+        from = end;
+    }
+    lines
+}
+
+type Taken = (usize, usize, Vec<ChatItem>);
+
+fn keep<'a>(log: Log, text: &[u8], lines: impl Iterator<Item = &'a (usize, usize)>) -> (Vec<Taken>, bool) {
+    let mut budget = PAGE_MAX_BYTES;
+    let mut room = MAX_ITEMS;
+    let mut kept: Vec<Taken> = Vec::new();
+    for (from, end) in lines {
+        let items = log.items(String::from_utf8_lossy(&text[*from..*end]).trim_end());
+        if items.is_empty() {
+            continue;
+        }
+        let weighs: usize = items.iter().map(weight).sum();
+        if !kept.is_empty() && (items.len() > room || weighs > budget) {
+            return (kept, true);
+        }
+        room = room.saturating_sub(items.len());
+        budget = budget.saturating_sub(weighs);
+        kept.push((*from, *end, items));
+    }
+    (kept, false)
+}
+
+fn keep_last(log: Log, text: &[u8]) -> Kept {
+    let (mut kept, cut) = keep(log, text, lines_with_ends(text).iter().rev());
+    kept.reverse();
+    let start = kept.first().filter(|_| cut).map_or(0, |(from, _, _)| *from);
+    Kept { start, end: text.len(), items: kept.into_iter().flat_map(|(_, _, items)| items).collect() }
+}
+
+fn keep_first(log: Log, text: &[u8]) -> Kept {
+    let (kept, cut) = keep(log, text, lines_with_ends(text).iter());
+    let end = kept.last().filter(|_| cut).map_or(text.len(), |(_, end, _)| *end);
+    Kept { start: 0, end, items: kept.into_iter().flat_map(|(_, _, items)| items).collect() }
+}
+
+pub fn read(path: &Path, log: Log, from: u64) -> ChatPage {
     let Ok(len) = fs::metadata(path).map(|meta| meta.len()) else { return ChatPage::default() };
     let rewound = from > len;
     let wanted = if rewound { 0 } else { from };
     let first = wanted == 0;
     let limit = if first { FIRST_WINDOW_BYTES } else { WINDOW_BYTES };
     let start = if first { len.saturating_sub(limit) } else { wanted };
-    let Some(bytes) = window(path, start, limit) else { return ChatPage { next: wanted, ..ChatPage::default() } };
+    let unread = ChatPage { start: wanted, next: wanted, ..ChatPage::default() };
+    let Some(bytes) = window(path, start, limit) else { return unread };
     let skipped = if first && start > 0 {
         bytes.iter().position(|byte| *byte == b'\n').map_or(bytes.len(), |at| at + 1)
     } else {
@@ -112,18 +226,115 @@ pub fn read_claude(path: &Path, from: u64) -> ChatPage {
         None if bytes.len() as u64 == limit => bytes.len(),
         None => skipped,
     };
-    let text = String::from_utf8_lossy(&bytes[skipped.min(complete)..complete]);
-    let mut items: Vec<ChatItem> = text.lines().filter(|line| spoken(line)).flat_map(items_of).collect();
-    let overflow = items.len().saturating_sub(MAX_ITEMS);
-    items.drain(..overflow);
-    let mut budget = PAGE_MAX_BYTES;
-    let kept = items
-        .iter()
-        .rev()
-        .take_while(|item| budget.checked_sub(weight(item)).map(|left| budget = left).is_some())
-        .count();
-    items.drain(..items.len() - kept);
-    ChatPage { items, next: start + complete as u64, reset: rewound || first }
+    let skipped = skipped.min(complete);
+    let text = &bytes[skipped..complete];
+    let kept = if first { keep_last(log, text) } else { keep_first(log, text) };
+    let offset = |at: usize| start + (skipped + at) as u64;
+    ChatPage { start: offset(kept.start), next: offset(kept.end), items: kept.items, reset: rewound || first }
+}
+
+pub fn read_before(path: &Path, log: Log, before: u64) -> ChatPage {
+    let Ok(len) = fs::metadata(path).map(|meta| meta.len()) else { return ChatPage::default() };
+    let next = before.min(len);
+    let mut end = next;
+    for _ in 0..MAX_EARLIER_WINDOWS {
+        if end == 0 {
+            break;
+        }
+        let start = end.saturating_sub(WINDOW_BYTES);
+        let Some(bytes) = window(path, start, end - start) else { break };
+        let skipped =
+            if start == 0 { 0 } else { bytes.iter().position(|byte| *byte == b'\n').map_or(bytes.len(), |at| at + 1) };
+        let kept = keep_last(log, &bytes[skipped..]);
+        if !kept.items.is_empty() {
+            return ChatPage { items: kept.items, start: start + (skipped + kept.start) as u64, next, reset: false };
+        }
+        end = if skipped > 0 && skipped < bytes.len() { start + skipped as u64 } else { start };
+    }
+    ChatPage { items: Vec::new(), start: end, next, reset: false }
+}
+
+pub fn read_claude(path: &Path, from: u64) -> ChatPage {
+    read(path, Log::Claude, from)
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PendingCall {
+    pub tool: String,
+    pub detail: String,
+    pub body: Vec<String>,
+    pub input: Value,
+}
+
+pub fn pending_calls(path: &Path) -> Vec<PendingCall> {
+    let len = fs::metadata(path).map_or(0, |meta| meta.len());
+    let Some(bytes) = window(path, len.saturating_sub(WINDOW_BYTES), WINDOW_BYTES) else { return Vec::new() };
+    let text = String::from_utf8_lossy(&bytes);
+    let mut open: Vec<(String, PendingCall)> = Vec::new();
+    for line in text.lines().filter(|line| spoken(line)) {
+        let Ok(record) = serde_json::from_str::<Record>(line) else { continue };
+        let Some(Message { content }) = record.message.filter(|_| !record.is_sidechain) else { continue };
+        let Value::Array(blocks) = content else {
+            open.clear();
+            continue;
+        };
+        for block in blocks.into_iter().filter_map(|block| serde_json::from_value::<Block>(block).ok()) {
+            match (block.kind.as_str(), block.id, block.name, block.tool_use_id) {
+                ("tool_use", Some(id), Some(tool), _) => {
+                    let (detail, body) = (detail(&block.input), step_body(&block.input));
+                    open.push((id, PendingCall { tool, detail, body, input: block.input }));
+                }
+                ("tool_result", _, _, Some(id)) => open.retain(|(known, _)| *known != id),
+                _ => {}
+            }
+        }
+    }
+    open.into_iter().map(|(_, call)| call).filter(|call| !DELEGATES.contains(&call.tool.as_str())).collect()
+}
+
+pub fn count_steps(path: &Path, log: Log, from: u64) -> (u64, usize) {
+    let counted = File::open(path).and_then(|mut file| file.seek(SeekFrom::Start(from)).map(|_| file));
+    let Ok(file) = counted else { return (from, 0) };
+    let mut reader = BufReader::new(file);
+    let (mut at, mut steps) = (from, 0);
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        match reader.read_until(b'\n', &mut line) {
+            Ok(read) if read > 0 && line.last() == Some(&b'\n') => {
+                at += read as u64;
+                steps += log.steps(&String::from_utf8_lossy(&line));
+            }
+            _ => return (at, steps),
+        }
+    }
+}
+
+impl Log {
+    pub fn of_codex(path: &Path) -> Self {
+        if codex::is_paginated(path) { Log::Codex } else { Log::CodexClassic }
+    }
+
+    fn items(self, line: &str) -> Vec<ChatItem> {
+        match self {
+            Log::Claude | Log::ClaudeSubagent if !spoken(line) => Vec::new(),
+            Log::Claude => items_of(line, false),
+            Log::ClaudeSubagent => items_of(line, true),
+            Log::Codex => codex::items(line),
+            Log::CodexClassic => codex::classic_items(line),
+        }
+    }
+
+    fn steps(self, line: &str) -> usize {
+        let holds_steps = match self {
+            Log::Claude | Log::ClaudeSubagent => line.contains(STEP_TYPE),
+            Log::Codex | Log::CodexClassic => codex::holds_steps(line),
+        };
+        if !holds_steps {
+            return 0;
+        }
+        self.items(line).iter().filter(|item| matches!(item, ChatItem::Step { .. })).count()
+    }
 }
 
 fn full_texts(line: &str) -> Vec<String> {
@@ -186,8 +397,8 @@ fn asked_in(line: &str) -> Option<String> {
     if !line.contains(USER_TYPE) {
         return None;
     }
-    items_of(line).into_iter().rev().find_map(|item| match item {
-        ChatItem::User { text } => Some(text),
+    items_of(line, false).into_iter().rev().find_map(|item| match item {
+        ChatItem::User { text, .. } => Some(text),
         ChatItem::Text { .. } | ChatItem::Step { .. } | ChatItem::Result { .. } => None,
     })
 }
@@ -215,9 +426,11 @@ pub fn last_turn(path: &Path, max_chars: usize) -> LastTurn {
 fn weight(item: &ChatItem) -> usize {
     let lines = |body: &[String]| body.iter().map(String::len).sum::<usize>();
     match item {
-        ChatItem::User { text } | ChatItem::Text { text } => text.len(),
-        ChatItem::Step { id, tool, detail, body } => id.len() + tool.len() + detail.len() + lines(body),
-        ChatItem::Result { id, summary, body, .. } => id.len() + summary.len() + lines(body),
+        ChatItem::User { text, .. } | ChatItem::Text { text, .. } => text.len(),
+        ChatItem::Step { id, tool, detail, body, .. } => id.len() + tool.len() + detail.len() + lines(body),
+        ChatItem::Result { id, summary, body, patch, .. } => {
+            id.len() + summary.len() + lines(body) + patch.iter().map(|line| line.text.len()).sum::<usize>()
+        }
     }
 }
 
@@ -233,42 +446,82 @@ fn window(path: &Path, start: u64, limit: u64) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
-fn items_of(line: &str) -> Vec<ChatItem> {
+fn items_of(line: &str, sidechain: bool) -> Vec<ChatItem> {
     let Ok(record) = serde_json::from_str::<Record>(line) else { return Vec::new() };
-    if record.is_meta || record.is_sidechain || record.is_compact_summary {
+    if record.is_meta || (record.is_sidechain && !sidechain) || record.is_compact_summary {
         return Vec::new();
     }
+    let patch = patch_of(&record.tool_use_result);
+    let when = record.timestamp.as_deref().and_then(rfc3339_to_ms);
     let Some(message) = record.message else { return Vec::new() };
-    match (record.kind.as_str(), message.content) {
+    let items: Vec<ChatItem> = match (record.kind.as_str(), message.content) {
         (USER, Value::String(text)) => said(&text).into_iter().collect(),
-        (USER, Value::Array(blocks)) => blocks.into_iter().filter_map(user_item).collect(),
+        (USER, Value::Array(blocks)) => blocks.into_iter().filter_map(|block| user_item(block, &patch)).collect(),
         (ASSISTANT, Value::Array(blocks)) => blocks.into_iter().filter_map(assistant_item).collect(),
         _ => Vec::new(),
-    }
+    };
+    items.into_iter().map(|item| item.stamped(when)).collect()
 }
 
 fn said(text: &str) -> Option<ChatItem> {
     let text = text.trim();
-    (!text.is_empty() && !is_wrapped(text)).then(|| ChatItem::User { text: clip(text, TEXT_MAX_CHARS) })
+    (!text.is_empty() && !is_wrapped(text)).then(|| ChatItem::User { text: clip(text, TEXT_MAX_CHARS), at: None })
 }
 
-fn user_item(value: Value) -> Option<ChatItem> {
+fn patch_of(result: &Value) -> Vec<PatchLine> {
+    let Some(hunks) = result.get("structuredPatch").and_then(Value::as_array) else { return Vec::new() };
+    hunks
+        .iter()
+        .flat_map(|hunk| {
+            let start = |field: &str| hunk.get(field).and_then(Value::as_u64).and_then(|at| u32::try_from(at).ok());
+            let lines = hunk.get("lines").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str);
+            numbered(start("oldStart").unwrap_or(1), start("newStart").unwrap_or(1), lines)
+        })
+        .take(BODY_MAX_LINES)
+        .collect()
+}
+
+fn numbered<'a>(old: u32, new: u32, lines: impl Iterator<Item = &'a str>) -> Vec<PatchLine> {
+    let (mut old, mut new) = (old, new);
+    let mut patch = Vec::new();
+    for line in lines.filter(|line| !line.starts_with('\\')).take(BODY_MAX_LINES) {
+        let at = if line.starts_with('-') { old } else { new };
+        if !line.starts_with('+') {
+            old = old.saturating_add(1);
+        }
+        if !line.starts_with('-') {
+            new = new.saturating_add(1);
+        }
+        patch.push(PatchLine { at, text: clip(line.trim_end(), LINE_MAX_CHARS) });
+    }
+    patch
+}
+
+fn result(id: String, failed: bool, lines: &[String], patch: Vec<PatchLine>) -> ChatItem {
+    ChatItem::Result {
+        id,
+        failed,
+        summary: lines
+            .iter()
+            .find(|line| !line.trim().is_empty())
+            .map(|line| clip(line.trim(), DETAIL_MAX_CHARS))
+            .unwrap_or_default(),
+        body: body(lines.iter().map(String::as_str)),
+        patch,
+        at: None,
+    }
+}
+
+fn user_item(value: Value, patch: &[PatchLine]) -> Option<ChatItem> {
     let block: Block = serde_json::from_value(value).ok()?;
     match block.kind.as_str() {
         "text" => said(&block.text?),
-        "tool_result" => {
-            let lines = result_lines(&block.content);
-            Some(ChatItem::Result {
-                id: block.tool_use_id?,
-                failed: block.is_error.unwrap_or(false),
-                summary: lines
-                    .iter()
-                    .find(|line| !line.trim().is_empty())
-                    .map(|line| clip(line.trim(), DETAIL_MAX_CHARS))
-                    .unwrap_or_default(),
-                body: body(lines.iter().map(String::as_str)),
-            })
-        }
+        "tool_result" => Some(result(
+            block.tool_use_id?,
+            block.is_error.unwrap_or(false),
+            &result_lines(&block.content),
+            patch.to_vec(),
+        )),
         _ => None,
     }
 }
@@ -279,13 +532,18 @@ fn assistant_item(value: Value) -> Option<ChatItem> {
         "text" => {
             let text = block.text?;
             let text = text.trim();
-            (!text.is_empty()).then(|| ChatItem::Text { text: clip(text, TEXT_MAX_CHARS) })
+            (!text.is_empty()).then(|| ChatItem::Text { text: clip(text, TEXT_MAX_CHARS), at: None })
+        }
+        "tool_use" if block.name.as_deref() == Some(HANDBACK_TOOL) => {
+            let text = block.input.get(HANDBACK_FIELD).and_then(Value::as_str)?.trim();
+            (!text.is_empty()).then(|| ChatItem::Text { text: clip(text, TEXT_MAX_CHARS), at: None })
         }
         "tool_use" => Some(ChatItem::Step {
             id: block.id?,
             tool: block.name?,
             detail: detail(&block.input),
             body: step_body(&block.input),
+            at: None,
         }),
         _ => None,
     }
@@ -427,43 +685,55 @@ mod tests {
         assert_eq!(
             page.items,
             vec![
-                ChatItem::User { text: "Fix the flaky holder e2e test on mac".into() },
+                ChatItem::User { at: None, text: "Fix the flaky holder e2e test on mac".into() },
                 ChatItem::Step {
+                    at: None,
                     id: "t1".into(),
                     tool: "Read".into(),
                     detail: "tests/holder_e2e.rs".into(),
                     body: vec![]
                 },
                 ChatItem::Result {
+                    at: None,
                     id: "t1".into(),
                     failed: false,
                     summary: "1 use std::fs;".into(),
-                    body: vec!["".into(), "  1 use std::fs;".into(), "  2 fn main() {}".into()]
+                    body: vec!["".into(), "  1 use std::fs;".into(), "  2 fn main() {}".into()],
+                    patch: vec![],
                 },
-                ChatItem::Text { text: "The test reads the runtime file before the holder writes it.".into() },
+                ChatItem::Text {
+                    at: None,
+                    text: "The test reads the runtime file before the holder writes it.".into()
+                },
                 ChatItem::Step {
+                    at: None,
                     id: "t2".into(),
                     tool: "Edit".into(),
                     detail: "tests/holder_e2e.rs".into(),
                     body: vec!["- sleep(500);".into(), "- read()".into(), "+ wait_for(&path)".into()],
                 },
                 ChatItem::Result {
+                    at: None,
                     id: "t2".into(),
                     failed: false,
                     summary: "The file has been updated".into(),
-                    body: vec!["The file has been updated".into()]
+                    body: vec!["The file has been updated".into()],
+                    patch: vec![],
                 },
                 ChatItem::Step {
+                    at: None,
                     id: "t3".into(),
                     tool: "Bash".into(),
                     detail: "cargo test --test holder_e2e".into(),
                     body: vec!["cargo test --test holder_e2e".into()]
                 },
                 ChatItem::Result {
+                    at: None,
                     id: "t3".into(),
                     failed: true,
                     summary: "error: test failed".into(),
-                    body: vec!["error: test failed".into()]
+                    body: vec!["error: test failed".into()],
+                    patch: vec![],
                 },
             ]
         );
@@ -517,7 +787,7 @@ mod tests {
         ]
         .concat();
         let page = read_claude(&transcript(&dir, &text), 0);
-        assert_eq!(page.items, vec![ChatItem::User { text: "really typed".into() }]);
+        assert_eq!(page.items, vec![ChatItem::User { at: None, text: "really typed".into() }]);
     }
 
     #[test]
@@ -526,12 +796,15 @@ mod tests {
         let first = user("one");
         let path = transcript(&dir, &format!("{first}{}", &says("half a li")[..20]));
         let page = read_claude(&path, 0);
-        assert_eq!(page.items, vec![ChatItem::User { text: "one".into() }]);
+        assert_eq!(page.items, vec![ChatItem::User { at: None, text: "one".into() }]);
         assert_eq!(page.next, first.len() as u64, "a line still being written waits for the next read");
 
         fs::write(&path, format!("{first}{}{}", says("two"), user("three"))).unwrap();
         let more = read_claude(&path, page.next);
-        assert_eq!(more.items, vec![ChatItem::Text { text: "two".into() }, ChatItem::User { text: "three".into() }]);
+        assert_eq!(
+            more.items,
+            vec![ChatItem::Text { at: None, text: "two".into() }, ChatItem::User { at: None, text: "three".into() }]
+        );
         assert!(!more.reset);
 
         let same = read_claude(&path, more.next);
@@ -540,7 +813,7 @@ mod tests {
         fs::write(&path, user("a new file")).unwrap();
         let again = read_claude(&path, more.next);
         assert!(again.reset, "a transcript that shrank is read again from its start");
-        assert_eq!(again.items, vec![ChatItem::User { text: "a new file".into() }]);
+        assert_eq!(again.items, vec![ChatItem::User { at: None, text: "a new file".into() }]);
     }
 
     #[test]
@@ -561,9 +834,85 @@ mod tests {
             "a page never outgrows what a phone should receive at once"
         );
         assert_eq!(page.next, fs::metadata(path).unwrap().len());
-        let ChatItem::Text { text } = page.items.last().unwrap() else { panic!("a text ends it") };
+        let ChatItem::Text { text, .. } = page.items.last().unwrap() else { panic!("a text ends it") };
         assert!(text.starts_with(&format!("message {} ", lines - 1)));
-        assert!(page.items.iter().all(|item| matches!(item, ChatItem::Text { text } if text.starts_with("message "))));
+        assert!(
+            page.items.iter().all(|item| matches!(item, ChatItem::Text { text, .. } if text.starts_with("message ")))
+        );
+    }
+
+    #[test]
+    fn earlier_pages_walk_back_to_the_first_message_without_gaps_or_repeats() {
+        let dir = temp_dir("earlier");
+        let filler = "x".repeat(900);
+        let text: String = (0..1_500).map(|index| says(&format!("message {index} {filler}"))).collect();
+        let path = &transcript(&dir, &text);
+        let number = |item: &ChatItem| match item {
+            ChatItem::Text { text, .. } => text.split(' ').nth(1).unwrap().parse::<usize>().unwrap(),
+            _ => panic!("a text"),
+        };
+        let last = read_claude(path, 0);
+        let (mut start, mut seen) = (last.start, last.items.iter().map(number).collect::<Vec<_>>());
+        let mut pages = 0;
+        while start > 0 {
+            let page = read_before(path, Log::Claude, start);
+            assert!(page.items.len() <= MAX_ITEMS && page.start < start);
+            seen.splice(0..0, page.items.iter().map(number));
+            start = page.start;
+            pages += 1;
+            assert!(pages < 100);
+        }
+        assert_eq!(seen, (0..1_500).collect::<Vec<_>>());
+        assert_eq!(read_before(path, Log::Claude, 0), ChatPage::default());
+    }
+
+    #[test]
+    fn a_page_that_does_not_fit_continues_where_it_stopped() {
+        let dir = temp_dir("forward");
+        let filler = "x".repeat(900);
+        let first = says("first");
+        let more: String = (0..600).map(|index| says(&format!("message {index} {filler}"))).collect();
+        let path = &transcript(&dir, &format!("{first}{more}"));
+        let len = fs::metadata(path).unwrap().len();
+        let (mut from, mut count) = (first.len() as u64, 0);
+        while from < len {
+            let page = read_claude(path, from);
+            assert!(page.next > from && !page.reset);
+            count += page.items.len();
+            from = page.next;
+        }
+        assert_eq!(count, 600);
+    }
+
+    #[test]
+    fn an_edit_carries_its_line_numbers_and_every_item_the_time_it_happened() {
+        let dir = temp_dir("patch");
+        let edited = line(serde_json::json!({
+            "type": "user", "timestamp": "2026-01-02T03:04:05.000Z",
+            "message": { "content": [{ "type": "tool_result", "tool_use_id": "t1", "content": "ok" }] },
+            "toolUseResult": { "structuredPatch": [{ "oldStart": 7, "newStart": 7, "lines": [" a", "-b", "+c", "+d"] }] },
+        }));
+        let page = read_claude(&transcript(&dir, &edited), 0);
+        let ChatItem::Result { patch, at, .. } = &page.items[0] else { panic!("a result") };
+        assert_eq!(patch.iter().map(|line| line.at).collect::<Vec<_>>(), [7, 8, 8, 9]);
+        assert_eq!(*at, rfc3339_to_ms("2026-01-02T03:04:05.000Z"));
+    }
+
+    #[test]
+    fn only_calls_without_a_result_are_pending_and_a_new_request_closes_them() {
+        let dir = temp_dir("pending");
+        let ran = [
+            uses("t1", "Bash", serde_json::json!({ "command": "ls" })),
+            returns("t1", serde_json::json!("ok"), false),
+            uses("t2", "Agent", serde_json::json!({ "description": "x" })),
+            uses("t3", "Edit", serde_json::json!({ "file_path": "a.rs", "old_string": "a", "new_string": "b" })),
+        ]
+        .concat();
+        let pending = pending_calls(&transcript(&dir, &ran));
+        assert_eq!(pending.iter().map(|call| call.tool.as_str()).collect::<Vec<_>>(), ["Edit"]);
+        assert_eq!(pending[0].body, ["- a", "+ b"]);
+        assert!(pending_calls(&transcript(&dir, &format!("{ran}{}", user("never mind")))).is_empty());
+        assert!(pending_calls(&dir.join("missing.jsonl")).is_empty());
     }
 
     #[test]
@@ -577,7 +926,7 @@ mod tests {
         ]
         .concat();
         let page = read_claude(&transcript(&dir, &text), 0);
-        let ChatItem::Text { text } = &page.items[0] else { panic!("a text") };
+        let ChatItem::Text { text, .. } = &page.items[0] else { panic!("a text") };
         assert_eq!(text.chars().count(), TEXT_MAX_CHARS);
         assert!(text.ends_with('…'));
         let ChatItem::Result { body, summary, .. } = &page.items[2] else { panic!("a result") };
@@ -604,12 +953,14 @@ mod tests {
             page.items,
             vec![
                 ChatItem::Step {
+                    at: None,
                     id: "t1".into(),
                     tool: "TodoWrite".into(),
                     detail: String::new(),
                     body: vec!["✓ Read the test".into(), "› Fix it".into(), "· Run it".into()]
                 },
                 ChatItem::Step {
+                    at: None,
                     id: "t2".into(),
                     tool: "Write".into(),
                     detail: "notes.md".into(),
@@ -651,7 +1002,7 @@ mod tests {
             seen.extend(page.items);
         }
         assert_eq!(from, fs::metadata(&path).unwrap().len());
-        assert_eq!(seen, vec![ChatItem::Text { text: "after".into() }]);
+        assert_eq!(seen, vec![ChatItem::Text { at: None, text: "after".into() }]);
     }
 
     #[test]

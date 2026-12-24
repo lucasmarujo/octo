@@ -4,13 +4,14 @@ use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use serde::Deserialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::chat::{self, Log};
 use crate::fsutil;
 use crate::holder::nested::{ClaudeSession, claude_sessions_among, descendants};
-use crate::launch::{find_codex_session, is_safe_session_id, recent_codex_rollouts};
+use crate::launch::{codex_rollout, find_codex_session, is_safe_session_id, recent_codex_rollouts};
 use crate::model::{AgentId, AgentKind, AgentRecord, AgentState, NestedAgent};
 use crate::util::is_uuid;
 
@@ -38,13 +39,32 @@ const CODEX_FINISHED_EVENTS: &[&str] = &["task_complete", "turn_aborted", "shutd
 const SUMMARY_FIELDS: &[&str] =
     &["description", "command", "cmd", "file_path", "pattern", "query", "url", "path", "prompt"];
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum SubagentState {
+    #[default]
+    Working,
+    Done,
+    Stopped,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Subagent {
     pub id: String,
+    pub call: String,
+    pub state: SubagentState,
+    pub ended_at_ms: Option<u64>,
     pub role: String,
     pub description: String,
     pub activity: String,
+    pub result: String,
     pub started_at_ms: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Transcript {
+    pub path: PathBuf,
+    pub log: Log,
 }
 
 fn most_recent(mut subagents: Vec<Subagent>) -> Vec<Subagent> {
@@ -89,6 +109,7 @@ pub fn parent_of(
 struct Tail {
     finished: bool,
     activity: String,
+    result: String,
 }
 
 struct CachedTail {
@@ -133,6 +154,8 @@ struct ClaudeMeta {
     agent_type: Option<String>,
     description: Option<String>,
     request_shape: Option<String>,
+    tool_use_id: Option<String>,
+    finished: bool,
 }
 
 #[derive(Deserialize, Default)]
@@ -185,7 +208,10 @@ struct CodexSessionMeta {
 #[derive(Deserialize, Default, Clone)]
 #[serde(default)]
 struct CodexSpawn {
+    #[serde(skip)]
+    thread_id: String,
     parent_thread_id: String,
+    agent_path: Option<String>,
     agent_nickname: Option<String>,
     agent_role: Option<String>,
 }
@@ -211,6 +237,13 @@ pub struct SubagentWatcher {
     tails: HashMap<PathBuf, CachedTail>,
     codex_rollouts: HashMap<String, Option<PathBuf>>,
     models: HashMap<PathBuf, CachedModel>,
+    steps: HashMap<PathBuf, (u64, usize)>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Reach {
+    Running,
+    All,
 }
 
 impl SubagentWatcher {
@@ -222,8 +255,8 @@ impl SubagentWatcher {
         let mut found = BTreeMap::new();
         for parent in parents {
             let subagents = match parent.kind {
-                AgentKind::Claude => self.claude(parent, now),
-                AgentKind::Codex => self.codex(parent, now),
+                AgentKind::Claude => self.claude(parent, now, Reach::Running),
+                AgentKind::Codex => self.codex(parent, now, Reach::Running),
                 AgentKind::Kilo
                 | AgentKind::Opencode
                 | AgentKind::Antigravity
@@ -251,6 +284,78 @@ impl SubagentWatcher {
             self.codex_threads.clear();
         }
         found
+    }
+
+    pub fn history(&mut self, parent: &Parent, now: u64) -> Vec<Subagent> {
+        if self.tails.len() > MAX_CACHE_ENTRIES {
+            self.tails.clear();
+        }
+        match parent.kind {
+            AgentKind::Claude => most_recent(self.claude(parent, now, Reach::All)),
+            AgentKind::Codex => most_recent(self.codex(parent, now, Reach::All)),
+            _ => Vec::new(),
+        }
+    }
+
+    pub fn conversation(&mut self, parent: &Parent) -> Option<(String, Transcript)> {
+        match parent.kind {
+            AgentKind::Claude => {
+                let session = self.claude_session(parent)?;
+                let path = chat::claude_transcript(self.claude_home.as_deref()?, &parent.cwd, &session)?;
+                Some((session, Transcript { path, log: Log::Claude }))
+            }
+            AgentKind::Codex => {
+                let home = self.codex_home.clone()?;
+                let thread = self.codex_thread(parent, &home).filter(|id| is_safe_session_id(id))?;
+                let path = match self.codex_rollouts.get(&thread).cloned().flatten() {
+                    Some(path) => path,
+                    None => {
+                        let path = codex_rollout(&home, &thread)?;
+                        self.codex_rollouts.insert(thread.clone(), Some(path.clone()));
+                        path
+                    }
+                };
+                let log = Log::of_codex(&path);
+                Some((thread, Transcript { path, log }))
+            }
+            _ => None,
+        }
+    }
+
+    pub fn transcript(&mut self, parent: &Parent, subagent: &str) -> Option<Transcript> {
+        if !is_safe_session_id(subagent) {
+            return None;
+        }
+        match parent.kind {
+            AgentKind::Claude => {
+                let name = format!("{CLAUDE_TRANSCRIPT_PREFIX}{subagent}{CLAUDE_TRANSCRIPT_SUFFIX}");
+                let sessions = self.claude_sessions(parent);
+                sessions.into_iter().find_map(|session| {
+                    let cwd = session.cwd.unwrap_or_else(|| parent.cwd.clone());
+                    let path = self.claude_dir(&session.session_id, &cwd)?.join(&name);
+                    path.is_file().then_some(Transcript { path, log: Log::ClaudeSubagent })
+                })
+            }
+            AgentKind::Codex => {
+                let home = self.codex_home.clone()?;
+                let thread = self.codex_thread(parent, &home)?;
+                let path = codex_rollout(&home, subagent)?;
+                let spawn = self.codex_spawns.entry(path.clone()).or_insert_with_key(|p| codex_spawn(p)).clone()?;
+                (spawn.parent_thread_id == thread).then(|| Transcript { log: Log::of_codex(&path), path })
+            }
+            _ => None,
+        }
+    }
+
+    pub fn steps(&mut self, transcript: &Transcript) -> usize {
+        if self.steps.len() > MAX_CACHE_ENTRIES {
+            self.steps.clear();
+        }
+        let len = fs::metadata(&transcript.path).map_or(0, |meta| meta.len());
+        let (from, known) = self.steps.get(&transcript.path).copied().filter(|(at, _)| *at <= len).unwrap_or_default();
+        let (at, more) = chat::count_steps(&transcript.path, transcript.log, from);
+        self.steps.insert(transcript.path.clone(), (at, known + more));
+        known + more
     }
 
     pub fn models(&mut self, parents: &[Parent]) -> BTreeMap<AgentId, String> {
@@ -360,7 +465,7 @@ impl SubagentWatcher {
         claude_sessions_among(home, &descendants(pid))
     }
 
-    fn claude(&mut self, parent: &Parent, now: u64) -> Vec<Subagent> {
+    fn claude_sessions(&self, parent: &Parent) -> Vec<ClaudeSession> {
         let mut sessions: Vec<ClaudeSession> = self
             .claude_session(parent)
             .map(|session_id| ClaudeSession { session_id, cwd: None, busy: parent.busy })
@@ -371,10 +476,14 @@ impl SubagentWatcher {
                 sessions.push(session);
             }
         }
+        sessions
+    }
+
+    fn claude(&mut self, parent: &Parent, now: u64, reach: Reach) -> Vec<Subagent> {
         let mut found: Vec<Subagent> = Vec::new();
-        for session in sessions {
+        for session in self.claude_sessions(parent) {
             let cwd = session.cwd.clone().unwrap_or_else(|| parent.cwd.clone());
-            for subagent in self.claude_in_session(&session.session_id, &cwd, session.busy, now) {
+            for subagent in self.claude_in_session(&session.session_id, &cwd, session.busy, now, reach) {
                 if !found.iter().any(|known| known.id == subagent.id) {
                     found.push(subagent);
                 }
@@ -383,40 +492,65 @@ impl SubagentWatcher {
         found
     }
 
-    fn claude_in_session(&mut self, session_id: &str, cwd: &Path, busy: bool, now: u64) -> Vec<Subagent> {
+    fn claude_in_session(&mut self, session_id: &str, cwd: &Path, busy: bool, now: u64, reach: Reach) -> Vec<Subagent> {
         let Some(dir) = self.claude_dir(session_id, cwd) else { return Vec::new() };
         let Ok(entries) = fs::read_dir(&dir) else { return Vec::new() };
+        let mut files: Vec<(String, PathBuf, (u64, u64, u64))> = entries
+            .flatten()
+            .filter_map(|entry| {
+                let name = entry.file_name().to_str()?.to_string();
+                let id = name.strip_prefix(CLAUDE_TRANSCRIPT_PREFIX)?.strip_suffix(CLAUDE_TRANSCRIPT_SUFFIX)?;
+                Some((id.to_string(), entry.path(), stamp(&entry.path())?))
+            })
+            .filter(|(_, _, (_, modified, _))| {
+                reach == Reach::All || now.saturating_sub(*modified) <= SUBAGENT_STALE_MS
+            })
+            .collect();
+        if reach == Reach::All {
+            files.sort_by_key(|(_, _, (_, _, created))| *created);
+            files.drain(..files.len().saturating_sub(MAX_SUBAGENTS));
+        }
         let mut found = Vec::new();
-        for entry in entries.flatten() {
-            let path = entry.path();
-            let Some(name) = entry.file_name().to_str().map(str::to_string) else { continue };
-            let Some(id) =
-                name.strip_prefix(CLAUDE_TRANSCRIPT_PREFIX).and_then(|n| n.strip_suffix(CLAUDE_TRANSCRIPT_SUFFIX))
-            else {
-                continue;
-            };
-            let Some((len, modified, created)) = stamp(&path) else { continue };
-            if now.saturating_sub(modified) > SUBAGENT_STALE_MS {
-                continue;
-            }
-            let meta_path = dir.join(format!("{CLAUDE_TRANSCRIPT_PREFIX}{id}{CLAUDE_META_SUFFIX}"));
-            let meta = self.claude_metas.entry(meta_path).or_insert_with_key(|p| read_json(p)).clone();
-            if !busy && meta.request_shape.as_deref() != Some(CLAUDE_BACKGROUND_SHAPE) {
+        for (id, path, (len, modified, created)) in files {
+            let meta = self.claude_meta(&dir.join(format!("{CLAUDE_TRANSCRIPT_PREFIX}{id}{CLAUDE_META_SUFFIX}")));
+            let stale = now.saturating_sub(modified) > SUBAGENT_STALE_MS;
+            let alone = !busy && meta.request_shape.as_deref() != Some(CLAUDE_BACKGROUND_SHAPE);
+            if reach == Reach::Running && alone {
                 continue;
             }
             let tail = self.tail(&path, len, modified, claude_tail);
-            if tail.finished {
+            let state = match (tail.finished, stale || alone) {
+                (true, _) => SubagentState::Done,
+                (false, true) => SubagentState::Stopped,
+                (false, false) => SubagentState::Working,
+            };
+            if reach == Reach::Running && state != SubagentState::Working {
                 continue;
             }
             found.push(Subagent {
-                id: id.to_string(),
+                id,
+                call: meta.tool_use_id.unwrap_or_default(),
+                state,
+                ended_at_ms: (state != SubagentState::Working).then_some(modified),
                 role: meta.agent_type.unwrap_or_else(|| CLAUDE_DEFAULT_ROLE.to_string()),
                 description: single_line(&meta.description.unwrap_or_default()),
                 activity: tail.activity,
+                result: if state == SubagentState::Done { tail.result } else { String::new() },
                 started_at_ms: created,
             });
         }
         found
+    }
+
+    fn claude_meta(&mut self, path: &Path) -> ClaudeMeta {
+        if let Some(known) = self.claude_metas.get(path) {
+            return known.clone();
+        }
+        let meta: ClaudeMeta = read_json(path);
+        if meta.agent_type.is_some() {
+            self.claude_metas.insert(path.to_path_buf(), meta.clone());
+        }
+        meta
     }
 
     fn codex_thread(&mut self, parent: &Parent, codex_home: &Path) -> Option<String> {
@@ -435,27 +569,40 @@ impl SubagentWatcher {
         Some(id)
     }
 
-    fn codex(&mut self, parent: &Parent, now: u64) -> Vec<Subagent> {
+    fn codex(&mut self, parent: &Parent, now: u64, reach: Reach) -> Vec<Subagent> {
         let Some(codex_home) = self.codex_home.clone() else { return Vec::new() };
         let Some(thread) = self.codex_thread(parent, &codex_home).filter(|id| is_safe_session_id(id)) else {
             return Vec::new();
         };
         let mut found = Vec::new();
-        let since = now.saturating_sub(SUBAGENT_STALE_MS).max(parent.created_at_ms);
+        let since = match reach {
+            Reach::Running => now.saturating_sub(SUBAGENT_STALE_MS).max(parent.created_at_ms),
+            Reach::All => parent.created_at_ms,
+        };
         for path in recent_codex_rollouts(&codex_home, since) {
             let spawn = self.codex_spawns.entry(path.clone()).or_insert_with_key(|p| codex_spawn(p)).clone();
             let Some(spawn) = spawn.filter(|s| s.parent_thread_id == thread) else { continue };
             let Some((len, modified, created)) = stamp(&path) else { continue };
             let tail = self.tail(&path, len, modified, codex_tail);
-            if tail.finished {
+            let stale = now.saturating_sub(modified) > SUBAGENT_STALE_MS;
+            let state = match (tail.finished, stale) {
+                (true, _) => SubagentState::Done,
+                (false, true) => SubagentState::Stopped,
+                (false, false) => SubagentState::Working,
+            };
+            if reach == Reach::Running && state != SubagentState::Working {
                 continue;
             }
-            let id = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+            let named = spawn.agent_path.as_deref().and_then(|path| path.rsplit('/').next()).map(str::to_string);
             found.push(Subagent {
-                id,
-                role: spawn.agent_role.unwrap_or_else(|| CODEX_DEFAULT_ROLE.to_string()),
+                id: spawn.thread_id.clone(),
+                call: spawn.thread_id,
+                state,
+                ended_at_ms: (state != SubagentState::Working).then_some(modified),
+                role: spawn.agent_role.or(named).unwrap_or_else(|| CODEX_DEFAULT_ROLE.to_string()),
                 description: spawn.agent_nickname.unwrap_or_default(),
                 activity: tail.activity,
+                result: if state == SubagentState::Done { tail.result } else { String::new() },
                 started_at_ms: created,
             });
         }
@@ -513,6 +660,10 @@ fn single_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(ACTIVITY_MAX_CHARS).collect()
 }
 
+fn first_line(text: &str) -> String {
+    single_line(text.lines().find(|line| !line.trim().is_empty()).unwrap_or_default())
+}
+
 fn field_text(value: &Value) -> Option<String> {
     match value {
         Value::String(text) => Some(text.clone()),
@@ -544,13 +695,18 @@ fn claude_tail(text: &str) -> Tail {
         };
         for block in blocks {
             match (block.kind.as_str(), block.name, block.text) {
-                ("tool_use", Some(name), _) if name == CLAUDE_HANDBACK_TOOL => tail.finished = true,
+                ("tool_use", Some(name), _) if name == CLAUDE_HANDBACK_TOOL => {
+                    tail.finished = true;
+                    let said = block.input.get(chat::HANDBACK_FIELD).and_then(Value::as_str).unwrap_or_default();
+                    tail.result = first_line(said);
+                }
                 ("tool_use", Some(name), _) => {
                     tail.finished = false;
                     tail.activity = summarize(&name, &block.input);
                 }
                 ("text", _, Some(text)) if !text.trim().is_empty() => {
-                    tail.activity = single_line(text.lines().find(|l| !l.trim().is_empty()).unwrap_or_default());
+                    tail.activity = first_line(&text);
+                    tail.result = tail.activity.clone();
                 }
                 _ => {}
             }
@@ -588,7 +744,9 @@ fn codex_spawn(path: &Path) -> Option<CodexSpawn> {
     }
     let meta: CodexSessionMeta = serde_json::from_value(line.payload).ok()?;
     let spawn = meta.source.get("subagent")?.get("thread_spawn")?.clone();
-    serde_json::from_value::<CodexSpawn>(spawn).ok().filter(|s| !s.parent_thread_id.is_empty() && !meta.id.is_empty())
+    let spawn = serde_json::from_value::<CodexSpawn>(spawn).ok()?;
+    let known = !spawn.parent_thread_id.is_empty() && !meta.id.is_empty();
+    known.then_some(CodexSpawn { thread_id: meta.id, ..spawn })
 }
 
 fn codex_tail(text: &str) -> Tail {
@@ -601,7 +759,8 @@ fn codex_tail(text: &str) -> Tail {
             ("event_msg", kind) if CODEX_FINISHED_EVENTS.contains(&kind) => tail.finished = true,
             ("event_msg", "agent_message") => {
                 if let Some(message) = payload.message.filter(|m| !m.trim().is_empty()) {
-                    tail.activity = single_line(message.lines().find(|l| !l.trim().is_empty()).unwrap_or_default());
+                    tail.activity = first_line(&message);
+                    tail.result = tail.activity.clone();
                 }
             }
             ("response_item", "function_call" | "custom_tool_call") => {
@@ -733,13 +892,95 @@ mod tests {
     }
 
     #[test]
+    fn the_history_keeps_finished_subagents_and_opens_only_those_of_the_agent() {
+        let t = tree("history");
+        let home = t.0.join("claude-home");
+        let cwd = t.0.join("work");
+        fs::create_dir_all(&cwd).unwrap();
+        let session = home.join("projects").join(claude_project_slug(&cwd)).join(SESSION);
+        write(&session.with_extension("jsonl"), "");
+        let dir = session.join("subagents");
+        let meta = |call: &str| serde_json::json!({"agentType":"Explore","toolUseId":call});
+        claude_subagent(&dir, "a1", meta("t1"), &[tool_use("Read", Value::Null)]);
+        let handed = serde_json::json!({"message":"\nFound 6 files\nmore"});
+        claude_subagent(
+            &dir,
+            "a2",
+            meta("t2"),
+            &[tool_use("Grep", Value::Null), tool_use(CLAUDE_HANDBACK_TOOL, handed)],
+        );
+        write(&home.join("projects").join("secret.jsonl"), "{}");
+        let mut watcher = SubagentWatcher::new(Some(home), None);
+        let parent = claude_parent(&cwd, true);
+        let mut found = watcher.history(&parent, crate::util::now_ms());
+        found.sort_by(|a, b| a.id.cmp(&b.id));
+        assert_eq!(
+            found.iter().map(|sub| sub.state).collect::<Vec<_>>(),
+            [SubagentState::Working, SubagentState::Done]
+        );
+        assert_eq!((found[1].call.as_str(), found[1].result.as_str()), ("t2", "Found 6 files"));
+        assert_eq!((found[0].ended_at_ms, found[1].ended_at_ms.is_some()), (None, true));
+        let idle = watcher.history(&claude_parent(&cwd, false), crate::util::now_ms());
+        assert!(idle.iter().any(|sub| sub.id == "a1" && sub.state == SubagentState::Stopped));
+
+        let transcript = watcher.transcript(&parent, "a2").unwrap();
+        assert_eq!((transcript.log, transcript.path), (Log::ClaudeSubagent, dir.join("agent-a2.jsonl")));
+        for strange in ["../../secret", "..\\..\\secret", "a9", "", "a2.jsonl"] {
+            assert_eq!(watcher.transcript(&parent, strange), None, "{strange}");
+        }
+        let (current, conversation) = watcher.conversation(&parent).unwrap();
+        assert_eq!((current.as_str(), conversation.log), (SESSION, Log::Claude));
+    }
+
+    #[test]
+    fn steps_of_a_subagent_are_counted_from_where_the_last_count_stopped() {
+        let t = tree("steps");
+        let path = t.0.join("agent-a.jsonl");
+        let step = || serde_json::json!({"type":"assistant","isSidechain":true,"message":{"content":[{"type":"tool_use","id":"x","name":"Read","input":{}}]}});
+        write(&path, &lines(&[step(), step()]));
+        let transcript = Transcript { path: path.clone(), log: Log::ClaudeSubagent };
+        let mut watcher = SubagentWatcher::default();
+        assert_eq!(watcher.steps(&transcript), 2);
+        let mut file = fs::OpenOptions::new().append(true).open(&path).unwrap();
+        std::io::Write::write_all(&mut file, lines(&[step()]).as_bytes()).unwrap();
+        drop(file);
+        assert_eq!(watcher.steps(&transcript), 3);
+        write(&path, &lines(&[step()]));
+        assert_eq!(watcher.steps(&transcript), 1, "a rewritten log is counted again");
+    }
+
+    #[test]
+    fn a_codex_subagent_opens_only_from_the_thread_that_started_it() {
+        let t = tree("codex-history");
+        let codex = t.0.join("codex-home");
+        let now = crate::util::now_ms();
+        let day = codex.join("sessions").join("2026").join("01").join("02");
+        codex_rollout(&day, "a-parent-1", &[session_meta("parent-1", Value::String("cli".into()))]);
+        codex_rollout(&day, "b-child-1", &[session_meta("child-1", spawned_by("parent-1")), event("task_complete")]);
+        codex_rollout(&day, "c-child-9", &[session_meta("child-9", spawned_by("someone-else"))]);
+        let parent = Parent {
+            id: 3,
+            kind: AgentKind::Codex,
+            conversation_id: Some("parent-1".into()),
+            cwd: PathBuf::from("/work"),
+            created_at_ms: now,
+            busy: false,
+            pid: None,
+        };
+        let mut watcher = SubagentWatcher::new(None, Some(codex));
+        assert_eq!(watcher.transcript(&parent, "child-1").map(|found| found.log), Some(Log::CodexClassic));
+        assert_eq!(watcher.transcript(&parent, "child-9"), None, "the child of another agent stays closed");
+        assert_eq!(watcher.conversation(&parent).map(|(thread, _)| thread).as_deref(), Some("parent-1"));
+    }
+
+    #[test]
     fn a_long_list_of_subagents_keeps_the_most_recent_in_the_order_they_started() {
         let subagent = |started_at_ms: u64| Subagent {
             id: format!("a{started_at_ms}"),
             role: "Explore".into(),
             description: String::new(),
-            activity: String::new(),
             started_at_ms,
+            ..Subagent::default()
         };
         let total = u64::try_from(MAX_SUBAGENTS).unwrap() + 3;
         let kept = most_recent((1..=total).rev().map(subagent).collect());
@@ -1025,7 +1266,7 @@ mod tests {
         let mut watcher = SubagentWatcher::new(None, Some(codex));
         let found = watcher.scan(std::slice::from_ref(&first), now);
         assert_eq!(found[&9].len(), 1);
-        assert!(found[&9][0].id.ends_with("b-first-child"), "{:?}", found[&9]);
+        assert!(found[&9][0].id == "child-1", "{:?}", found[&9]);
 
         codex_rollout(&day, "c-second", &[session_meta("second-1", Value::String("cli".into()))]);
         codex_rollout(
@@ -1036,7 +1277,7 @@ mod tests {
         let second = Parent { created_at_ms: now, ..first };
         let found = watcher.scan(&[second], now);
         assert_eq!(found[&9].len(), 1);
-        assert!(found[&9][0].id.ends_with("d-second-child"), "{:?}", found[&9]);
+        assert!(found[&9][0].id == "child-2", "{:?}", found[&9]);
     }
 
     #[test]

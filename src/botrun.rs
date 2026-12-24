@@ -498,7 +498,8 @@ mod tests {
         assert_eq!(answer.usage[0].1.output, 1396);
         let spent = spent(&answer, 5);
         assert_eq!((spent.len(), spent[0].counts.cache_read), (1, 81853));
-        let asking = crate::bots::Asking { at: 1, chat: true, session: "s".into(), asked: answer.denied.clone() };
+        let asking =
+            crate::bots::Asking { at: 1, chat: true, session: "s".into(), asked: answer.denied.clone(), folder: None };
         assert_eq!(asking.request(), "Write: C:\\w\\a.txt\nBash: ls");
         assert!(approved(&answer.denied).contains("Write (C:\\w\\a.txt); Bash (ls)"));
     }

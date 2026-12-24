@@ -3,6 +3,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Deserializer, Serialize};
 
+use crate::ask::{Ask, Mode};
 use crate::botchat;
 use crate::botcheck::Check;
 use crate::bots::{self, Autonomy, AvatarStyle, Triggers};
@@ -11,6 +12,7 @@ use crate::chat::ChatItem;
 use crate::config::DEFAULT_PLAN_WARN_PERCENT;
 use crate::connectors::connections::ConnectionView;
 use crate::connectors::{ApiKey, Auth, CatalogEntry};
+use crate::flows;
 use crate::folders::{MakeProblem, PlaceKind};
 use crate::groupchat;
 use crate::groups;
@@ -25,6 +27,7 @@ use crate::queue::Queued;
 use crate::routines::{Draft, Missed, Routine, RunResult, RunTrigger, Summary};
 use crate::search::{Hit, Want};
 use crate::spendreport::SpendReport;
+use crate::subagents::{Subagent, SubagentState};
 use crate::templates::Template;
 use crate::tokens::{Breakdown, TokenView};
 use crate::trash;
@@ -242,6 +245,38 @@ pub enum PhoneMsg {
         id: u64,
         change: String,
     },
+    Flows,
+    Flow {
+        id: u64,
+        #[serde(default)]
+        run: Option<u64>,
+    },
+    ReadyFlows,
+    SaveFlow {
+        flow: flows::Change,
+    },
+    UpdateFlow {
+        id: u64,
+        flow: flows::Change,
+    },
+    DeleteFlow {
+        id: u64,
+    },
+    RunFlow {
+        id: u64,
+        #[serde(default)]
+        about: String,
+    },
+    StopFlow {
+        id: u64,
+    },
+    AnswerFlow {
+        id: u64,
+        block: u32,
+        allow: bool,
+        #[serde(default)]
+        note: String,
+    },
     Groups,
     Group {
         id: u64,
@@ -349,7 +384,14 @@ pub enum PhoneMsg {
         name: String,
     },
     Recover {
+        #[serde(default)]
         session: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        agents: Vec<AgentId>,
+    },
+    LeaveLost {
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        agents: Vec<AgentId>,
     },
     Folders {
         path: String,
@@ -397,6 +439,39 @@ pub enum PhoneMsg {
         session: Option<String>,
         #[serde(default)]
         from: u64,
+    },
+    ChatBefore {
+        agent: AgentId,
+        session: String,
+        #[serde(default)]
+        subagent: Option<String>,
+        before: u64,
+    },
+    Subagents {
+        agent: AgentId,
+    },
+    SubagentChat {
+        agent: AgentId,
+        subagent: String,
+        #[serde(default)]
+        from: u64,
+    },
+    Ask {
+        agent: AgentId,
+    },
+    AnswerAsk {
+        agent: AgentId,
+        ask: String,
+        #[serde(default)]
+        option: Option<String>,
+        #[serde(default)]
+        text: Option<String>,
+    },
+    NextMode {
+        agent: AgentId,
+    },
+    Interrupt {
+        agent: AgentId,
     },
     Restart {
         agent: AgentId,
@@ -571,6 +646,23 @@ pub enum PhoneMsg {
 pub struct Push {
     pub token: String,
     pub device: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alerts: Option<PhoneAlerts>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct PhoneAlerts {
+    pub requests: bool,
+    pub finished: bool,
+    pub bots: bool,
+    pub plans: bool,
+}
+
+impl Default for PhoneAlerts {
+    fn default() -> Self {
+        PhoneAlerts { requests: true, finished: true, bots: true, plans: true }
+    }
 }
 
 fn parse_kind(name: &str) -> Option<AgentKind> {
@@ -671,9 +763,40 @@ pub enum BridgeMsg {
     Chat {
         agent: AgentId,
         session: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        start: Option<u64>,
         next: u64,
         reset: bool,
         items: Vec<ChatItem>,
+    },
+    ChatBefore {
+        agent: AgentId,
+        session: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        subagent: Option<String>,
+        before: u64,
+        start: u64,
+        items: Vec<ChatItem>,
+    },
+    Subagents {
+        agent: AgentId,
+        subagents: Vec<SubagentView>,
+    },
+    SubagentChat {
+        agent: AgentId,
+        subagent: String,
+        start: u64,
+        next: u64,
+        reset: bool,
+        steps: usize,
+        items: Vec<ChatItem>,
+    },
+    Ask {
+        agent: AgentId,
+        ask: Option<Ask>,
+        menu: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mode: Option<Mode>,
     },
     Tests {
         agent: AgentId,
@@ -735,6 +858,17 @@ pub enum BridgeMsg {
     },
     BotTemplates {
         templates: Vec<Template>,
+    },
+    Flows {
+        flows: Vec<flows::FlowView>,
+    },
+    Flow {
+        flow: Box<flows::Flow>,
+        run: Option<Box<flows::Run>>,
+        runs: Vec<flows::RunBrief>,
+    },
+    ReadyFlows {
+        flows: Vec<flows::ready::Ready>,
     },
     BotDraft {
         draft: bots::Draft,
@@ -885,6 +1019,8 @@ pub struct Overview {
     #[serde(default)]
     pub routines: Vec<Summary>,
     #[serde(default)]
+    pub flows: Vec<flows::Summary>,
+    #[serde(default)]
     pub profiles: Vec<profiles::Summary>,
     #[serde(default)]
     pub trash: usize,
@@ -985,6 +1121,8 @@ pub struct AgentView {
     pub continued_from: Option<AgentId>,
     #[serde(default)]
     pub continued_in: Option<AgentId>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub left: bool,
     #[serde(default)]
     pub pr: Option<PrView>,
     #[serde(default)]
@@ -1102,6 +1240,10 @@ pub struct BotView {
     #[serde(default)]
     pub unpriced_today: bool,
     #[serde(default)]
+    pub spent_month: u64,
+    #[serde(default)]
+    pub unpriced_month: bool,
+    #[serde(default)]
     pub avatar_seed: String,
     #[serde(default)]
     pub avatar_color: Option<String>,
@@ -1123,6 +1265,8 @@ pub struct BotView {
     pub waiting: Option<AgentId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub asking: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asked_at: Option<u64>,
     #[serde(default)]
     pub last: Option<RunView>,
     #[serde(default)]
@@ -1232,10 +1376,36 @@ pub struct CommitView {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct SubagentView {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub call: String,
+    #[serde(default)]
+    pub state: SubagentState,
     pub role: String,
     pub description: String,
     pub activity: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub result: String,
     pub started_at: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended_at: Option<u64>,
+}
+
+impl SubagentView {
+    pub fn of(subagent: &Subagent) -> Self {
+        Self {
+            id: subagent.id.clone(),
+            call: subagent.call.clone(),
+            state: subagent.state,
+            role: subagent.role.clone(),
+            description: subagent.description.clone(),
+            activity: subagent.activity.clone(),
+            result: subagent.result.clone(),
+            started_at: subagent.started_at_ms,
+            ended_at: subagent.ended_at_ms,
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -1393,7 +1563,11 @@ mod tests {
                     os_version: None,
                     standalone: false,
                     client: Some("c1".into()),
-                    push: Some(Some(Push { token: "ExponentPushToken[abc]".into(), device: "d1".into() })),
+                    push: Some(Some(Push {
+                        token: "ExponentPushToken[abc]".into(),
+                        device: "d1".into(),
+                        alerts: None,
+                    })),
                 },
             ),
             (
@@ -2188,6 +2362,8 @@ mod tests {
             check: Some(Check { command: "./watch.sh".into(), timeout_secs: 60 }),
             spent_today: 120_000,
             unpriced_today: false,
+            spent_month: 0,
+            unpriced_month: false,
             avatar_seed: "fox".into(),
             avatar_color: Some("#3b93f0".into()),
             avatar_style: AvatarStyle::Plush,
@@ -2203,6 +2379,7 @@ mod tests {
             running: false,
             waiting: Some(7),
             asking: Some("Write: a.txt".into()),
+            asked_at: None,
             last: Some(run.clone()),
             history: vec![run],
             created_at: 1,
@@ -2831,12 +3008,26 @@ mod tests {
         let chat = BridgeMsg::Chat {
             agent: 3,
             session: Some("s1".into()),
+            start: None,
             next: 240,
             reset: false,
             items: vec![
-                ChatItem::User { text: "fix it".into() },
-                ChatItem::Step { id: "t1".into(), tool: "Bash".into(), detail: "ls".into(), body: vec!["ls".into()] },
-                ChatItem::Result { id: "t1".into(), failed: true, summary: "no".into(), body: vec![] },
+                ChatItem::User { at: None, text: "fix it".into() },
+                ChatItem::Step {
+                    at: None,
+                    id: "t1".into(),
+                    tool: "Bash".into(),
+                    detail: "ls".into(),
+                    body: vec!["ls".into()],
+                },
+                ChatItem::Result {
+                    at: None,
+                    id: "t1".into(),
+                    failed: true,
+                    summary: "no".into(),
+                    body: vec![],
+                    patch: vec![],
+                },
             ],
         };
         assert_eq!(

@@ -18,7 +18,8 @@ use crate::fsutil;
 use crate::holder;
 use crate::hooks;
 use crate::model::{
-    AgentId, AgentKind, AgentRecord, BotAccess, LaunchSpec, ModelChoice, NewAgent, RuntimeInfo, SavedNested, TestTarget,
+    AgentId, AgentKind, AgentRecord, BotAccess, LaunchSpec, ModelChoice, NewAgent, RuntimeInfo, SavedNested,
+    TestTarget, Worktree,
 };
 use crate::models;
 use crate::nested_resume;
@@ -473,6 +474,22 @@ pub fn recent_codex_rollouts(codex_home: &Path, since_ms: u64) -> Vec<PathBuf> {
         }
     }
     files
+}
+
+pub fn codex_rollout(codex_home: &Path, thread: &str) -> Option<PathBuf> {
+    if !is_safe_session_id(thread) {
+        return None;
+    }
+    let root = codex_home.join("sessions");
+    let suffix = format!("-{thread}.jsonl");
+    let newest_first =
+        |path: PathBuf| sorted_dir_names(&path).into_iter().rev().map(|name| path.join(name)).collect::<Vec<PathBuf>>();
+    newest_first(root)
+        .into_iter()
+        .flat_map(newest_first)
+        .flat_map(newest_first)
+        .flat_map(newest_first)
+        .find(|path| path.file_name().is_some_and(|name| name.to_string_lossy().ends_with(&suffix)))
 }
 
 pub fn find_codex_session(codex_home: &Path, cwd: &Path, since_ms: u64, exclude: &[String]) -> Option<String> {
@@ -1473,6 +1490,22 @@ impl Launcher {
         self.launch_new(record, size, false)
     }
 
+    pub fn create_in_worktree(
+        &self,
+        draft: NewAgent,
+        size: TermSize,
+        bypass: bool,
+        choice: ModelChoice,
+        worktree: Option<Worktree>,
+    ) -> io::Result<AgentRecord> {
+        let mut record = self.store.create_agent(draft)?;
+        record.bypass = bypass;
+        record.model = choice.model;
+        record.access = choice.access;
+        record.worktree = worktree;
+        self.launch_new(record, size, false)
+    }
+
     pub fn create_in_race(
         &self,
         draft: NewAgent,
@@ -1669,6 +1702,7 @@ mod tests {
             tokens: Default::default(),
             profile: None,
             access: None,
+            left: false,
         }
     }
 

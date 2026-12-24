@@ -764,6 +764,7 @@ fn running_subagents_are_listed_under_their_agent_until_they_finish() {
         description: "Map the auth flow".into(),
         activity: "Read · src/auth.rs".into(),
         started_at_ms: now_ms() - 42_000,
+        ..Subagent::default()
     };
     let found = BTreeMap::from([(parent, vec![subagent.clone()]), (stopped, vec![subagent])]);
     scenario.app.handle(AppEvent::Subagents(found));
@@ -1077,6 +1078,7 @@ fn terminals_running_an_agent_are_shown_counted_and_watched_as_that_agent() {
         description: "Map the login flow".into(),
         activity: "Read · src/login.rs".into(),
         started_at_ms: now - 7_000,
+        ..Subagent::default()
     };
     scenario.app.handle(AppEvent::Subagents(BTreeMap::from([(id, vec![subagent])])));
     let screen = text(&render(&mut scenario.app));

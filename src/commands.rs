@@ -20,6 +20,7 @@ mod channel;
 mod connector;
 mod device;
 mod draft;
+pub(crate) mod flow;
 mod group;
 mod local;
 pub(crate) mod manage;
@@ -33,6 +34,7 @@ use channel::ChannelCommand;
 use connector::ConnectorCommand;
 use device::DeviceCommand;
 use draft::Drafting;
+use flow::FlowCommand;
 use group::GroupCommand;
 use local::{AgentsCommand, DefenderCommand, Local, SettingsCommand};
 use manage::{FocusCommand, Listing, MuteCommand, Patch, ProfileCommand, RoutineCommand, ViewCommand};
@@ -223,9 +225,42 @@ pub enum AgentCommand {
         id: AgentId,
         #[arg(long, help = "Conversation id the previous page came from")]
         session: Option<String>,
-        #[arg(long, default_value_t = 0, help = "Items already read")]
+        #[arg(long, default_value_t = 0, help = "Where the previous page ended")]
         from: u64,
+        #[arg(long, requires = "session", conflicts_with = "from", help = "Read the page before this point")]
+        before: Option<u64>,
     },
+    #[command(about = "List the subagents of an agent, finished ones included, or show the conversation of one")]
+    Subagents {
+        id: AgentId,
+        #[arg(help = "Id of a subagent, to read its conversation")]
+        subagent: Option<String>,
+        #[arg(long, default_value_t = 0, requires = "subagent", help = "Where the previous page ended")]
+        from: u64,
+        #[arg(long, requires = "subagent", conflicts_with = "from", help = "Read the page before this point")]
+        before: Option<u64>,
+    },
+    #[command(about = "Show the question or the permission request on an agent's screen")]
+    Ask { id: AgentId },
+    #[command(about = "Answer the question on an agent's screen, only while it is still the same one")]
+    Answer {
+        id: AgentId,
+        #[arg(help = "Id of the question, from `octo agent ask`")]
+        ask: String,
+        #[arg(long, required_unless_present = "text", help = "Number of the option to choose")]
+        option: Option<String>,
+        #[arg(long, help = "What to do instead, or the text of an option that takes one")]
+        text: Option<String>,
+    },
+    #[command(about = "Leave interrupted agents as they are, so nothing asks to recover them again")]
+    Leave {
+        #[arg(required = true)]
+        ids: Vec<AgentId>,
+    },
+    #[command(about = "Switch a Claude agent to its next permission mode, like shift+tab in its terminal")]
+    NextMode { id: AgentId },
+    #[command(about = "Interrupt the turn an agent is working on, keeping the agent alive")]
+    Interrupt { id: AgentId },
     #[command(about = "Show the last lines of several agents' screens")]
     Peek {
         #[arg(required = true)]
@@ -312,7 +347,22 @@ impl AgentCommand {
             },
             AgentCommand::Tests { id } => PhoneMsg::Tests { agent: id },
             AgentCommand::Details { id } => PhoneMsg::Details { agent: id },
-            AgentCommand::Chat { id, session, from } => PhoneMsg::Chat { agent: id, session, from },
+            AgentCommand::Chat { id, session: Some(session), before: Some(before), .. } => {
+                PhoneMsg::ChatBefore { agent: id, session, subagent: None, before }
+            }
+            AgentCommand::Chat { id, session, from, .. } => PhoneMsg::Chat { agent: id, session, from },
+            AgentCommand::Subagents { id, subagent: None, .. } => PhoneMsg::Subagents { agent: id },
+            AgentCommand::Subagents { id, subagent, before: Some(before), .. } => {
+                PhoneMsg::ChatBefore { agent: id, session: String::new(), subagent, before }
+            }
+            AgentCommand::Subagents { id, subagent: Some(subagent), from, .. } => {
+                PhoneMsg::SubagentChat { agent: id, subagent, from }
+            }
+            AgentCommand::Ask { id } => PhoneMsg::Ask { agent: id },
+            AgentCommand::Answer { id, ask, option, text } => PhoneMsg::AnswerAsk { agent: id, ask, option, text },
+            AgentCommand::Leave { ids } => PhoneMsg::LeaveLost { agents: ids },
+            AgentCommand::NextMode { id } => PhoneMsg::NextMode { agent: id },
+            AgentCommand::Interrupt { id } => PhoneMsg::Interrupt { agent: id },
             AgentCommand::Peek { ids, rows } => PhoneMsg::Peek { agents: ids, rows },
             AgentCommand::Compare { id } => PhoneMsg::Compare { agent: id },
             AgentCommand::Pick { id } => PhoneMsg::Pick { agent: id },
@@ -335,7 +385,12 @@ pub enum SessionCommand {
     #[command(about = "Delete a session, moving its agents to the trash")]
     Delete { name: String },
     #[command(about = "Relaunch the interrupted agents of a session, resuming their conversations")]
-    Recover { name: String },
+    Recover {
+        #[arg(required_unless_present = "agents")]
+        name: Option<String>,
+        #[arg(long, value_delimiter = ',', help = "Only these agents, by id")]
+        agents: Vec<AgentId>,
+    },
 }
 
 impl SessionCommand {
@@ -344,7 +399,7 @@ impl SessionCommand {
             SessionCommand::New { name } => PhoneMsg::Session { name },
             SessionCommand::Rename { name, to } => PhoneMsg::RenameSession { name, to },
             SessionCommand::Delete { name } => PhoneMsg::DeleteSession { name },
-            SessionCommand::Recover { name } => PhoneMsg::Recover { session: name },
+            SessionCommand::Recover { name, agents } => PhoneMsg::Recover { session: name.unwrap_or_default(), agents },
         }
     }
 }
@@ -551,6 +606,11 @@ pub enum Remote {
         #[command(subcommand)]
         command: GroupCommand,
     },
+    #[command(about = "Draw steps that Octo runs one by one, with agents, bots, tests and your approval")]
+    Flow {
+        #[command(subcommand)]
+        command: FlowCommand,
+    },
     #[command(about = "Manage scheduled routines")]
     Routine {
         #[command(subcommand)]
@@ -693,6 +753,7 @@ impl Remote {
             Remote::Connector { command } => return command.request(),
             Remote::Channel { command } => return command.request(),
             Remote::Group { command } => return command.request(),
+            Remote::Flow { command } => return command.request(place),
             Remote::Routine { command } => return command.request(place),
             Remote::Profile { command } => return command.request(),
             Remote::View { command } => return Ok(command.request()),
@@ -1044,7 +1105,15 @@ mod tests {
 
     #[test]
     fn session_trash_and_search_commands_map_to_their_requests() {
-        assert_eq!(message(&["session", "recover", "team"]), PhoneMsg::Recover { session: "team".into() });
+        assert_eq!(
+            message(&["session", "recover", "team"]),
+            PhoneMsg::Recover { session: "team".into(), agents: vec![] }
+        );
+        assert_eq!(
+            message(&["session", "recover", "--agents", "3,5"]),
+            PhoneMsg::Recover { session: String::new(), agents: vec![3, 5] }
+        );
+        assert_eq!(message(&["agent", "leave", "3", "5"]), PhoneMsg::LeaveLost { agents: vec![3, 5] });
         assert_eq!(
             message(&["session", "rename", "a", "b"]),
             PhoneMsg::RenameSession { name: "a".into(), to: "b".into() }
@@ -1537,6 +1606,8 @@ mod tests {
             check: None,
             spent_today: 0,
             unpriced_today: false,
+            spent_month: 0,
+            unpriced_month: false,
             avatar_seed: String::new(),
             avatar_color: None,
             avatar_style: crate::bots::AvatarStyle::Flat,
@@ -1549,6 +1620,7 @@ mod tests {
             running: false,
             waiting: None,
             asking: None,
+            asked_at: None,
             last: None,
             history: Vec::new(),
             created_at: 1,

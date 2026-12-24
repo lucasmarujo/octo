@@ -362,6 +362,7 @@ mod tests {
             queue: Vec::new(),
             continued_from: None,
             continued_in: None,
+            left: false,
             pr: None,
             tokens: None,
             routine: None,

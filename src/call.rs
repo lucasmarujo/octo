@@ -13,13 +13,15 @@ use crate::chat::ChatItem;
 use crate::cli::print_json;
 use crate::commands::manage::describe;
 use crate::connectors::connections::ConnectionView;
+use crate::flows::{Flow, Happened, On, Plan, Run, RunBrief, RunState, StepState, What};
 use crate::groupchat;
 use crate::prices::format_usd;
 use crate::pwa::actions;
 use crate::pwa::hub::{Event, Hub};
-use crate::pwa::protocol::{BotView, BridgeMsg, GroupView, PhoneMsg, RunView, Tone, UsageEntry};
+use crate::pwa::protocol::{BotView, BridgeMsg, GroupView, PhoneMsg, RunView, SubagentView, Tone, UsageEntry};
 use crate::routines::{RunResult, RunTrigger};
 use crate::spendreport::{DayRow, SpendReport, Use};
+use crate::subagents::SubagentState;
 use crate::templates::Template;
 use crate::tui::format::duration_short;
 use crate::util::now_ms;
@@ -93,8 +95,8 @@ fn describe_usage(entry: &UsageEntry) -> String {
 
 fn describe_item(item: &ChatItem) -> String {
     match item {
-        ChatItem::User { text } => format!("> {text}"),
-        ChatItem::Text { text } => text.clone(),
+        ChatItem::User { text, .. } => format!("> {text}"),
+        ChatItem::Text { text, .. } => text.clone(),
         ChatItem::Step { tool, detail, .. } => format!("[{tool}] {detail}"),
         ChatItem::Result { failed: true, summary, .. } => format!("  failed: {summary}"),
         ChatItem::Result { summary, .. } => format!("  {summary}"),
@@ -345,6 +347,99 @@ fn print_draft(draft: &bots::Draft, notes: &[String]) {
     notes.iter().for_each(|note| println!("note: {note}"));
 }
 
+fn run_state(state: RunState) -> &'static str {
+    match state {
+        RunState::Running => "running",
+        RunState::Done => "done",
+        RunState::Failed => "failed",
+        RunState::Stopped => "stopped",
+    }
+}
+
+fn step_state(state: StepState) -> &'static str {
+    match state {
+        StepState::Pending => "not started",
+        StepState::Starting | StepState::Running => "running",
+        StepState::Waiting => "waiting for you",
+        StepState::Interrupted => "interrupted, waiting for you",
+        StepState::Passed => "passed",
+        StepState::Failed => "failed",
+        StepState::Skipped => "skipped",
+    }
+}
+
+fn block_name(plan: &Plan, id: u32) -> String {
+    match plan.block(id) {
+        Some(block) if !block.name.is_empty() => format!("{id} {}", block.name),
+        Some(block) => format!("{id} {}", crate::commands::flow::describe(&block.work)),
+        None => id.to_string(),
+    }
+}
+
+fn describe_brief(run: &RunBrief) -> String {
+    let waiting = if run.asking.is_some() { ", waiting for you" } else { "" };
+    let why = if run.why.is_empty() { String::new() } else { format!(": {}", run.why) };
+    format!(
+        "run {} {}{waiting}, {} of {} steps, {}{why}",
+        run.id,
+        run_state(run.state),
+        run.done,
+        run.of,
+        format_usd(run.spent)
+    )
+}
+
+pub fn describe_happened(run: &Run, happened: &Happened) -> String {
+    let what = match happened.what {
+        What::Started => "the run started",
+        What::Began => "started",
+        What::Passed => "passed",
+        What::Failed => "failed",
+        What::WentBack => "went back to",
+        What::Asked => "is waiting for you",
+        What::Approved => "you said yes",
+        What::Denied => "you said no",
+        What::Interrupted => "was interrupted and is waiting for you",
+        What::Again => "runs again",
+        What::Done => "the run finished",
+        What::Broke => "the run failed",
+        What::Stopped => "the run stopped",
+    };
+    let mut parts: Vec<String> = happened.block.map(|block| block_name(&run.plan, block)).into_iter().collect();
+    parts.push(what.to_string());
+    parts.extend(happened.to.map(|block| block_name(&run.plan, block)));
+    let line = parts.join(" ");
+    if happened.note.is_empty() { line } else { format!("{line}: {}", happened.note) }
+}
+
+fn print_flow(flow: &Flow, run: Option<&Run>, runs: &[RunBrief]) {
+    let plan = &flow.draft.plan;
+    let place = if plan.separate { "in a separate folder" } else { "in the folder itself" };
+    println!("#{} {}: {} {place}, up to {}", flow.id, flow.draft.name, plan.folder, format_usd(plan.spend_limit));
+    flow.draft.schedules.iter().for_each(|schedule| println!("runs {}", describe(schedule)));
+    for block in &plan.blocks {
+        println!("block {}", block_name(plan, block.id));
+        for edge in plan.edges.iter().filter(|edge| edge.from == block.id) {
+            let on = if edge.on == On::Passed { "passed" } else { "failed" };
+            let times = edge.times.map(|times| format!(", up to {times} times")).unwrap_or_default();
+            println!("  {on} -> {}{times}", block_name(plan, edge.to));
+        }
+    }
+    if let Some(run) = run {
+        println!("{}", describe_brief(&RunBrief::of(run)));
+        for step in run.steps.iter().filter(|step| step.state != StepState::Pending) {
+            println!(
+                "  {}: {} {}",
+                block_name(&run.plan, step.block),
+                step_state(step.state),
+                step.agent.map(|agent| format!("(agent #{agent})")).unwrap_or_default()
+            );
+        }
+        run.log.iter().for_each(|happened| println!("  {}", describe_happened(run, happened)));
+    }
+    runs.iter().skip(1).for_each(|run| println!("{}", describe_brief(run)));
+}
+
 fn describe_template(template: &Template) -> String {
     let when = template.schedule.as_ref().map_or_else(|| "manual".to_string(), describe);
     format!(
@@ -409,6 +504,19 @@ fn print_readable(reply: &BridgeMsg) -> bool {
             templates.iter().for_each(|template| println!("{}", describe_template(template)))
         }
         BridgeMsg::BotDraft { draft, notes } => print_draft(draft, notes),
+        BridgeMsg::Flows { flows } => {
+            if flows.is_empty() {
+                println!("no flows; see octo flow ready");
+            }
+            for view in flows {
+                let last = view.run.as_ref().map_or_else(|| "never ran".to_string(), describe_brief);
+                println!("#{} {}: {last}", view.flow.id, view.flow.draft.name);
+            }
+        }
+        BridgeMsg::Flow { flow, run, runs } => print_flow(flow, run.as_deref(), runs),
+        BridgeMsg::ReadyFlows { flows } => {
+            flows.iter().for_each(|flow| println!("{:<22} {}: {}", flow.id, flow.name, flow.about))
+        }
         BridgeMsg::Groups { groups } => {
             if groups.is_empty() {
                 println!("no groups");
@@ -513,9 +621,44 @@ fn print_readable(reply: &BridgeMsg) -> bool {
                 println!("(read up to item {next}; continue with --from {next})");
             }
         }
+        BridgeMsg::ChatBefore { start, items, .. } => {
+            if *start > 0 {
+                println!("(earlier messages: --before {start})");
+            }
+            items.iter().for_each(|item| println!("{}", describe_item(item)));
+        }
+        BridgeMsg::Subagents { agent, subagents } => {
+            if subagents.is_empty() {
+                println!("agent {agent} has not used a subagent");
+            }
+            subagents.iter().for_each(|subagent| println!("{}", describe_subagent(subagent, now_ms())));
+        }
+        BridgeMsg::SubagentChat { next, items, .. } => {
+            items.iter().for_each(|item| println!("{}", describe_item(item)));
+            println!("(read up to {next}; continue with --from {next})");
+        }
+        BridgeMsg::Ask { agent, ask, menu, .. } => match ask {
+            Some(ask) => {
+                println!("{} [{}]", ask.question, ask.id);
+                ask.context.iter().for_each(|line| println!("  {line}"));
+                ask.options.iter().for_each(|option| println!("{}. {}", option.key, option.label));
+            }
+            None if *menu => println!("agent {agent} shows a menu; answer it with octo attach {agent}"),
+            None => println!("agent {agent} is not asking anything"),
+        },
         _ => return false,
     }
     true
+}
+
+fn describe_subagent(subagent: &SubagentView, now: u64) -> String {
+    let state = match subagent.state {
+        SubagentState::Working => "working",
+        SubagentState::Done => "done",
+        SubagentState::Stopped => "stopped",
+    };
+    let took = duration_short(subagent.ended_at.unwrap_or(now).saturating_sub(subagent.started_at));
+    format!("{} {state} {took} {}: {} · {}", subagent.id, subagent.role, subagent.description, subagent.activity)
 }
 
 fn failures_shown(reply: &BridgeMsg) -> Vec<&str> {

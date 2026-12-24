@@ -302,7 +302,7 @@ fn next_wall_time(days: Option<&[u8]>, at: u16, after: u64, offset: Offset) -> u
 }
 
 impl Schedule {
-    fn validate(&self) -> Result<(), String> {
+    pub fn validate(&self) -> Result<(), String> {
         match self {
             Schedule::Daily { at } if *at < MINUTES_PER_DAY => Ok(()),
             Schedule::Weekdays { days, at } => {
