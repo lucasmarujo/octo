@@ -85,6 +85,10 @@ fn plan_in(path: &Path) -> io::Result<Plan> {
         std::fs::File::open(path)?.take(MAX_FILE_BYTES).read_to_string(&mut text)?;
     }
     let value: serde_json::Value = serde_json::from_str(&text).map_err(invalid)?;
+    let value = match value {
+        serde_json::Value::Array(replies) => replies.into_iter().next().unwrap_or_default(),
+        value => value,
+    };
     let plan = value.get("flow").cloned().unwrap_or(value);
     serde_json::from_value(plan).map_err(invalid)
 }
@@ -222,7 +226,7 @@ mod tests {
         std::fs::write(&bare, serde_json::to_string(&plan).unwrap()).unwrap();
         assert_eq!(plan_in(&bare).unwrap(), plan);
         let shown = dir.join("shown.json");
-        std::fs::write(&shown, serde_json::json!({ "type": "flow", "flow": plan }).to_string()).unwrap();
+        std::fs::write(&shown, serde_json::json!([{ "type": "flow", "flow": plan }]).to_string()).unwrap();
         assert_eq!(plan_in(&shown).unwrap(), plan);
         assert!(ready_plan("nope").unwrap_err().to_string().contains("fix-until-it-passes"));
         let _ = std::fs::remove_dir_all(&dir);
