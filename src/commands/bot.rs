@@ -16,7 +16,7 @@ use crate::templates;
 const MICROS_PER_USD: u64 = 1_000_000;
 const MICRO_DIGITS: usize = 6;
 
-fn on_off(text: &str) -> Result<bool, String> {
+pub(super) fn on_off(text: &str) -> Result<bool, String> {
     match text {
         "on" => Ok(true),
         "off" => Ok(false),
@@ -57,7 +57,7 @@ fn avatar_style(text: &str) -> Result<AvatarStyle, String> {
     }
 }
 
-fn usd_micros(text: &str) -> Result<u64, String> {
+pub(super) fn usd_micros(text: &str) -> Result<u64, String> {
     let invalid = || format!("{text} is not an amount; use dollars, for example 5 or 2.50");
     let amount = text.trim().trim_start_matches('$');
     let (whole, fraction) = amount.split_once('.').unwrap_or((amount, ""));
@@ -94,7 +94,7 @@ pub struct BotSchedules {
 }
 
 impl BotSchedules {
-    fn schedules(&self) -> Vec<Schedule> {
+    pub(super) fn schedules(&self) -> Vec<Schedule> {
         let daily = self.daily.iter().map(|at| Schedule::Daily { at: *at });
         let weekdays =
             self.weekdays.iter().zip(self.at).map(|(days, at)| Schedule::Weekdays { days: days.clone(), at });

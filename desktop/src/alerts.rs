@@ -75,6 +75,7 @@ pub fn summary(alerts: &[Alert], language: Language) -> Option<String> {
         [] => None,
         [Alert { cause: Cause::Checks(pr), name, .. }] => Some(format!("{name}: checks falhando no PR #{pr}")),
         [Alert { cause: Cause::Routine, name, .. }] => Some(format!("{name}: rotina falhou")),
+        [Alert { cause: Cause::Flow, state: AgentState::Lost, name, .. }] => Some(format!("{name} falhou")),
         [alert] if alert.state == AgentState::Paused => Some(format!("{} está esperando você", alert.name)),
         [alert] => Some(format!("{} terminou", alert.name)),
         many => Some(format!("{} agentes precisam de você", many.len())),
@@ -82,7 +83,7 @@ pub fn summary(alerts: &[Alert], language: Language) -> Option<String> {
 }
 
 pub fn for_the_phones(alerts: &[Alert]) -> Vec<Alert> {
-    alerts.iter().filter(|alert| alert.cause != Cause::Routine).cloned().collect()
+    alerts.iter().filter(|alert| !matches!(alert.cause, Cause::Routine | Cause::Flow)).cloned().collect()
 }
 
 pub fn plan(config: &Config, alerts: &[Alert], language: Language) -> Delivery {

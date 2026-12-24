@@ -24,6 +24,7 @@ pub enum Cause {
     Agent,
     Checks(u64),
     Routine,
+    Flow,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -55,8 +56,9 @@ impl Alert {
         match (self.cause, self.state) {
             (Cause::Checks(pr), _) => format!("{}: checks failing on PR #{pr}", self.name),
             (Cause::Routine, _) => format!("{}: routine failed", self.name),
-            (Cause::Agent, AgentState::Paused) => format!("{} is waiting for you", self.name),
-            (Cause::Agent, _) => format!("{} finished", self.name),
+            (Cause::Flow, AgentState::Lost) => format!("{} failed", self.name),
+            (Cause::Agent | Cause::Flow, AgentState::Paused) => format!("{} is waiting for you", self.name),
+            (Cause::Agent | Cause::Flow, _) => format!("{} finished", self.name),
         }
     }
 
@@ -183,6 +185,15 @@ mod tests {
         assert_eq!(summary(std::slice::from_ref(&failed)).as_deref(), Some("nightly 2026-12-05: routine failed"));
         assert_eq!(serde_json::to_string(&Cause::Routine).unwrap(), r#""routine""#);
         assert_eq!(serde_json::from_str::<Cause>(r#""routine""#).unwrap(), Cause::Routine);
+    }
+
+    #[test]
+    fn a_flow_says_if_it_waits_failed_or_finished() {
+        let said = |state| Alert { cause: Cause::Flow, ..alert("nightly", state) }.message();
+        assert_eq!(said(AgentState::Paused), "nightly is waiting for you");
+        assert_eq!(said(AgentState::Lost), "nightly failed");
+        assert_eq!(said(AgentState::Done), "nightly finished");
+        assert_eq!(serde_json::from_str::<Cause>(r#""flow""#).unwrap(), Cause::Flow);
     }
 
     #[test]

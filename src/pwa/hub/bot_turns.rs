@@ -11,6 +11,7 @@ const INTERRUPTED: &str = botrun::INTERRUPTED;
 const DENIED: &str = "You denied what it asked to do.";
 const APPROVED: &str = "Approved.";
 const WAITING_HEADER: &str = "Waiting for your approval to:";
+pub(super) const FLOW_STOPPED: &str = "the flow that ran it stopped";
 const NOT_WAITING_NOW: &str = "the bot is not waiting for an approval";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -59,7 +60,7 @@ fn asking_of(bot: &Bot, answer: &Answer, at: u64, chat: bool) -> Option<Asking> 
             .collect(),
         Autonomy::FullAccess => return None,
     };
-    (!asked.is_empty()).then_some(Asking { at, chat, session, asked })
+    (!asked.is_empty()).then_some(Asking { at, chat, session, asked, folder: Some(bot.folder.clone()) })
 }
 
 fn with_request(text: &str, asking: Option<&Asking>) -> String {
@@ -119,10 +120,18 @@ impl Hub {
         self.check_place(bot.agent, &bot.folder)?;
         let home = self.store.home();
         let launcher = self.launcher();
+        let began = now_ms();
         let answer = botrun::run(launcher.config(), home, bot, turn, |pid| {
             self.inner().bot_turns.insert((bot.id, kind), pid);
-        })?;
-        let spent = botrun::spent(&answer, now_ms());
+        });
+        let mut used = answer.clone().unwrap_or_default();
+        if used.usage.is_empty() && turn.session.is_some() {
+            if bot.agent == AgentKind::Claude {
+                used.session = turn.session.clone();
+            }
+            used.usage = self.logged_usage(bot, used.session.as_deref(), began);
+        }
+        let spent = botrun::spent(&used, now_ms());
         if !spent.is_empty() {
             let who = spend::Who {
                 agent: 0,
@@ -135,7 +144,33 @@ impl Hub {
             };
             let _ = spend::record(home, &who, &spent);
         }
-        Ok(answer)
+        answer
+    }
+
+    fn logged_usage(&self, bot: &Bot, session: Option<&str>, since: u64) -> Vec<(String, tokens::Counts)> {
+        let Some(session) = session else { return Vec::new() };
+        let mut read = Tokens::default();
+        self.read_turn(bot.agent, std::path::Path::new(&bot.folder), session, since, &mut read);
+        read.model_uses().into_iter().map(|used| (used.model, used.counts)).collect()
+    }
+
+    pub(super) fn read_turn(
+        &self,
+        kind: AgentKind,
+        cwd: &std::path::Path,
+        session: &str,
+        since: u64,
+        read: &mut Tokens,
+    ) {
+        let (claude, codex) = {
+            let scanners = lock(&self.scanners);
+            (scanners.claude_home.clone(), scanners.codex_home.clone())
+        };
+        let path = tokens::known_file(read, session)
+            .or_else(|| tokens::locate(kind, cwd, session, since, claude.as_deref(), codex.as_deref()));
+        if let Some(path) = path {
+            while read.advance(kind, &path, now_ms()) {}
+        }
     }
 
     pub(super) fn spawn_bot_turn(self: &Arc<Self>, bot: Bot, turn: Turn, purpose: Purpose) -> Result<(), String> {
@@ -177,7 +212,7 @@ impl Hub {
         }
     }
 
-    fn finish_turn(self: &Arc<Self>, bot: &Bot, purpose: Purpose, answer: Result<Answer, String>) {
+    pub(super) fn finish_turn(self: &Arc<Self>, bot: &Bot, purpose: Purpose, answer: Result<Answer, String>) {
         let home = self.store.home();
         let now = now_ms();
         match purpose {
@@ -189,6 +224,7 @@ impl Hub {
                         match asking {
                             Some(asking) => {
                                 let _ = bots::set_asking(home, bot.id, Some(asking));
+                                push::tell(home, push::About::Bot(bot.id), &format!("{} is waiting for you", bot.name));
                             }
                             None => {
                                 let outcome = Outcome {
@@ -202,6 +238,17 @@ impl Hub {
                             }
                         }
                         (text, ChatStatus::Done, answer.cost)
+                    }
+                    Err(_) if self.stopped_by_flow(bot.id, at) => {
+                        let outcome = Outcome {
+                            result: RunResult::Done,
+                            note: FLOW_STOPPED.to_string(),
+                            summary: String::new(),
+                            cost: None,
+                            unpriced: false,
+                        };
+                        let _ = bots::conclude(home, bot.id, at, &outcome);
+                        (FLOW_STOPPED.to_string(), ChatStatus::Done, None)
                     }
                     Err(problem) => {
                         let _ = bots::fail(home, bot.id, at, &problem);
@@ -221,6 +268,7 @@ impl Hub {
                         let text = with_request(&answer.text, asking.as_ref());
                         if let Some(asking) = asking {
                             let _ = bots::set_asking(home, bot.id, Some(asking));
+                            push::tell(home, push::About::Bot(bot.id), &format!("{} is waiting for you", bot.name));
                         }
                         let text = if text.trim().is_empty() { botchat::NO_ANSWER.to_string() } else { text };
                         (text, ChatStatus::Done, answer.cost)
@@ -276,6 +324,7 @@ impl Hub {
             prompt: botrun::approved(&asking.asked),
             resume: Some(asking.session.clone()),
             allowed: asking.asked.iter().map(|asked| asked.tool.clone()).collect(),
+            session: None,
         };
         let purpose = if asking.chat {
             botchat::edit(home, bot.id, |chat| chat.say(APPROVED, now))?;
@@ -284,6 +333,10 @@ impl Hub {
         } else {
             Purpose::Run { at: asking.at }
         };
+        let mut bot = bot.clone();
+        if let Some(folder) = &asking.folder {
+            bot.folder = folder.clone();
+        }
         let started = self.spawn_bot_turn(bot.clone(), turn, purpose);
         if let Err(problem) = &started {
             let _ = bots::set_asking(home, bot.id, Some(asking));

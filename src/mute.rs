@@ -105,9 +105,9 @@ pub const KINDS: [Kind; 3] = [Kind::Requests, Kind::Finished, Kind::Failures];
 impl Kind {
     pub fn of(alert: &Alert) -> Kind {
         match (alert.cause, alert.state) {
-            (Cause::Checks(_) | Cause::Routine, _) => Kind::Failures,
-            (Cause::Agent, AgentState::Paused) => Kind::Requests,
-            (Cause::Agent, _) => Kind::Finished,
+            (Cause::Checks(_) | Cause::Routine, _) | (Cause::Flow, AgentState::Lost) => Kind::Failures,
+            (Cause::Agent | Cause::Flow, AgentState::Paused) => Kind::Requests,
+            (Cause::Agent | Cause::Flow, _) => Kind::Finished,
         }
     }
 
@@ -121,7 +121,8 @@ impl Kind {
 }
 
 pub fn asks_for_you(alert: &Alert) -> bool {
-    alert.cause == Cause::Routine || (alert.state != AgentState::Done && alert.cause == Cause::Agent)
+    alert.cause == Cause::Routine
+        || (alert.state != AgentState::Done && matches!(alert.cause, Cause::Agent | Cause::Flow))
 }
 
 pub fn fires(rules: &[Rule], alert: &Alert, channel: Channel, now: u64) -> bool {
@@ -217,6 +218,10 @@ impl Mutes {
         if self.focus.as_ref().is_some_and(|focus| focus.on == FocusOn::View(id)) {
             self.focus = None;
         }
+    }
+
+    pub fn channel_muted(&self, channel: Channel, now: u64) -> bool {
+        self.rules.iter().any(|rule| rule.active(now) && rule.target == Target::Channel(channel))
     }
 
     pub fn deliver(&self, home: &Home, alerts: &[Alert], channel: Channel, remote: bool, now: u64) -> Vec<Alert> {

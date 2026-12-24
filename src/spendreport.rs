@@ -286,25 +286,30 @@ pub fn resolve(from: Option<&str>, to: Option<&str>, days: Option<u32>, today: &
 }
 
 pub fn agent_cost(home: &Home, prices: &Prices, agent: AgentId, from_ms: u64, to_ms: u64) -> io::Result<(u64, bool)> {
-    cost_since(home, prices, agent, from_ms, to_ms, 0)
+    cost_since(home, prices, from_ms, to_ms, |line| line.agent == agent)
+}
+
+pub fn bot_cost(home: &Home, prices: &Prices, bot: u64, from_ms: u64, to_ms: u64) -> io::Result<(u64, bool)> {
+    let bot = bot.to_string();
+    cost_since(home, prices, from_ms, to_ms, |line| line.at >= from_ms && line.bot.as_deref() == Some(bot.as_str()))
 }
 
 pub fn turn_cost(home: &Home, prices: &Prices, agent: AgentId, from_ms: u64, to_ms: u64) -> io::Result<(u64, bool)> {
-    cost_since(home, prices, agent, from_ms, to_ms, from_ms.saturating_sub(TURN_SLACK_MS))
+    let at_least = from_ms.saturating_sub(TURN_SLACK_MS);
+    cost_since(home, prices, from_ms, to_ms, |line| line.agent == agent && line.at >= at_least)
 }
 
 fn cost_since(
     home: &Home,
     prices: &Prices,
-    agent: AgentId,
     from_ms: u64,
     to_ms: u64,
-    at_least: u64,
+    counts: impl Fn(&spend::Line) -> bool,
 ) -> io::Result<(u64, bool)> {
     let (from, to) = (spend::day_text(from_ms), spend::day_text(to_ms.max(from_ms)));
     let (mut cost, mut unpriced) = (0u64, false);
     spend::read(home, &from, &to, |line| {
-        if line.agent != agent || line.at < at_least {
+        if !counts(line) {
             return;
         }
         match prices.cost(&line.model, &line.counts) {

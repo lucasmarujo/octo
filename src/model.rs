@@ -190,6 +190,8 @@ pub struct AgentRecord {
     pub profile: Option<ProfileUse>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub access: Option<BotAccess>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub left: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]

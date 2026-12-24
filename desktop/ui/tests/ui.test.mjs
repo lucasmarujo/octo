@@ -2351,7 +2351,7 @@ test('the panel of an agent is as wide as the user left it and never scrolls sid
   assert.match(rule('.subagent-meta'), /text-overflow: ellipsis/);
   assert.match(rule('.subagent-text'), /overflow-wrap: anywhere/, 'a long path wraps');
   const html = readFileSync(join(REPO, 'desktop/ui/index.html'), 'utf8');
-  assert.match(html, /<div id="terminal"[^>]*><\/div>\s*<\/div>\s*<div id="details-resize"[^>]*role="separator"[^>]*tabindex="0"[^>]*><\/div>\s*<aside id="details"/, 'between the terminal and the panel');
+  assert.match(html, /<div id="terminal"[^>]*><\/div>\s*<div id="chat" class="chat" hidden><\/div>\s*<\/div>\s*<div id="details-resize"[^>]*role="separator"[^>]*tabindex="0"[^>]*><\/div>\s*<aside id="details"/, 'between the terminal and the panel');
   const sidebar = readFileSync(join(REPO, 'desktop/ui/js/sidebar.js'), 'utf8');
   assert.equal(sidebar.match(/setPointerCapture/g).length, 1, 'both panels resize through the same code');
   assert.match(sidebar, /growKey: 'ArrowLeft'/, 'this panel grows to the left');
@@ -2544,7 +2544,7 @@ test('both side panels collapse from a button at the bottom, and remember it', (
   assert.match(css, /:root\[data-sidebar="collapsed"\] \.sidebar \{ width: 56px; \}/);
   const sidebar = readFileSync(join(REPO, 'desktop/ui/js/sidebar.js'), 'utf8');
   assert.match(sidebar, /storage\.set\(key, collapsed \? 'on' : null\);/);
-  assert.match(readFileSync(join(REPO, 'desktop/ui/js/main.js'), 'utf8'), /initPanelToggles\(\(\) => \{\n\s*if \(watching\(\)\) terminal\.focus\(\);/, 'the keyboard goes back to the terminal');
+  assert.match(readFileSync(join(REPO, 'desktop/ui/js/main.js'), 'utf8'), /initPanelToggles\(\(\) => \{\n\s*if \(watching\(\)\) screen\.panelMoved\(\);/, 'the keyboard goes back to the terminal or to the chat');
 });
 
 test('both side panels slide closed and open instead of jumping, and reduced motion skips the slide', () => {
@@ -2952,7 +2952,7 @@ test('the terminal of an agent runs edge to edge under a strip with the agent, i
   assert.match(rule('.term-info'), /border-bottom: 1px solid var\(--color-border\)/);
   assert.match(rule('.details'), /border-left: 1px solid var\(--color-border\)/, 'a hairline, not a gap, between the terminal and the panel');
   const html = readFileSync(join(REPO, 'desktop/ui/index.html'), 'utf8');
-  assert.match(html, /<div class="term-column">\s*<div id="term-info" class="term-info"><\/div>\s*<div id="terminal" class="term-frame"><\/div>\s*<\/div>/);
+  assert.match(html, /<div class="term-column">\s*<div id="term-info" class="term-info"><\/div>\s*<div id="terminal" class="term-frame"><\/div>\s*<div id="chat" class="chat" hidden><\/div>\s*<\/div>/);
 });
 
 test('the O replaces Kai unless Kai is on, and turns only while an agent works', () => {
@@ -3266,7 +3266,7 @@ test('the Octo tab, the sidebar and the bar under the window count the decisions
   assert.match(tabs, /if \(Object\.hasOwn\(actions\.pages, id\)\) return \[id, pageBadge\(id\), /, 'the tab strip repaints when the count changes');
   assert.match(tabs, /info\.badge \? h\('span', \{ class: 'tab-badge' \}, String\(info\.badge\)\) : null,/, 'no badge at zero');
   const main = readFileSync(join(REPO, 'desktop/ui/js/main.js'), 'utf8');
-  assert.match(main, /octo: \{ label: t\('Octo'\), icon: ICON_OCTO, render: renderOcto, badge: \(\) => needsCount\(state\.orchestrator\) \},/);
+  assert.match(main, /octo: \{ label: t\('Octo'\), icon: ICON_OCTO, render: renderOcto, badge: \(\) => needsCount\(state\.orchestrator\) \+ flowsWaiting\(state\.overview\) \},/);
 });
 
 test('the fleet and the projects of Octo come from the agents on the overview, a hundred of them across 22 projects', async () => {
@@ -3660,7 +3660,7 @@ test('Octo is a fixed tab, with a view of its own and no cost while it is off', 
   assert.match(main, /\} else if \(state\.active === OCTO_TAB\) \{\n\s*renderOcto\(\);\n\s*\}/, 'a new overview repaints the fleet and the projects');
   assert.match(main, /if \(state\.active === OCTO_TAB\) tickOcto\(\);/, 'the waiting times tick on the clock the app already has');
   assert.match(main, /#details \[data-spin\], #octo-view \[data-spin\]'\)/);
-  assert.match(main, /initOcto\(\{ openAgent, openPage \}\);/, 'Open agent goes through the same door as every card');
+  assert.match(main, /initOcto\(\{ openAgent, openPage, store: deviceStorage, remote: REMOTE \}\);/, 'Open agent goes through the same door as every card');
   const { OCTO_TAB } = await import('../js/format.js');
   assert.equal(OCTO_TAB, 'octo');
   const { ICON_OCTO } = await import('../js/icons.js');
@@ -3670,7 +3670,7 @@ test('Octo is a fixed tab, with a view of its own and no cost while it is off', 
   assert.doesNotMatch(css, /:root\[data-sidebar="collapsed"\] \.orchestrator \{ display: none; \}/, 'the orchestrator stays in the collapsed sidebar');
   assert.doesNotMatch(html + css, /orchestrator-nav|orchestrator-row/, 'the pages of Octo are tabs in its view, not rows in the sidebar');
   const octo = readFileSync(join(REPO, 'desktop/ui/js/octo.js'), 'utf8');
-  assert.match(octo, /role: 'tab', 'aria-selected': String\(name === shownView\),/, 'six tabs under the head');
+  assert.match(octo, /role: 'tab', 'aria-selected': String\(name === chosen\),/, 'seven tabs under the head');
   assert.match(css, /\.tab\[data-tab="octo"\] > svg \{ color: var\(--color-accent\); \}/);
   assert.match(css, /\.octo-badge, \.tab-badge \{[^}]*background: var\(--color-waiting\); color: var\(--color-waiting-ink\);/);
   const rules = css.split('\n').filter((line) => /^(\.octo-(?!mark|spin)|\.orchestrator|\.segmented\.octo-mode|\.field\.octo)/.test(line));
@@ -4379,7 +4379,7 @@ test('a mute lasts an hour, until 8:00 or until it is lifted', async () => {
 test('the window decides a mute like the core: questions always alert and a rule only counts until it ends', async () => {
   const { DESKTOP_CHANNEL, PHONE_CHANNEL, alertFires } = await import('../js/mute.js');
   const core = rust('src/mute.rs');
-  assert.match(core, /alert\.state != AgentState::Done && alert\.cause == Cause::Agent/, 'only a finished agent, or failing checks, can be muted');
+  assert.match(core, /alert\.state != AgentState::Done && matches!\(alert\.cause, Cause::Agent \| Cause::Flow\)/, 'only finished work, or failing checks, can be muted');
   const done = { id: 1, project: 'dev/app', state: 'done' };
   const asking = { ...done, state: 'paused' };
   const rules = (...list) => list.map(([kind, value, until]) => ({ target: { kind, value }, ...(until ? { until } : {}) }));
@@ -5490,8 +5490,8 @@ test('typing waits 300 ms, one click opens the agent at the line, a text filter 
   const main = readFileSync(join(REPO, 'desktop/ui/js/main.js'), 'utf8');
   assert.match(main, /case 'searchResults':\n\s*if \(onSearchResults\(message\)\) render\(\);/);
   assert.match(main, /initSearchView\(\(\{ agent, line \}\) => openAgent\(findAgent\(agent\), line\)\);/);
-  assert.match(main, /terminal\.open\(agent\.id, true, line\)/);
-  assert.match(main, /else if \(line !== null\) \{\n\s*terminal\.scrollToLine\(line\);/, 'an agent already open scrolls at once');
+  assert.match(main, /terminal\.open\(agent, true, line\)/);
+  assert.match(main, /else if \(line !== null\) \{\n\s*if \(screen\.inUi\(\)\) screen\.open\(agent, line\);\n\s*else terminal\.scrollToLine\(line\);/, 'an agent already open scrolls at once');
   const terminal = readFileSync(join(REPO, 'desktop/ui/js/terminal.js'), 'utf8');
   assert.match(terminal, /this\.xterm\.write\(frame\.data, \(\) => \{\n\s*this\.shown\(\);\n\s*this\.reveal\(\);/, 'the scroll waits for the snapshot');
   assert.match(terminal, /this\.xterm\.scrollToLine\(lineTop\(line, this\.xterm\.rows\)\)/);
@@ -5754,10 +5754,10 @@ test('every icon of the interface comes from the animated set of lucide and noth
   for (const line of icons.split('\n').filter((entry) => /^export const ICON_/.test(entry) && !/ICON_OCTO =/.test(entry))) assert.match(line, /= lucide(Static)?\(/, line.slice(0, 40));
   const offenders = [];
   for (const file of readdirSync(join(REPO, 'desktop/ui/js'))) {
-    if (file === 'icons.js' || file === 'pair.js' || file === 'usageview.js' || file === 'mascot.js' || file === 'connectoricons.js') continue;
+    if (file === 'icons.js' || file === 'pair.js' || file === 'usageview.js' || file === 'mascot.js' || file === 'connectoricons.js' || file === 'agentmap.js' || file === 'flowdraw.js') continue;
     if (/<svg/.test(readFileSync(join(REPO, 'desktop/ui/js', file), 'utf8'))) offenders.push(file);
   }
-  assert.deepEqual(offenders, [], 'only the QR code, the usage rings and the bot mascots are drawn outside the set');
+  assert.deepEqual(offenders, [], 'only the QR code, the usage rings, the bot mascots and the lines between blocks are drawn outside the set');
   assert.ok(existsSync(join(REPO, 'desktop/ui/vendor/lucide-animated/LICENSE')), 'the icon set keeps its MIT notice');
   assert.match(readFileSync(join(REPO, 'desktop/ui/vendor/lucide-animated/LICENSE'), 'utf8'), /Copyright \(c\) 2024-2026 pqoqubbw/);
   for (const page of ['index.html', 'island.html']) assert.match(readFileSync(join(REPO, 'desktop/ui', page), 'utf8'), /<link rel="stylesheet" href="icons\.css">/, page);
@@ -8073,4 +8073,242 @@ test('describing a bot and editing one with AI build the sentence box only after
   const declared = body.indexOf('const prompt =');
   assert.ok(declared > 0, 'the label of the box');
   assert.ok(declared < body.indexOf("'aria-label': prompt"), 'reading it earlier throws and the click opens nothing');
+});
+
+test('the chat of an agent joins its pages in order, keeps what it knows and forgets the oldest ones', async () => {
+  const { MAX_PAGES, addEarlier, addPage, blocksOf, dropOldest, emptyLog } = await import('../js/chat.js');
+  const said = (text) => ({ kind: 'agent', text });
+  let log = addPage(emptyLog(), { session: 's1', reset: true, start: 100, next: 200, items: [said('second')] });
+  assert.equal(addPage(log, { session: 's1', next: 200, items: [] }), log, 'nothing new repaints nothing');
+  log = addPage(log, { session: 's1', start: 200, next: 300, items: [said('third')] });
+  log = addEarlier(log, { before: 100, start: 20, items: [said('first')] });
+  assert.deepEqual(blocksOf(log).map((block) => block.text), ['first', 'second', 'third']);
+  assert.deepEqual([log.start, log.next], [20, 300]);
+  assert.equal(addEarlier(log, { before: 100, start: 0, items: [said('stale')] }), log, 'an answer to an older question is dropped');
+  const other = addPage(log, { session: 's2', start: 0, next: 10, items: [said('new session')] });
+  const begun = addPage(addPage(emptyLog(), { session: 's3', reset: true, start: 0, next: 40, items: [] }), { session: 's3', start: 40, next: 90, items: [said('hi')] });
+  assert.equal(begun.start, 0, 'a conversation followed from its first byte has nothing earlier to load');
+  const stopped = addPage(emptyLog(), { session: 's4', reset: true, start: 0, next: 9, items: [{ kind: 'user', text: '[Request interrupted by user for tool use]' }] });
+  assert.equal(blocksOf(stopped)[0].type, 'interrupted', 'a mark Claude writes is not something you said');
+  assert.deepEqual(blocksOf(other).map((block) => block.text), ['new session']);
+  const long = { ...log, pages: Array.from({ length: MAX_PAGES + 3 }, (_, index) => ({ start: index * 10, items: [said(String(index))] })) };
+  const short = dropOldest(long);
+  assert.equal(short.pages.length, MAX_PAGES);
+  assert.equal(short.start, 30, 'the dropped ones can be asked for again');
+});
+
+test('the steps of a turn become rows: reads fold in one, edits count their lines and subagents get their own line', async () => {
+  const { agentRows, blocksOf, stepRows } = await import('../js/chat.js');
+  const step = (id, tool, detail, body = []) => ({ kind: 'step', id, tool, detail, body, at: 1_000 });
+  const result = (id, extra = {}) => ({ kind: 'result', id, failed: false, summary: '', body: [], at: 5_000, ...extra });
+  const log = { pages: [{ start: 0, items: [step('1', 'Read', '/w/a.rs'), step('2', 'Read', '/w/b.rs'), result('1'), result('2'), step('3', 'Edit', '/w/a.rs', ['- old', '+ new']), result('3', { patch: [{ at: 8, text: '-old' }, { at: 8, text: '+new' }, { at: 9, text: '+more' }] }), step('4', 'Bash', 'cargo test'), step('5', 'Task', 'look around')] }] };
+  const [steps, crew] = blocksOf(log);
+  const rows = stepRows(steps.steps);
+  assert.deepEqual(rows.map((row) => [row.title, row.state]), [['Read 2 files', 'done'], ['Edited', 'done'], ['Ran', 'running']]);
+  assert.deepEqual([rows[1].plus, rows[1].minus, rows[1].lines[2].at], [2, 1, 9]);
+  assert.equal(rows[1].took, 4_000);
+  assert.equal(crew.type, 'agents');
+  const [known] = agentRows(crew.steps, [{ id: 'x', call: '5', state: 'done', role: 'Explore', description: 'look', activity: 'Read', result: 'Found it', startedAt: 1, endedAt: 2 }]);
+  assert.deepEqual([known.id, known.role, known.state, known.activity], ['x', 'Explore', 'done', 'Found it'], 'a finished one stays, with its result');
+  const [unknown] = agentRows(crew.steps, []);
+  assert.deepEqual([unknown.id, unknown.state], [null, 'working']);
+});
+
+test('the prose of the chat never becomes markup and only http links open', async () => {
+  const { inline, prose } = await import('../js/chat.js');
+  assert.deepEqual(inline('see `a<b>` and [docs](https://x.dev/a) or [bad](javascript:alert(1))').map(({ kind }) => kind), ['text', 'code', 'text', 'link', 'text']);
+  const parts = prose('# Title\n\n- one\n- two\n\n```\n<script>\n```\n| a | b |\n|---|---|\n| 1 | 2 |\n\n1. first');
+  assert.deepEqual(parts.map(({ kind }) => kind), ['heading', 'list', 'code', 'table', 'list']);
+  assert.deepEqual(parts[3].rows, [['1', '2']]);
+  for (const file of ['chatview.js', 'flowsview.js', 'agentscreen.js']) {
+    const code = readFileSync(join(REPO, 'desktop/ui/js', file), 'utf8');
+    assert.doesNotMatch(code, /innerHTML/, `${file} never writes what an agent said as HTML`);
+  }
+});
+
+test('a request of the agent keeps its own words unless it is a plain permission', async () => {
+  const { askLabel, askTitle } = await import('../js/chat.js');
+  const options = [{ key: '1', label: 'Yes', role: 'allow' }, { key: '2', label: 'Yes, and do not ask again', role: 'always' }, { key: '3', label: 'No', role: 'deny' }];
+  const run = { tool: 'Bash', detail: 'npm test', options };
+  assert.equal(askTitle(run), 'Can I run this command?');
+  assert.deepEqual(options.map((option) => askLabel(option, run)), ['Allow', 'Always allow here', 'Deny']);
+  const plan = { question: 'Which one?', options: [{ key: '1', label: 'Red', role: 'other' }, { key: '2', label: 'Blue', role: 'other' }] };
+  assert.equal(askTitle(plan), 'Which one?');
+  assert.deepEqual(plan.options.map((option) => askLabel(option, plan)), ['Red', 'Blue']);
+});
+
+test('the chat only asks while the agent is alive to it, one question of each kind at a time', async () => {
+  const { ChatFeed } = await import('../js/chatfeed.js');
+  const asked = [];
+  let visible = true;
+  let answer = null;
+  const agent = { id: 1, state: 'idle' };
+  const feed = new ChatFeed({ ask: (message) => { asked.push(message.type); return new Promise((resolve) => { answer = resolve; }); }, onChange: () => {}, agentOf: () => agent, visible: () => visible });
+  feed.open(1);
+  clearInterval(feed.timer);
+  assert.deepEqual(asked, ['chat', 'subagents', 'ask']);
+  feed.tick();
+  assert.deepEqual(asked, ['chat', 'subagents', 'ask'], 'nothing is asked twice before the answer');
+  visible = false;
+  feed.busy.clear();
+  feed.tick();
+  assert.equal(asked.length, 3, 'a hidden window asks nothing');
+  answer([]);
+  feed.close();
+  assert.equal(feed.agent, null);
+});
+
+test('the map of an agent shows what the turn did, only offers a merge once it can happen and marks who works', async () => {
+  const { layout, mapLevels } = await import('../js/agentmap.js');
+  const agent = { name: 'fix', state: 'working', turnStarted: 1_000, branch: 'octo/fix', kind: 'claude' };
+  const info = { changes: [{ path: 'a.rs', insertions: 3, deletions: 1 }], commits: [], test: { command: 'cargo test', state: 'failed', finishedAt: 5_000 } };
+  const subs = [{ id: 'old', state: 'done', role: 'Old', description: '', activity: '', startedAt: 1, endedAt: 500 }, { id: 'new', state: 'working', role: 'New', description: '', activity: 'Reads', startedAt: 2_000 }];
+  const levels = mapLevels({ agent, info, subagents: subs, log: { pages: [] }, at: 10_000 });
+  assert.deepEqual(levels.map((nodes) => nodes.map((node) => node.id)), [['agent'], ['subagent-new'], ['changes'], ['test'], ['merge']]);
+  assert.equal(levels.at(-1)[0].ready, false);
+  assert.equal(levels[3][0].tone, 'lost');
+  const { recentSubagents } = await import('../js/chat.js');
+  const log = { pages: [{ items: [{ kind: 'user', text: 'go', at: 400 }, { kind: 'text', text: 'ok', at: 450 }] }] };
+  const names = (state, asked) => recentSubagents(subs, state, asked).map((sub) => sub.id);
+  assert.deepEqual([names({ turnStarted: null }, log), names({ turnStarted: 1_000 }, log)], [['old', 'new'], ['old', 'new']], 'who helped with the last request stays while and after it is answered');
+  log.pages.push({ items: [{ kind: 'user', text: 'next', at: 900 }] });
+  assert.deepEqual(names({ turnStarted: 1_000 }, log), ['new'], 'a request with its own subagents starts a new list');
+  const after = (state) => recentSubagents([subs[0], { ...subs[0], id: 'older', startedAt: -9, endedAt: -1 }], state, { pages: [{ items: [{ kind: 'user', text: 'first', at: -10 }, { kind: 'user', text: 'go', at: 0 }, { kind: 'user', text: 'next', at: 900 }] }] }).map((sub) => sub.id);
+  assert.deepEqual([after({ turnStarted: 1_000 }), after({ turnStarted: null })], [['old'], ['old']], 'a follow-up without subagents keeps the last ones, working or not');
+  assert.equal(mapLevels({ agent: { ...agent, state: 'done' }, info, subagents: [], log: { pages: [] }, at: 10_000 }).at(-1)[0].ready, true);
+  const drawn = layout(levels);
+  assert.equal(drawn.placed.length, 5);
+  assert.ok(drawn.placed.every(({ x, width }) => x >= 0 && x + width <= drawn.width));
+});
+
+const FLOW = () => ({
+  name: 'Fix', folder: '/w', separate: true, spendLimit: 5_000_000, schedules: [], paused: false,
+  blocks: [
+    { id: 1, name: '', x: 310, y: 28, kind: 'agent', agent: 'claude', model: 'claude-opus-4-1', autonomy: 'folderOnly', task: 'Fix it. Then stop', judges: false },
+    { id: 2, name: '', x: 310, y: 132, kind: 'test', command: 'cargo test' },
+    { id: 3, name: '', x: 310, y: 236, kind: 'you', question: '' },
+  ],
+  edges: [{ from: 1, to: 2, on: 'passed' }, { from: 2, to: 3, on: 'passed' }, { from: 2, to: 1, on: 'failed', times: 3 }],
+});
+
+test('drawing a flow: a line back always gets a limit, a removed block closes the gap and no loop is left loose', async () => {
+  const { addBlock, connect, disconnect, inFlowOrder, removeBlock } = await import('../js/flows.js');
+  const flow = FLOW();
+  const added = addBlock(flow, 'merge', 3);
+  assert.deepEqual(flow.edges.at(-1), { from: 3, to: added.id, on: 'passed' });
+  assert.deepEqual([added.x, added.y], [310, 340]);
+  assert.equal(connect(flow, 3, 1), true);
+  assert.deepEqual(flow.edges.at(-1), { from: 3, to: 1, on: 'failed', times: 3 });
+  assert.equal(connect(flow, 3, 1), false, 'the same line twice');
+  assert.equal(connect(flow, 3, 3), false, 'to itself');
+  assert.deepEqual(inFlowOrder(flow).map((block) => block.id), [1, 2, 3, added.id]);
+  removeBlock(flow, 2);
+  assert.ok(flow.edges.some((edge) => edge.from === 1 && edge.to === 3 && !edge.times), 'the block before joins the one after');
+  disconnect(flow, flow.edges.find((edge) => edge.from === 1 && edge.to === 3));
+  assert.ok(!flow.edges.some((edge) => edge.times), 'a line back with no way forward would be refused by the core');
+  const side = addBlock(FLOW(), 'bot', 1);
+  assert.notDeepEqual([side.x, side.y], [310, 132], 'a new block never lands on another');
+});
+
+test('a flow says what is missing before it is saved, in the order it is read', async () => {
+  const { gapOf, parseMoney, saveMessage } = await import('../js/flows.js');
+  assert.equal(gapOf(FLOW()), null);
+  assert.equal(gapOf({ ...FLOW(), folder: ' ' }).field, 'folder');
+  assert.equal(gapOf({ ...FLOW(), spendLimit: 0 }).field, 'limit');
+  assert.equal(gapOf({ ...FLOW(), separate: false }), null);
+  const merge = { ...FLOW(), separate: false };
+  merge.blocks.push({ id: 4, kind: 'merge', x: 0, y: 0, name: '' });
+  assert.equal(gapOf(merge).text, 'A merge needs a separate folder');
+  const empty = FLOW();
+  empty.blocks[1].command = '';
+  assert.deepEqual([gapOf(empty).block, gapOf(empty).field], [2, 'command']);
+  const bot = FLOW();
+  bot.blocks.push({ id: 4, kind: 'bot', bot: 9, task: '', x: 0, y: 0, name: '' });
+  assert.equal(gapOf(bot, [{ id: 1 }]).field, 'bot', 'a bot that was deleted');
+  assert.deepEqual([parseMoney('2,50'), parseMoney('$3'), parseMoney('x'), parseMoney('-1')], [2_500_000, 3_000_000, null, null]);
+  assert.equal(saveMessage(null, FLOW()).type, 'saveFlow');
+  assert.deepEqual(saveMessage(7, { ...FLOW(), id: 7, run: {} }).flow, FLOW(), 'only what the core takes');
+});
+
+test('the drawing of a flow stays inside its canvas, wherever the blocks were dragged', async () => {
+  const { BLOCK_HEIGHT, BLOCK_WIDTH, drawing } = await import('../js/flows.js');
+  const flow = FLOW();
+  flow.blocks[0].x = -200;
+  flow.blocks[2].x = 1_400;
+  flow.blocks[2].y = -90;
+  const { at, labels, lines, shift, width, height } = drawing(flow, [0, 0, 1]);
+  for (const { x, y } of at.values()) {
+    assert.ok(x + shift.x >= 0 && x + shift.x + BLOCK_WIDTH <= width);
+    assert.ok(y + shift.y >= 0 && y + shift.y + BLOCK_HEIGHT <= height);
+  }
+  assert.equal(lines.length, 4, 'the start and the three connections');
+  assert.ok(lines.every((line) => !/NaN|undefined/.test(line.path)));
+  assert.deepEqual([labels[0].title, labels[0].text], ['Went back 1 time', 'of up to 3']);
+  assert.ok(labels[0].left + shift.x >= 0);
+  assert.equal(drawing({ blocks: [], edges: [] }).lines.length, 0);
+});
+
+test('a run tells its state in one line and raises one alert each time it needs you or ends', async () => {
+  const { flowAlert, flowNews, flowNotice, happenedLine, runStatus, stepLook } = await import('../js/flows.js');
+  const at = new Date(2026, 11, 24, 15, 0).getTime();
+  const run = { id: 1, at: at - 60_000, state: 'running', done: 2, of: 5, spent: 0, active: [3], asking: null, interrupted: false };
+  assert.deepEqual(runStatus(null, at), { tone: 'muted', text: 'Has not run yet' });
+  assert.equal(runStatus(run, at).text, 'Running · step 3 of 5');
+  assert.equal(runStatus({ ...run, asking: 3 }, at).tone, 'waiting');
+  assert.equal(runStatus({ ...run, state: 'done', ended: at }, at).text, 'Passed today at 15:00');
+  const overview = (state) => ({ flows: [{ id: 4, name: 'Fix', run: state }] });
+  const first = flowNews(null, overview({ ...run, asking: 3 }));
+  assert.deepEqual(first.fresh, [], 'opening the app repeats nothing');
+  const asked = flowNews(flowNews(null, overview(run)).known, overview({ ...run, asking: 3 }));
+  assert.equal(asked.fresh.length, 1);
+  assert.equal(flowNews(asked.known, overview({ ...run, asking: 3 })).fresh.length, 0);
+  assert.equal(flowNotice(asked.fresh[0]).text, 'Fix is waiting for you');
+  assert.deepEqual([flowAlert(asked.fresh[0]).cause, flowAlert(asked.fresh[0]).state], ['flow', 'paused']);
+  const failed = flowNews(asked.known, overview({ ...run, state: 'failed' })).fresh[0];
+  assert.deepEqual([flowNotice(failed).tone, flowAlert(failed).state], ['error', 'lost']);
+  const full = { plan: FLOW(), scheduled: false };
+  assert.equal(happenedLine({ at, what: 'wentBack', block: 2, to: 1 }, full).text, 'Went back to Claude');
+  assert.equal(happenedLine({ at, what: 'failed', block: 2, note: 'x' }, full).tone, 'lost');
+  assert.equal(stepLook({ state: 'interrupted', at }, FLOW().blocks[0], at).tone, 'waiting');
+  assert.equal(stepLook(undefined, FLOW().blocks[0], at).tone, 'pending');
+  assert.deepEqual([stepLook({ state: 'skipped', at }, FLOW().blocks[0], at).text, stepLook({ state: 'skipped' }, FLOW().blocks[0], at).text], ['Stopped', 'Not needed'], 'a step cut in the middle was not one nobody needed');
+  assert.equal(stepLook({ state: 'running', at }, FLOW().blocks[0], at, undefined, true).text, 'Waiting for your answer', 'an agent of the flow that asks you something says so on its block');
+});
+
+test('a step of a running flow finishes quietly but still asks, and the flow tells its own end', async () => {
+  const { detectAlerts } = await import('../js/alerts.js');
+  const before = new Map([[1, 'working'], [2, 'working'], [3, 'working']]);
+  const agents = [agent({ id: 1, state: 'done', flow: 4 }), agent({ id: 2, state: 'paused', flow: 4 }), agent({ id: 3, state: 'done' })];
+  assert.deepEqual(detectAlerts(before, agents, null, NOW, new Map()).alerts.map((alert) => [alert.id, alert.state]), [[2, 'paused'], [3, 'done']]);
+});
+
+test('the spending limit says how each bot of the flow is counted', async () => {
+  const { limitHint } = await import('../js/flows.js');
+  const bots = [{ id: 1, agent: 'claude' }, { id: 2, agent: 'codex' }, { id: 3, agent: 'grok' }];
+  const hint = (...ids) => limitHint({ blocks: [{ kind: 'test' }, ...ids.map((bot) => ({ kind: 'bot', bot }))] }, bots);
+  assert.equal(hint(), 'Each run stops when it spends this much.');
+  assert.equal(hint(1), hint(), 'a Claude bot is read while it works');
+  assert.match(hint(2), /Codex bot spends is checked when its step ends/);
+  assert.match(hint(3, 9), /bots of Grok spend does not count/);
+});
+
+test('the flow limits and words match the core', async () => {
+  const flows = await import('../js/flows.js');
+  const core = rust('src/flows.rs');
+  const constant = (name) => Number(core.match(new RegExp(`const ${name}: \\w+ = ([\\d_]+)`))[1].replaceAll('_', ''));
+  assert.equal(flows.MAX_FLOW_NAME, constant('MAX_NAME_CHARS'));
+  assert.equal(flows.MAX_COMMAND, constant('MAX_COMMAND_CHARS'));
+  assert.equal(flows.MAX_ABOUT, constant('MAX_INPUT_CHARS'));
+  assert.equal(flows.MAX_TIMES, constant('MAX_TIMES'));
+  const { HUB_FLOWS, translateHub } = await import('../js/i18n.js');
+  for (const [, text] of core.matchAll(/^(?:pub )?const [A-Z_]+: &str = "([a-z][^"]* [^"]*)";/gm)) {
+    if (/^(does not report|cannot say)/.test(text)) continue;
+    assert.ok(Object.hasOwn(HUB_FLOWS, text), text);
+  }
+  for (const [, text] of rust('src/flows/ready.rs').matchAll(/^ {12}"([A-Z][^"]*)",$/gm)) assert.ok(Object.hasOwn(HUB_FLOWS, text), text);
+  assert.equal(translateHub('pt-BR', 'npm test ended with code 1'), 'npm test terminou com código 1');
+  const view = readFileSync(join(REPO, 'desktop/ui/js/flowsview.js'), 'utf8');
+  assert.match(view, /if \(handlers\.shown\(\) && !document\.hidden\) pull\(\);/, 'a run is only read while it is on screen');
+  const css = readFileSync(join(REPO, 'desktop/ui/styles.css'), 'utf8');
+  for (const rule of css.split('\n').filter((line) => /^\.(flow|flows|map|chat)-/.test(line))) assert.doesNotMatch(rule, /#[0-9a-fA-F]{3,8}\b|rgba?\(/, `only theme tokens: ${rule.slice(0, 60)}`);
 });

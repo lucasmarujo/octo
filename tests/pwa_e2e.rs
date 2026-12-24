@@ -111,7 +111,7 @@ fn a_phone_app_that_allows_notifications_is_kept_for_the_alerts_until_it_turns_t
         }
         push::phones(&home)
     };
-    phone.send(&device(Some(Some(Push { token: "ExponentPushToken[abc]".into(), device: "d1".into() }))));
+    phone.send(&device(Some(Some(Push { token: "ExponentPushToken[abc]".into(), device: "d1".into(), alerts: None }))));
     let phones = kept(1);
     assert_eq!(phones.len(), 1);
     assert_eq!(

@@ -592,6 +592,14 @@ fn deliver(hub: &Hub, target: &Target, input: &Input) -> Answered {
     }
 }
 
+pub fn press(hub: &Hub, agent: AgentId, keys: &[String]) -> Answered {
+    let Some((sight, view)) = hub.sight(agent).zip(hub.agent_view(agent)) else { return Answered::Gone };
+    let Some(screen) = read_screen(hub.store(), agent) else { return Answered::Gone };
+    let Screen { app_cursor, bracketed, .. } = screen;
+    let target = Target { agent, kind: view.kind, sight, app_cursor, bracketed };
+    deliver(hub, &target, &Input::Keys(keys.to_vec()))
+}
+
 struct Slot {
     octo: Arc<Orchestrator>,
     hub: Arc<Hub>,
@@ -1668,9 +1676,11 @@ mod tests {
             queue: Vec::new(),
             continued_from: None,
             continued_in: None,
+            left: false,
             pr: None,
             tokens: None,
             routine: None,
+            flow: None,
             notes: Vec::new(),
             profile: None,
         }

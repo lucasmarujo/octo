@@ -296,7 +296,7 @@ export function renderHead() {
   const list = inSession();
   const projects = new Set(list.map((agent) => agent.project)).size;
   const waiting = list.filter((agent) => agent.state === 'paused' && !agent.starting).length;
-  const lost = list.filter((agent) => agent.state === 'lost').length;
+  const lost = list.filter((agent) => agent.state === 'lost' && !agent.left).length;
   $('session-title').textContent = state.session || '';
   const summary = $('session-summary');
   const across = { agents: plural(list.length, t('agent'), t('agents')), projects: plural(projects, t('project'), t('projects')) };

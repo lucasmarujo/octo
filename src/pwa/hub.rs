@@ -64,6 +64,7 @@ use crate::worktree::{ChangeWatcher, Changes, head_branch};
 
 mod bot_drafts;
 mod bot_turns;
+mod flow_runs;
 mod group_turns;
 
 pub const WATCH_EVERY: Duration = Duration::from_millis(500);
@@ -200,23 +201,16 @@ impl Tracked {
                 deletions: changes.deletions,
             }),
             test: live.and_then(|status| status.test.as_ref()).map(|test| test.state),
-            subagents: self
-                .subagents
-                .iter()
-                .map(|sub| SubagentView {
-                    role: sub.role.clone(),
-                    description: sub.description.clone(),
-                    activity: sub.activity.clone(),
-                    started_at: sub.started_at_ms,
-                })
-                .collect(),
+            subagents: self.subagents.iter().map(SubagentView::of).collect(),
             model: live.and_then(|status| self.running_model(status)),
             race: self.record.race,
             queue: self.queue.items().to_vec(),
             continued_from: self.record.continued_from,
             continued_in: self.record.continued_in,
+            left: self.record.left && self.is_dead(),
             pr: self.pr_view(),
             routine: None,
+            flow: None,
             notes: self.record.access.as_ref().map(|access| access.notes.clone()).unwrap_or_default(),
             tokens: self.token_view(),
             profile: self
@@ -510,6 +504,20 @@ pub struct Hub {
     jobs: Jobs,
     runner: Arc<dyn Runner>,
     searches: Mutex<crate::search::Tickets>,
+    conversations: Mutex<SubagentWatcher>,
+    answering: Mutex<HashSet<AgentId>>,
+    flows: Mutex<flow_runs::FlowEngine>,
+}
+
+pub struct AnswerClaim<'a> {
+    hub: &'a Hub,
+    agent: AgentId,
+}
+
+impl Drop for AnswerClaim<'_> {
+    fn drop(&mut self) {
+        lock(&self.hub.answering).remove(&self.agent);
+    }
 }
 
 struct Tools {
@@ -592,6 +600,9 @@ impl Hub {
             jobs: Jobs::default(),
             runner,
             searches: Mutex::new(crate::search::Tickets::default()),
+            conversations: Mutex::new(SubagentWatcher::new(launch::claude_home(), launch::codex_home())),
+            answering: Mutex::new(HashSet::new()),
+            flows: Mutex::new(flow_runs::FlowEngine::default()),
         })
     }
 
@@ -980,8 +991,11 @@ impl Hub {
         let bots = self.bots();
         let bot = bots.find(id)?;
         let now = now_ms();
-        let spent = bots::spent_today(self.store.home(), &[id], now, &local_offset_ms);
-        Some(self.view_of_bot(bot, spent.get(&id).copied().unwrap_or_default(), now, true))
+        let home = self.store.home();
+        let spent = bots::spent_today(home, &[id], now, &local_offset_ms);
+        let month = bots::spent_this_month(home, &[id], now, &local_offset_ms);
+        let spent = [spent.get(&id), month.get(&id)].map(|spent| spent.copied().unwrap_or_default());
+        Some(self.view_of_bot(bot, spent, now, true))
     }
 
     pub fn bot_views(&self) -> Vec<BotView> {
@@ -989,13 +1003,17 @@ impl Hub {
         let now = now_ms();
         let ids: Vec<u64> = bots.bots().iter().map(|bot| bot.id).collect();
         let spent = bots::spent_today(self.store.home(), &ids, now, &local_offset_ms);
+        let month = bots::spent_this_month(self.store.home(), &ids, now, &local_offset_ms);
         bots.bots()
             .iter()
-            .map(|bot| self.view_of_bot(bot, spent.get(&bot.id).copied().unwrap_or_default(), now, false))
+            .map(|bot| {
+                let spent = [spent.get(&bot.id), month.get(&bot.id)].map(|spent| spent.copied().unwrap_or_default());
+                self.view_of_bot(bot, spent, now, false)
+            })
             .collect()
     }
 
-    fn view_of_bot(&self, bot: &Bot, spent: bots::DaySpend, now: u64, whole: bool) -> BotView {
+    fn view_of_bot(&self, bot: &Bot, [spent, month]: [bots::DaySpend; 2], now: u64, whole: bool) -> BotView {
         BotView {
             id: bot.id,
             name: bot.name.clone(),
@@ -1013,6 +1031,8 @@ impl Hub {
             check: bot.check.clone(),
             spent_today: spent.cost,
             unpriced_today: spent.unpriced,
+            spent_month: month.cost,
+            unpriced_month: month.unpriced,
             avatar_seed: bot.avatar_seed.clone(),
             avatar_color: bot.avatar_color.clone(),
             avatar_style: bot.avatar_style,
@@ -1025,6 +1045,7 @@ impl Hub {
             running: bot.running(),
             waiting: self.waiting_on(bot),
             asking: bot.asking.as_ref().map(bots::Asking::request),
+            asked_at: bot.asking.as_ref().map(|asking| asking.at),
             last: bot.history.first().map(RunView::of),
             history: if whole { bot.history.iter().map(RunView::of).collect() } else { Vec::new() },
             created_at: bot.created_at,
@@ -1536,7 +1557,7 @@ impl Hub {
             let mut remembered = lock(&self.bots);
             remembered.refresh(self.store.home());
             remembered.bots.any_enabled()
-        };
+        } || self.flows_wait();
         let mut inner = self.inner();
         if !enabled || inner.watching || inner.routines_at.is_some_and(|at| at.elapsed() < ROUTINES_EVERY) {
             return;
@@ -1544,6 +1565,22 @@ impl Hub {
         inner.holding = true;
         inner.due = true;
         self.start_watching(&mut inner);
+    }
+
+    pub fn reading<T>(&self, read: impl FnOnce(&mut SubagentWatcher) -> T) -> T {
+        read(&mut lock(&self.conversations))
+    }
+
+    pub fn conversation_parent(&self, id: AgentId) -> Option<subagents::Parent> {
+        let inner = self.inner();
+        let tracked = inner.agents.get(&id)?;
+        tracked
+            .parent()
+            .or_else(|| subagents::parent_of(&tracked.record, tracked.record.kind, None, tracked.state(), None))
+    }
+
+    pub fn claim_answer(&self, agent: AgentId) -> Option<AnswerClaim<'_>> {
+        lock(&self.answering).insert(agent).then_some(AnswerClaim { hub: self, agent })
     }
 
     pub fn jobs(&self) -> &Jobs {
@@ -1849,7 +1886,22 @@ impl Hub {
     }
 
     pub fn lost_in(&self, session: &str) -> Vec<AgentRecord> {
-        self.lost().into_iter().filter(|record| record.session == session).collect()
+        self.lost().into_iter().filter(|record| record.session == session && !record.left).collect()
+    }
+
+    pub fn leave_lost(&self, agents: &[AgentId]) -> Result<usize, String> {
+        let mut left = 0;
+        for record in self.lost().into_iter().filter(|record| agents.contains(&record.id) && !record.left) {
+            let mut kept = self.store.load_agent(record.id).map_err(|err| err.to_string())?;
+            kept.left = true;
+            self.store.save_agent(&kept).map_err(|err| err.to_string())?;
+            if let Some(tracked) = self.inner().agents.get_mut(&record.id) {
+                tracked.record.left = true;
+            }
+            left += 1;
+        }
+        self.nudge();
+        Ok(left)
     }
 
     pub fn settled(&self) -> bool {
@@ -1916,6 +1968,7 @@ impl Hub {
             self.refresh_checks();
             self.continue_exhausted();
             self.run_routines();
+            self.run_flows();
             self.settle_chats();
             self.settle_groups();
             self.run_trash();
@@ -2200,6 +2253,10 @@ impl Hub {
                 agents: agents.iter().filter(|a| a.session == session.name && a.state != AgentState::Exited).count(),
             })
             .collect();
+        let (flows, in_flows) = self.flow_summaries();
+        for agent in &mut agents {
+            agent.flow = in_flows.get(&agent.id).copied();
+        }
         let home = crate::paths::user_home();
         let shown = |path: &std::path::Path| display_path(path, home.as_deref());
         let ui = &inner.ui;
@@ -2236,6 +2293,7 @@ impl Hub {
             quiet: mutes.quiet().to_vec(),
             views: self.views().views().to_vec(),
             routines,
+            flows,
             profiles: self.profiles().profiles().iter().map(Profile::summary).collect(),
             trash: self.trash_count(),
             routine_alerts: lock(&self.raised).list.clone(),
@@ -2520,6 +2578,12 @@ impl Hub {
         let _ = spend::backfill_stored(&self.store, &self.host);
     }
 
+    fn warn_about_plans(&self, entries: &[UsageEntry]) {
+        if self.drains_queues() {
+            push::warn_about_plans(self.store.home(), entries, self.plan_warn());
+        }
+    }
+
     fn refresh_usage(self: &Arc<Self>) {
         {
             let mut inner = self.inner();
@@ -2532,6 +2596,7 @@ impl Hub {
         let _ = thread::Builder::new().name("orkai-pwa-usage".into()).spawn(move || {
             let entries = hub.fetch_usage();
             hub.inner().usage_busy = false;
+            hub.warn_about_plans(&entries);
             hub.broadcast(&BridgeMsg::Usage { entries });
         });
     }
@@ -2702,6 +2767,7 @@ mod tests {
             tokens: Default::default(),
             profile: None,
             access: None,
+            left: false,
         };
         let status = StatusReport {
             state: AgentState::Working,
@@ -2770,6 +2836,7 @@ mod tests {
             description: "run the e2e suite".into(),
             activity: "Bash · cargo test".into(),
             started_at_ms: 0,
+            ..Subagent::default()
         }
     }
 
@@ -3646,6 +3713,7 @@ mod tests {
                 description: String::new(),
                 activity: String::new(),
                 started_at_ms: 1,
+                ..Subagent::default()
             }];
             assert_eq!(helped.sighting().1, Sight::Other, "its subagents are still at work");
             let shell = AgentRecord { kind: AgentKind::Terminal, ..record.clone() };

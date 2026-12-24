@@ -2,6 +2,8 @@ import { $, h, keep, place, storage, svg } from './dom.js';
 import { askModelsOf } from './composer.js';
 import { ask, closeMenu, confirm, menuShown, openMenu } from './dialogs.js';
 import { OCTO_TAB, SPINNER, duration, kindColor, kindMark, label, plural, shortModel } from './format.js';
+import { flowsOf, flowsWaiting } from './flows.js';
+import { flowsBody, flowsFocused, initFlows, openFlow } from './flowsview.js';
 import { hubText, t } from './i18n.js';
 import { ICON_CHEVRON_DOWN, ICON_CHEVRON_RIGHT, ICON_CLOSE, ICON_OCTO, ICON_SEARCH, providerIcon } from './icons.js';
 import { slideThumb } from './motion.js';
@@ -100,6 +102,7 @@ const TABS = [
   ['decisions', t('Decisions')],
   ['activity', t('Activity')],
   ['projects', t('Projects')],
+  ['flows', t('Flows')],
   ['settings', t('Adjustments')],
 ];
 const MODE_OPTIONS = MODES.map((mode) => [mode, MODE_NAMES[mode]]);
@@ -268,7 +271,7 @@ export function renderOctoNav() {
   const active = state.active === OCTO_TAB;
   if (!active) entered = null;
   const counts = navCounts(view(), agents());
-  const waiting = needsCount(state.orchestrator);
+  const waiting = needsCount(state.orchestrator) + flowsWaiting(state.overview);
   const mode = $('octo-mode');
   const signature = JSON.stringify([active, counts.mode, counts.handled, waiting]);
   if (mode.dataset.signature === signature) return;
@@ -280,6 +283,11 @@ export function renderOctoNav() {
   button.classList.toggle('off', !counts.mode);
   button.classList.toggle('active', active);
   button.setAttribute('aria-current', String(active));
+}
+
+export function showFlow(id) {
+  openOcto('flows');
+  openFlow(id);
 }
 
 export function openOcto(name) {
@@ -349,13 +357,21 @@ function tabTail(name, current, counts) {
   return null;
 }
 
+function flowsTail({ count, waiting }) {
+  if (waiting) return h('span', { class: 'octo-badge' }, String(waiting));
+  return count ? h('span', { class: 'octo-count' }, String(count)) : null;
+}
+
 function tabs(current) {
   const counts = navCounts(current, agents());
-  return block('tabs', JSON.stringify([shownView, counts, current.today.all]), () =>
+  const flows = { count: flowsOf(state.overview).length, waiting: flowsWaiting(state.overview) };
+  const chosen = current.enabled ? shownView : offView();
+  const offered = current.enabled ? TABS : TABS.filter(([name]) => OFF_TABS.includes(name));
+  return block('tabs', JSON.stringify([chosen, current.enabled, counts, current.today.all, flows]), () =>
     h(
       'nav',
       { class: 'octo-tabs', role: 'tablist', 'aria-label': t('Orchestrator') },
-      TABS.map(([name, text]) => h('button', { class: 'octo-tab', type: 'button', role: 'tab', 'aria-selected': String(name === shownView), onclick: () => name !== shownView && openOcto(name) }, h('span', null, text), tabTail(name, current, counts))),
+      offered.map(([name, text]) => h('button', { class: 'octo-tab', type: 'button', role: 'tab', 'aria-selected': String(name === chosen), onclick: () => name !== chosen && openOcto(name) }, h('span', null, text), name === 'flows' ? flowsTail(flows) : tabTail(name, current, counts))),
     ),
   );
 }
@@ -1413,7 +1429,9 @@ function settingsBody(current) {
   return body;
 }
 
-const BODIES = { overview: overviewBody, chat: chatBody, decisions: decisionsBody, activity: activityBody, projects: projectsBody, settings: settingsBody };
+const BODIES = { overview: overviewBody, chat: chatBody, decisions: decisionsBody, activity: activityBody, projects: projectsBody, flows: flowsBody, settings: settingsBody };
+const OFF_TABS = ['overview', 'flows'];
+const offView = () => (shownView === 'flows' ? 'flows' : 'overview');
 
 function enter(current) {
   if (!current.enabled) entered = null;
@@ -1434,9 +1452,14 @@ export function renderOcto() {
     version += 1;
   }
   enter(current);
-  const body = current.enabled ? BODIES[shownView](current) : intro(current);
+  const flows = shownView === 'flows';
+  const body = current.enabled || flows ? BODIES[shownView](current) : intro(current);
   const swapped = host.lastElementChild !== body;
-  place(host, [head(current), current.enabled ? tabs(current) : null, problemStrip(current), body].filter(Boolean));
+  if (flows && flowsFocused()) {
+    place(host, [body]);
+    return;
+  }
+  place(host, [head(current), tabs(current), problemStrip(current), body].filter(Boolean));
   for (const group of host.querySelectorAll('.segmented:not(.sliding)')) slideThumb(group);
   scrollToEnd(host, swapped);
 }
@@ -1463,5 +1486,6 @@ export function tickOcto() {
 
 export function initOcto(handlers) {
   actions = handlers;
+  initFlows({ redraw: renderOcto, shown: () => state.active === OCTO_TAB && shownView === 'flows', openAgent: (agent) => actions.openAgent(agent), store: handlers.store, remote: () => Boolean(handlers.remote) });
   $('open-octo').addEventListener('click', () => openOcto(state.active === OCTO_TAB ? 'settings' : shownView));
 }

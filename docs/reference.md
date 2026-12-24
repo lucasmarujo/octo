@@ -21,6 +21,8 @@ the configuration.
 - [Bypass mode (`/bypass`)](#bypass-mode-bypass)
 - [Attach files to a task](#attach-files-to-a-task)
 - [Agent skills (`/skill`)](#agent-skills-skill)
+- [Talk to an agent in a chat (UI)](#talk-to-an-agent-in-a-chat-ui)
+- [Flows](#flows)
 - [Command line](#command-line)
 - [Run Octo on a server](#run-octo-on-a-server)
 - [Agents that start agents (`octo mcp`)](#agents-that-start-agents-octo-mcp)
@@ -355,6 +357,54 @@ When `who` has a skill with the same name, its own wins; among the other agents,
 [table](../README.md#supported-agents) wins. A skill outside the project may make the agent ask before reading it, like
 any other file of yours.
 
+## Talk to an agent in a chat (UI)
+
+Claude and Codex agents have a **UI | CLI** switch at the top of their screen in the app. CLI is the terminal of always.
+UI shows the same live agent as a conversation: your messages, its answers, each tool it used, the files it changed and
+one line per subagent. Nothing new is started: what you type goes to the same agent, and you can go back at any time.
+
+- A permission request becomes a card with the same options the terminal has. The answer goes to the agent only if the
+  question on its screen is still that one.
+- A menu that the conversation does not hold (`/model`, `/config`…) shows a notice with a button to the CLI.
+- Click a subagent to read its own conversation, also after it ended. It is read only.
+- Older messages load as you scroll up, a page at a time.
+- **Map**, in the side panel, draws what the turn is doing: subagents, files, tests, commits and the merge. It is only
+  read while it is open.
+
+## Flows
+
+A flow is a set of steps you draw in the **Flows** tab of Octo. Octo itself runs them, in the order of the lines: no
+agent leads. The blocks are:
+
+| Block | What it does |
+|---|---|
+| Agent | starts an agent of the kind, model and permissions you choose, with what to do |
+| Bot | runs one of your bots, with its own memory and permissions |
+| Test | runs a command in the folder; it passes when the command ends without an error |
+| If / else | follows one line or the other: everything passed, something failed, or it spent more than an amount |
+| You | stops and waits for your yes, here or on the phone |
+| Merge | joins the separate folder into the branch the main folder is on |
+
+- An agent or bot can **decide if it passed**: its answer sends the work forward or back. Only Claude and Codex judge.
+- A line that goes back always has a limit, from 1 to 20 times. When it runs out the run fails and says so.
+- Every flow has a **spending limit** per run. Octo checks it while the steps work and stops the agents of the run when
+  it is reached, so a run can pass the limit by what was spent between two checks (about 10 seconds). A Claude bot
+  is read while it works too, a Codex bot when its step ends, and bots of other agents do not report what they spend, so
+  they do not count. A model with no known price does not count either.
+- A merge runs alone: it waits for the steps at work in the run, and they wait for it. A question waiting for your yes on
+  another line does not hold it; an interrupted step does, until you answer.
+- The agents of a running flow do not alert when each one finishes. They still alert when they need you, and the flow
+  alerts when it waits, fails or finishes.
+- Steps work in a separate folder (a git worktree) unless you choose the folder itself. A merge needs the separate one.
+- Everything is on disk. If Octo closes in the middle of a run, agents that are still alive are followed again. A step
+  that Octo cannot follow becomes **Interrupted** and asks you to run it again or stop. No step runs twice by itself.
+  The same happens when you interrupt a Claude agent in the middle of its step, or when Claude or Codex ends without an answer.
+- Test commands can only be written on the computer that runs them, never from the phone or another Octo.
+- Flows live in `flows/` inside the data folder, with the last 10 runs of each one.
+
+`octo flow show <id> --json` prints a flow; `octo flow add <name> --file` takes the same JSON, so a flow can be copied or
+kept in a repository.
+
 ## Command line
 
 ```text
@@ -362,11 +412,17 @@ octo ls [-s session] [--json]   lists agents with their live status
 octo new -k <agent> -C <folder> [--worktree] <task...>   (claude, codex, kilo, opencode, agy, grok, qwen, kimi, pi, cursor, kiro, terminal)
 octo send <id> <text...>        types into the agent and presses enter
 octo agent pr-comments <id>     asks the agent to address the open review comments of its pull request, test and push
+octo agent chat <id> [--before <start>]   reads the conversation of a Claude or Codex agent; `--before` loads the page before a `start`
+octo agent subagents <id> [<subagent>]   lists its subagents, the finished ones too, or reads the conversation of one of them
+octo agent ask <id>             the question on its screen (what it wants to do and the options), and its permission mode
+octo agent answer <id> <ask> --option <key>|--text <what to do instead>   answers that question, only if it is still the same one
+octo agent interrupt <id>       stops the turn, the agent keeps running · octo agent next-mode <id> changes the permission mode of a Claude agent
+octo agent leave <id...>        leaves interrupted agents as they are, so nothing offers to recover them again
 octo wait <id> [--timeout s]    waits until the agent finishes its turn, needs you or ends
 octo attach <id>                uses the current terminal straight in the agent (ctrl+] detaches)
 octo logs <id> [-n lines]       recorded transcript of the agent
 octo kill <id> · octo rm <id>
-octo recover [-s session]       relaunches interrupted agents, resuming the conversation
+octo recover [-s session]       relaunches interrupted agents, resuming the conversation · octo session recover --agents 3,5 only those
 octo sessions · octo home
 octo trust [-C folder]          lets agents in the repository's worktrees run its .orkai.json test
 octo update                     downloads and installs the newest build
@@ -382,6 +438,12 @@ octo bot avatar <id> [--seed S] [--color #hex|--no-color] [--style flat|plush]  
 octo group add <name> -b <bot ids> [--lead <id>] [-i text]   groups bots · octo group list|show|edit|rm|archive|restore <id>
 octo group say <id> <message>   `@name` sends to one bot, `@everyone` (or `@todos`) to all; with no mention the lead picks who answers and a coordinator line shows the choice
 octo group history <id> [--limit N] · octo group clear <id>   reads or forgets the conversation (2 bots work at once, up to 8 hand-offs per request)
+octo flow list|show <id> [--run N]   the flows and how each run went, block by block
+octo flow ready                 the ready flows you can start from
+octo flow add <name> --ready <id>|--file <json> -C <folder> [--limit USD] [--test <command>] [--separate on|off] [--daily HH:MM|--weekdays mon,fri --at HH:MM|--every H]
+octo flow edit <id> [flags]     changes only what is given · octo flow rm <id> deletes it with its history
+octo flow run <id> [about...] [--wait]   runs it while Octo is open; `--wait` runs it from here to the end
+octo flow stop <id> · octo flow answer <id> <block> --yes|--no [--note <text>]   stops the run · answers a step that waits for you
 octo mcp                        serves Octo to an agent over MCP (see below)
 octo serve                      runs the server until stopped, with no desktop (see Run Octo on a server)
 octo pwa [--tunnel cloudflare|tailscale]   turns on the Octo PWA and prints the QR code

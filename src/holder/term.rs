@@ -651,6 +651,17 @@ mod tests {
     }
 
     #[test]
+    fn a_trust_question_on_the_top_of_a_tall_window_holds_the_task() {
+        let mut t =
+            TermState::new(AgentKind::Claude, TermSize { rows: 40, cols: 80 }, 0, "fix".into(), Some("fix".into()));
+        let trust = "\x1b[?2004hTrust this folder?\r\n\r\n C:\\work\r\n\r\n ❯ No, exit\r\n   Yes, I trust this folder\r\n\r\n enter to confirm · esc to cancel";
+        t.process(trust.as_bytes(), 1_000);
+        t.evaluate(1_000);
+        assert_eq!(t.report(None).state, AgentState::Paused);
+        assert!(t.take_ready_input(60_000).is_none(), "an enter typed here would pick No, exit");
+    }
+
+    #[test]
     fn initial_input_waits_for_the_bypass_mode_warning_to_be_accepted() {
         let mut t =
             TermState::new(AgentKind::Claude, TermSize { rows: 8, cols: 80 }, 0, "fix".into(), Some("fix".into()));
