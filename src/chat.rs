@@ -1,5 +1,6 @@
 mod codex;
 
+use std::borrow::Cow;
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -40,6 +41,7 @@ const DELEGATES: &[&str] = &["Agent", "Task"];
 pub const HANDBACK_TOOL: &str = "SubagentHandback";
 pub const HANDBACK_FIELD: &str = "message";
 const INTERRUPTED: &str = "[Request interrupted by user";
+const PASTE_MARKS: [&str; 2] = ["<pasted_content id=", "</pasted_content id="];
 const STEP_TYPE: &str = "\"tool_use\"";
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -358,6 +360,15 @@ pub fn is_interruption(text: &str) -> bool {
     text.starts_with(INTERRUPTED)
 }
 
+pub fn unpasted(text: &str) -> Cow<'_, str> {
+    if !PASTE_MARKS.iter().any(|mark| text.contains(mark)) {
+        return Cow::Borrowed(text.trim());
+    }
+    let marks = |line: &str| line.ends_with('>') && PASTE_MARKS.iter().any(|mark| line.starts_with(mark));
+    let kept: Vec<&str> = text.lines().filter(|line| !marks(line.trim())).collect();
+    Cow::Owned(kept.join("\n").trim().to_string())
+}
+
 pub fn is_wrapped(text: &str) -> bool {
     let Some(rest) = text.strip_prefix('<') else { return false };
     let name_len =
@@ -389,7 +400,11 @@ pub fn spoken_texts(line: &str) -> Vec<String> {
             .collect(),
         _ => Vec::new(),
     };
-    texts.into_iter().map(|text| text.trim().to_string()).filter(|text| !text.is_empty() && !is_wrapped(text)).collect()
+    texts
+        .into_iter()
+        .map(|text| unpasted(&text).into_owned())
+        .filter(|text| !text.is_empty() && !is_wrapped(text))
+        .collect()
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -469,8 +484,8 @@ fn items_of(line: &str, sidechain: bool) -> Vec<ChatItem> {
 }
 
 fn said(text: &str) -> Option<ChatItem> {
-    let text = text.trim();
-    (!text.is_empty() && !is_wrapped(text)).then(|| ChatItem::User { text: clip(text, TEXT_MAX_CHARS), at: None })
+    let text = unpasted(text);
+    (!text.is_empty() && !is_wrapped(&text)).then(|| ChatItem::User { text: clip(&text, TEXT_MAX_CHARS), at: None })
 }
 
 fn patch_of(result: &Value) -> Vec<PatchLine> {
@@ -793,6 +808,17 @@ mod tests {
         .concat();
         let page = read_claude(&transcript(&dir, &text), 0);
         assert_eq!(page.items, vec![ChatItem::User { at: None, text: "really typed".into() }]);
+    }
+
+    #[test]
+    fn a_message_of_many_lines_is_shown_without_the_marks_of_a_paste() {
+        let line = |text: &str| {
+            serde_json::json!({ "type": "user", "message": { "role": "user", "content": text } }).to_string()
+        };
+        let pasted = line("\n\n<pasted_content id=\"c468\">\nFix it\n\n- one\n</pasted_content id=\"c468\">\n");
+        assert_eq!(Log::Claude.items(&pasted), [ChatItem::User { text: "Fix it\n\n- one".into(), at: None }]);
+        assert_eq!(spoken_texts(&pasted), ["Fix it\n\n- one"]);
+        assert!(Log::Claude.items(&line("<command-name>/clear</command-name>")).is_empty());
     }
 
     #[test]
