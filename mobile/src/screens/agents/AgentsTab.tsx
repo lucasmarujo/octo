@@ -38,6 +38,7 @@ const MARK = 64;
 const IDEA = 60;
 const DIMMED = 0.55;
 const LATE_MS = 6000;
+const REST_MS = 700;
 const STEP_MS = 50;
 const FIRST = 12;
 
@@ -162,6 +163,20 @@ export function useHomed(): Homed {
   }, [device.id, overview, usage, filter, savedView, answered, gone, octo, listed, asks]);
 }
 
+function useWhole(): boolean {
+  const { link, workspace, bots } = useHere();
+  const heard = useSelect(link.store, state => state.overview !== null);
+  const octo = useSelect(workspace.octo.view, view => view !== null);
+  const listed = useSelect(bots.store, state => state.bots !== null);
+  const [waited, setWaited] = useState(false);
+  useEffect(() => {
+    if (!heard) return undefined;
+    const timer = setTimeout(() => setWaited(true), REST_MS);
+    return () => clearTimeout(timer);
+  }, [heard]);
+  return heard && ((octo && listed) || waited);
+}
+
 export function AgentsTab() {
   const s = useStyles(styles);
   const reduced = useReduced();
@@ -185,9 +200,9 @@ export function AgentsTab() {
 
   const now = link.now();
   const rows = useMemo(() => rowsOf(homed), [homed]);
-  const known = overview !== null;
-  const first = known && !away && !chosen && overview.agents.length === 0;
-  const calm = calmOf(phase, homed, overview, late);
+  const known = useWhole();
+  const first = known && !away && !chosen && overview !== null && overview.agents.length === 0;
+  const calm = calmOf(phase, homed, known ? overview : null, late);
   const lastSeen = overview ? Date.now() - link.store.get().skew - overview.now : 0;
 
   const render = useCallback(
@@ -214,8 +229,8 @@ export function AgentsTab() {
           ) : known ? (
             <Plans after={!homed.needs.length && !homed.cut.length} />
           ) : null}
-          {!away && homed.cut.length ? <Cut agents={homed.cut} now={now} /> : null}
-          {!away && homed.needs.length ? <Needs needs={homed.needs} questions={questions} now={now} /> : null}
+          {known && !away && homed.cut.length ? <Cut agents={homed.cut} now={now} /> : null}
+          {known && !away && homed.needs.length ? <Needs needs={homed.needs} questions={questions} now={now} /> : null}
           {!known && !away ? <Bones /> : null}
           {away && known ? <SectionHead title={`How it was ${ago(lastSeen)}`} /> : null}
           {known && !away && chosen && !rows.length && !homed.needs.length && !homed.cut.length ? <Text style={s.empty}>No agents here. Tap + to start one.</Text> : null}
@@ -229,7 +244,7 @@ export function AgentsTab() {
   return (
     <View style={s.view}>
       <Animated.FlatList
-        data={first ? [] : list}
+        data={first || !known ? [] : list}
         renderItem={render}
         keyExtractor={item => item.key}
         ListHeaderComponent={head}
