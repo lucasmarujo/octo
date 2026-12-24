@@ -1,6 +1,8 @@
 import type { DevicePrefs } from '../src/core/devices';
 import type { Identity, Transport } from '../src/core/link';
 import { DeviceLink } from '../src/core/link';
+import { questionFrom } from '../src/core/asking';
+import model from '../src/core/model';
 import { answerMessage } from '../src/core/octo';
 import type { ActivityEntry, AgentView, BridgeMsg, Decision, OrchestratorView, PhoneMsg, Run, StateMsg } from '../src/core/protocol';
 import type { Source } from '../src/core/uploads';
@@ -80,9 +82,9 @@ describe('the workspace of a computer', () => {
   it('starts on the session the computer is in and asks for a preview of who waits', () => {
     const { workspace, sent, hear } = setup();
     hear(state([agent({ state: 'paused', stateSince: 5 }), agent({ id: 8, state: 'paused', session: 'launch' })]));
-    expect(workspace.store.get().filter).toBe('main');
-    expect(sent).toEqual([{ type: 'peek', agents: [7], rows: 18 }]);
-    hear(state([agent({ state: 'paused', stateSince: 5 })]));
+    expect(workspace.store.get().filter).toBeNull();
+    expect(sent).toEqual([{ type: 'peek', agents: [7, 8], rows: 18 }]);
+    hear(state([agent({ state: 'paused', stateSince: 5 }), agent({ id: 8, state: 'paused', session: 'launch' })]));
     expect(sent).toHaveLength(1);
   });
 
@@ -90,7 +92,7 @@ describe('the workspace of a computer', () => {
     const { workspace, hear } = setup();
     hear(state([agent({ state: 'paused' })]));
     hear({ type: 'peek', previews: [{ agent: 7, lines: PROMPT.map(text => [[text, -1, -1, 0] as Run]) }] });
-    expect(workspace.store.get().previews.get(7)!.options[0]).toEqual({ key: '1', label: 'Yes', danger: false });
+    expect(workspace.store.get().questions.get(7)).toMatchObject({ title: 'Edit src/pwa/web/app.js?', allow: { key: '1', label: 'Yes' } });
   });
 
   it('opens an agent at the size of the phone and resizes it only when it changes', () => {
@@ -120,7 +122,7 @@ describe('the workspace of a computer', () => {
     hear(state([agent({ state: 'done' })]));
     workspace.submit('thanks');
     workspace.submit('');
-    expect(sent).toEqual([
+    expect(sent.filter(message => message.type !== 'peek')).toEqual([
       { type: 'enqueue', agent: 7, text: 'then add tests' },
       { type: 'enqueue', agent: 7, text: 'and push' },
       { type: 'send', text: 'thanks' },
@@ -159,11 +161,11 @@ describe('the workspace of a computer', () => {
     workspace.fit({ rows: 5, cols: 60 });
     hear(screen(PROMPT));
     const approval = workspace.store.get().approval!;
-    expect(approval.asked.question).toBe('Edit src/pwa/web/app.js?');
-    expect(approval.asked.options.map(option => option.key)).toEqual(['1', '2', '3']);
-    workspace.answer('1', approval.sig);
+    expect(approval.question.title).toBe('Edit src/pwa/web/app.js?');
+    expect(approval.question.options.map(option => option.key)).toEqual(['1', '2', '3']);
+    workspace.answer({ option: '1' });
     expect(sent[sent.length - 1]).toEqual({ type: 'keys', data: '1' });
-    expect(effects.buzz).toHaveBeenCalledWith('tap');
+    expect(effects.buzz).toHaveBeenCalledWith('done');
   });
 
   it('hides the question while the phone scrolls back through the history', () => {
@@ -176,40 +178,41 @@ describe('the workspace of a computer', () => {
 
   it('answers from the overview once the screen still asks the same', () => {
     const { workspace, sent, hear, effects } = setup();
+    hear(welcome('0.2.78'));
     hear(state([agent({ state: 'paused' })]));
-    workspace.answerFromOverview(workspace.findAgent(7)!, { key: '1', label: 'Yes', danger: false });
+    workspace.answerFrom(workspace.findAgent(7)!, questionFrom(model.choices(PROMPT)!), { key: '1', label: 'Yes' });
     hear(screen(PROMPT));
-    expect(sent[sent.length - 1]).toEqual({ type: 'keys', data: '1' });
+    expect(sent.slice(-2)).toEqual([{ type: 'keys', data: '1' }, { type: 'close' }]);
     expect(effects.toast).not.toHaveBeenCalled();
   });
 
   it('does not answer from the overview when the question changed', () => {
     const { workspace, sent, hear, effects } = setup();
+    hear(welcome('0.2.78'));
     hear(state([agent({ state: 'paused' })]));
-    workspace.answerFromOverview(workspace.findAgent(7)!, { key: '1', label: 'Yes', danger: false });
+    workspace.answerFrom(workspace.findAgent(7)!, questionFrom(model.choices(PROMPT)!), { key: '1', label: 'Yes' });
     hear(screen(['Run rm -rf build?', ' 1. Approve', ' 2. Reject']));
     expect(sent.some(message => message.type === 'keys')).toBe(false);
-    expect(effects.toast).toHaveBeenCalledWith('The question changed. Answer it on the screen.', 'warn');
+    expect(effects.toast).toHaveBeenCalledWith('The question changed. Read it again before you answer.', 'warn');
   });
 
   it('starts an agent with the choices of this computer, and never a worktree for a terminal', () => {
     const { workspace, sent, hear } = setup({ who: 'codex', worktree: true, bypass: true });
     hear(state([]));
     workspace.pickSession('launch');
-    expect(workspace.submit('fix the tests')).toBe(true);
+    expect(workspace.begin('fix the tests')).toBe(true);
     expect(sent[sent.length - 1]).toEqual({ type: 'start', kind: 'codex', session: 'launch', cwd: '/videos', task: 'fix the tests', worktree: true, bypass: true });
     const shell = setup({ who: 'terminal', worktree: true, bypass: true });
     shell.hear(state([]));
-    expect(shell.workspace.submit('')).toBe(true);
+    expect(shell.workspace.begin('')).toBe(true);
     expect(shell.sent[shell.sent.length - 1]).toMatchObject({ kind: 'terminal', worktree: false, bypass: false });
   });
 
   it('asks for the task before starting an agent', () => {
-    const { workspace, sent, hear, effects } = setup();
+    const { workspace, sent, hear } = setup();
     hear(state([]));
-    expect(workspace.submit('   ')).toBe(false);
+    expect(workspace.begin('   ')).toBe(false);
     expect(sent).toEqual([]);
-    expect(effects.toast).toHaveBeenCalledWith('Write the task first', 'info', { mark: { text: '✎', tile: 'idle' } });
   });
 
   it('falls back to Claude, then to the first agent the computer has', () => {
@@ -223,7 +226,7 @@ describe('the workspace of a computer', () => {
   it('only hands the folder picker the answer to the last question', () => {
     const { workspace, hear } = setup();
     const heard: string[] = [];
-    workspace.watchFolders(news => heard.push(news.type === 'folders' ? news.path : news.query));
+    workspace.watchFolders(news => heard.push(news.type === 'folderSearch' ? news.query : news.path));
     workspace.browse('/a');
     workspace.browse('/b');
     hear({ type: 'folders', seq: 1, path: '/a', parent: null, dirs: [], repo: null, missing: false, truncated: false });
@@ -311,31 +314,6 @@ describe('Octo in the workspace of a computer', () => {
     expect(workspace.octo.view.get()).toMatchObject({ online: false });
   });
 
-  it('opens Octo on the tab it was left on, and comes back to it from an agent opened there', () => {
-    const { workspace, sent, hear } = setup();
-    hear(welcome('0.2.39'));
-    hear(state([agent({ state: 'paused' })]));
-    workspace.openOcto();
-    expect(workspace.store.get()).toMatchObject({ view: 'octo', tab: 'chat' });
-    workspace.showTab('decisions');
-    workspace.openAgent(7);
-    expect(workspace.store.get().view).toBe('agent');
-    workspace.leaveAgent();
-    expect(workspace.store.get()).toMatchObject({ view: 'octo', tab: 'decisions', agent: null });
-    workspace.leaveOcto();
-    expect(workspace.store.get()).toMatchObject({ view: 'overview', home: 'overview' });
-    workspace.openAgent(7);
-    workspace.leaveAgent();
-    expect(workspace.store.get().view).toBe('overview');
-    workspace.openAgent(7);
-    workspace.openOcto('projects');
-    expect(workspace.store.get()).toMatchObject({ view: 'octo', tab: 'projects', agent: null });
-    expect(sent.filter(message => message.type === 'close')).toHaveLength(3);
-    workspace.leaveOcto();
-    workspace.leaveOcto();
-    expect(workspace.store.get().view).toBe('overview');
-  });
-
   it('sends each control of Octo as its own message', () => {
     const { workspace, sent, hear } = setup();
     hear(welcome('0.2.39'));
@@ -377,21 +355,16 @@ describe('Octo in the workspace of a computer', () => {
     hear(welcome('0.2.39'));
     hear(state([]));
     hear(orchestrator());
-    workspace.openOcto();
     sent.length = 0;
-    expect(workspace.submit(' what is stuck? ')).toBe(true);
+    const { octo } = workspace;
+    expect(octo.say(' what is stuck? ')).toBe(true);
     expect(sent).toEqual([{ type: 'orchestratorChat', text: 'what is stuck?' }]);
     hear(orchestrator({ thinking: true }));
-    expect(workspace.submit('and now?')).toBe(false);
-    expect(workspace.submit('  ')).toBe(false);
+    expect(octo.say('and now?')).toBe(false);
+    expect(octo.say('  ')).toBe(false);
     hear(orchestrator({ online: false }));
-    expect(workspace.submit('hello')).toBe(false);
+    expect(octo.say('hello')).toBe(false);
     expect(sent).toHaveLength(1);
-    const away = setup();
-    away.hear(orchestrator());
-    away.workspace.openOcto();
-    expect(away.workspace.submit('is anyone there?')).toBe(false);
-    expect(away.sent.some(message => message.type === 'orchestratorChat')).toBe(false);
   });
 
   it('reads the activity log one page at a time, never the same page twice', () => {
@@ -528,16 +501,16 @@ describe('launching an agent with files from the phone', () => {
     const claude = setup({ who: 'claude', worktree: false, bypass: false, profile: 3 });
     claude.hear(withProfiles(['claude', 'codex', 'terminal']));
     expect(claude.workspace.currentProfile()).toEqual(reviewer);
-    claude.workspace.submit('check the login');
+    claude.workspace.begin('check the login');
     expect(claude.sent[claude.sent.length - 1]).toEqual({ type: 'start', kind: 'claude', session: 'main', cwd: '/w', task: 'check the login', worktree: false, bypass: false, profile: 3 });
     const other = setup({ who: 'codex', worktree: false, bypass: false, profile: 3 });
     other.hear(withProfiles(['claude', 'codex', 'terminal']));
     expect(other.workspace.currentProfile()).toBeNull();
-    other.workspace.submit('write the tests');
+    other.workspace.begin('write the tests');
     expect(other.sent[other.sent.length - 1]).not.toHaveProperty('profile');
     const shell = setup({ who: 'terminal', worktree: false, bypass: false, profile: 3 });
     shell.hear(withProfiles(['claude', 'codex', 'terminal']));
-    shell.workspace.submit('');
+    shell.workspace.begin('');
     expect(shell.sent[shell.sent.length - 1]).not.toHaveProperty('profile');
     const gone = setup({ who: 'claude', worktree: false, bypass: false, profile: 9 });
     gone.hear(withProfiles(['claude']));
@@ -559,10 +532,9 @@ describe('launching an agent with files from the phone', () => {
     await expect(launched).resolves.toBe(true);
     expect(sent[1]).toMatchObject({ type: 'start', task: '', attachments: ['/k/shot.png'] });
     expect(effects.toast).not.toHaveBeenCalled();
-    expect(workspace.submit('  ')).toBe(false);
-    expect(effects.toast).toHaveBeenCalledWith('Write the task first', 'info', { mark: { text: '✎', tile: 'idle' } });
+    expect(workspace.begin('  ')).toBe(false);
     expect(sent.filter(message => message.type === 'start')).toHaveLength(1);
-    workspace.submit('plain task');
+    workspace.begin('plain task');
     expect(sent[sent.length - 1]).toEqual({ type: 'start', kind: 'claude', session: 'main', cwd: '/w', task: 'plain task', worktree: false, bypass: false });
   });
 

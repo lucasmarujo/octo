@@ -5,7 +5,6 @@ import type { Identity, Transport } from '../src/core/link';
 import { DeviceLink } from '../src/core/link';
 import type { AgentView, BridgeMsg, ChatItem, PhoneMsg } from '../src/core/protocol';
 import { CHAT_EVERY_MS, Workspace } from '../src/core/workspace';
-import { hiddenBy, overlap } from '../src/ui/keyboard';
 
 const IDENTITY: Identity = { agent: 'Octo/1.0.0', device: { type: 'device', model: 'Pixel 9', osVersion: '16', standalone: true, client: 'phone-1' } };
 const PREFS: DevicePrefs = { who: null, worktree: false, bypass: false };
@@ -230,28 +229,16 @@ describe('asking the computer for the conversation', () => {
     workspace.dispose();
   });
 
-  it('opens on the conversation, shows the raw terminal on demand and interrupts with escape', () => {
+  it('interrupts an older computer with escape and a newer one by name', () => {
     const { workspace, sent } = setup('0.2.36');
     workspace.openAgent(7);
-    expect(workspace.store.get().raw).toBe(false);
-    workspace.showRaw(true);
-    expect(workspace.store.get().raw).toBe(true);
     workspace.interrupt();
     expect(sent[sent.length - 1]).toEqual({ type: 'keys', data: '\x1b' });
-    workspace.openAgent(7);
-    expect(workspace.store.get().raw).toBe(false);
     workspace.dispose();
-  });
-});
-
-describe('the room the keyboard takes', () => {
-  it('is what really sits over the app, whatever the system reports as its height', () => {
-    expect(overlap(844, 508)).toBe(336);
-    expect(overlap(844, 844)).toBe(0);
-    expect(overlap(844, 0)).toBe(0);
-    expect(hiddenBy({ height: 291, top: 508 }, 844, 34, 'ios')).toBe(336);
-    expect(hiddenBy({ height: 290, top: 0 }, 844, 48, 'android')).toBe(338);
-    expect(hiddenBy({ height: 290, top: 470 }, 844, 48, 'android')).toBe(374);
-    expect(hiddenBy(null, 844, 48, 'android')).toBe(0);
+    const newer = setup('0.2.80');
+    newer.workspace.openAgent(7);
+    newer.workspace.interrupt();
+    expect(newer.sent[newer.sent.length - 1]).toEqual({ type: 'interrupt', agent: 7 });
+    newer.workspace.dispose();
   });
 });

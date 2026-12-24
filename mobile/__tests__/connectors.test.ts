@@ -366,15 +366,8 @@ describe('the connectors on the phone', () => {
   const { join } = jest.requireActual<{ join(...segments: string[]): string }>('path');
   const read = (...segments: string[]) => readFileSync(join(__dirname, '..', 'src', ...segments), 'utf8');
 
-  it('has its entry on the overview gated by the version and its screen reached from the device', () => {
-    const device = read('screens', 'device', 'DeviceScreen.tsx');
-    expect(device).toContain('connectorsCapable(link.version)');
-    expect(device).toContain('<ConnectorsEntry feed={connectors}');
-    expect(device).toContain('<Connectors feed={connectors}');
-  });
-
   it('never reads a secret field of a connection in the screen', () => {
-    expect(read('screens', 'device', 'Connectors.tsx')).not.toMatch(SECRET);
+    expect(read('screens', 'you', 'Apps.tsx')).not.toMatch(SECRET);
     expect(read('core', 'connectors.ts')).not.toMatch(SECRET);
     const shown = [statusText(connection()), hostOf(connection().url), connection().name].join(' ');
     expect(shown).not.toMatch(SECRET);

@@ -1,4 +1,3 @@
-import React from 'react';
 import type { ReactElement } from 'react';
 import { Platform, Text, TextInput } from 'react-native';
 
@@ -35,8 +34,10 @@ describe('the text of a chat message', () => {
   });
 
   it('carries the agent reply, its code blocks and the user message in the chat', () => {
-    const chat = readFileSync(join(__dirname, '../src/screens/device/Chat.tsx'), 'utf8');
-    expect(chat).not.toMatch(/<Text[^>]*selectable/);
-    expect(chat.match(/<Selectable /g)).toHaveLength(3);
+    const said = readFileSync(join(__dirname, '../src/screens/agent/Said.tsx'), 'utf8');
+    const talk = readFileSync(join(__dirname, '../src/screens/agent/Talk.tsx'), 'utf8');
+    for (const source of [said, talk]) expect(source).not.toMatch(/<Text[^>]*selectable/);
+    expect(said).toContain('<Selectable ');
+    expect(talk).toContain('<Selectable ');
   });
 });

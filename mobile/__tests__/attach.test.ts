@@ -24,7 +24,6 @@ import {
   progressed,
   refusalText,
   removed,
-  sendLabel,
   sizeLabel,
   started,
   UNANSWERED,
@@ -297,16 +296,6 @@ describe('the upload of a file', () => {
     expect(started(list, 9, 1)).toBe(list);
     expect(failed(list, 9, 'x')).toBe(list);
     expect(removed(list, 1)).toEqual([]);
-  });
-
-  it('tells the composer which file is leaving, and nothing when none is', () => {
-    const list = [file({ phase: 'done', path: '/a' }), file({ key: 2, phase: 'sending', seq: 2 }), file({ key: 3 })];
-    expect(sendLabel(list)).toBe('Sending 2 of 3');
-    expect(sendLabel([file({})])).toBeNull();
-    expect(sendLabel([])).toBeNull();
-    expect(paths([])).toEqual([]);
-    expect(chipNote(file({ size: 3 * MIB }))).toBe('3.0 MB');
-    expect(progress(file({ phase: 'sending', size: 0 }))).toBe(0);
   });
 });
 

@@ -18,14 +18,11 @@ import {
   capLine,
   checkLine,
   costText,
-  DESCRIBE_NOTE,
   draftFromSentenceMessage,
   draftFromTemplateMessage,
   DRAFT_WAIT_MS,
   durationText,
   filterTemplates,
-  INSTALL_NOTE,
-  entryLine,
   MAX_SAY_CHARS,
   nameColor,
   needsApproval,
@@ -35,24 +32,28 @@ import {
   readTemplates,
   recentFolders,
   templateLine,
-  draftLine,
   isDraftProblem,
   readChat,
   readTelegram,
-  runCounts,
   runLine,
   SAY_WAIT_MS,
   sayMessage,
-  scheduleLine,
-  spentTotal,
   startedBy,
   telegramChange,
   telegramLine,
   thinkingIn,
   triggerText,
-  webhookLine,
   webhookOffMessage,
   whenText,
+  autonomyText,
+  draftOf,
+  editable,
+  nextText,
+  readClock,
+  restsText,
+  spentLine,
+  timingOf,
+  triggersFor,
 } from '../src/core/bots';
 import { colorOf } from '../src/core/mascot';
 
@@ -171,54 +172,93 @@ describe('the words of the bots', () => {
     expect(costText({ cost: 140_000, unpriced: false })).toBe('$0.14');
     expect(costText({ cost: null, unpriced: false })).toBe('$0.00');
     expect(costText({ cost: null, unpriced: true })).toBe('no price');
-    expect(capLine(bot({ spentToday: 140_000, dailyCap: 5_000_000 }))).toBe('$0.14 of $5.00 today');
-    expect(capLine(bot())).toBeNull();
+    expect(capLine(bot({ spentToday: 140_000, dailyCap: 5_000_000 }))).toBe('$0.14 of $5.00 used today');
+    expect(capLine(bot())).toBe('No limit');
+    expect(spentLine(bot({ spentToday: 140_000 }))).toBe('$0.14 today');
+    expect(spentLine(bot({ spentToday: 140_000, spentMonth: 420_000 }))).toBe('$0.42 this month');
   });
 
   it('says when a run happened', () => {
-    expect(whenText(new Date(2026, 11, 9, 9, 5).getTime(), NOW)).toBe('Today 09:05');
-    expect(whenText(new Date(2026, 11, 8, 18, 30).getTime(), NOW)).toBe('Yesterday 18:30');
-    expect(whenText(new Date(2026, 11, 5, 9, 0).getTime(), NOW)).toBe('Sat 09:00');
-    expect(whenText(new Date(2026, 10, 20, 9, 0).getTime(), NOW)).toBe('Nov 20');
+    expect(whenText(new Date(2026, 11, 9, 9, 5).getTime(), NOW)).toBe('Today, 9:05');
+    expect(whenText(new Date(2026, 11, 8, 18, 30).getTime(), NOW)).toBe('Yesterday, 18:30');
+    expect(whenText(new Date(2026, 11, 5, 9, 0).getTime(), NOW)).toBe('Saturday, 9:00');
+    expect(whenText(new Date(2026, 10, 20, 9, 0).getTime(), NOW)).toBe('Nov 20, 9:00');
   });
 
   it('describes the schedules and the next run', () => {
     const weekdays = { manual: true, schedules: [{ kind: 'weekdays' as const, days: [1, 2, 3, 4, 5], at: 540 }] };
-    expect(triggerText(bot({ triggers: weekdays }))).toBe('weekdays 09:00');
-    expect(triggerText(bot({ triggers: { manual: true, schedules: [{ kind: 'weekdays', days: [1, 4], at: 450 }] } }))).toBe('Mon, Thu 07:30');
-    expect(triggerText(bot({ triggers: { manual: true, schedules: [{ kind: 'daily', at: 120 }, { kind: 'every', hours: 4 }] } }))).toBe('daily 02:00 +1');
-    expect(triggerText(bot({ triggers: { manual: true, schedules: [{ kind: 'every', hours: 4 }] } }))).toBe('every 4h');
-    expect(triggerText(bot())).toBe('manual only');
-    expect(scheduleLine(bot({ triggers: weekdays, nextDue: new Date(2026, 11, 10, 9, 0).getTime() }), NOW)).toBe('weekdays 09:00 · next Thu');
-    expect(scheduleLine(bot({ triggers: weekdays, nextDue: new Date(2026, 11, 9, 15, 0).getTime() }), NOW)).toBe('weekdays 09:00 · next 15:00');
-    expect(scheduleLine(bot({ nextDue: NOW + MIN }), NOW)).toBe('manual only');
+    expect(triggerText(bot({ triggers: weekdays }))).toBe('Weekdays, 9:00');
+    expect(triggerText(bot({ triggers: { manual: true, schedules: [{ kind: 'weekdays', days: [4, 1], at: 450 }] } }))).toBe('Mon, Thu, 7:30');
+    expect(triggerText(bot({ triggers: { manual: true, schedules: [{ kind: 'weekdays', days: [5], at: 450 }] } }))).toBe('Friday, 7:30');
+    expect(triggerText(bot({ triggers: { manual: true, schedules: [{ kind: 'daily', at: 120 }, { kind: 'every', hours: 4 }] } }))).toBe('Every day, 2:00 and 1 more');
+    expect(triggerText(bot({ triggers: { manual: true, schedules: [{ kind: 'every', hours: 4 }] } }))).toBe('Every 4 hours');
+    expect(triggerText(bot())).toBe('Only when you ask');
+    const tomorrow = bot({ triggers: weekdays, nextDue: new Date(2026, 11, 10, 9, 0).getTime() });
+    expect(nextText(tomorrow, NOW)).toBe('Next: tomorrow, 9:00');
+    expect(restsText(tomorrow, NOW)).toBe('Rests until tomorrow');
+    expect(restsText(bot({ triggers: weekdays, nextDue: new Date(2026, 11, 9, 15, 0).getTime() }), NOW)).toBe('Rests until 15:00');
+    expect(nextText({ ...tomorrow, enabled: false }, NOW)).toBeNull();
+    expect(nextText(bot({ nextDue: NOW + MIN }), NOW)).toBeNull();
+    expect(restsText(bot(), NOW)).toBe('Works when you ask');
   });
 
   it('writes the line of a run and of a bot', () => {
-    expect(runLine(run({ summary: 'Triaged 14 issues\nmore' }))).toEqual({ mark: '✓', text: 'Triaged 14 issues', tone: 'green' });
-    expect(runLine(run({ result: 'failed', note: 'timed out' }))).toEqual({ mark: '×', text: 'Failed: timed out', tone: 'red' });
-    expect(runLine(run({ result: 'skippedCap' })).tone).toBe('yellow');
-    expect(runLine(run({ result: 'skippedRunning' })).text).toBe('Skipped: still running');
-    expect(runLine(run({ result: 'skippedCheck' })).text).toBe('Skipped: nothing new');
-    expect(botLine(bot({ waiting: 4, running: true }), NOW).text).toBe('Waiting for your approval');
-    expect(botLine(bot({ running: true }), NOW).text).toBe('Running');
-    expect(botLine(bot({ pausedUntil: NOW + MIN, dailyCap: 1_000_000 }), NOW).text).toBe('Paused: over the $1.00 daily cap');
-    expect(botLine(bot({ enabled: false }), NOW)).toEqual({ mark: '!', text: 'Paused', tone: 'muted' });
-    expect(botLine(bot(), NOW).text).toBe('Has not run yet');
-    expect(botLine(bot({ last: run({ summary: 'ok' }) }), NOW).text).toBe('ok');
+    expect(runLine(run({ summary: 'Triaged 14 issues\nmore' }))).toEqual({ text: 'Triaged 14 issues', tone: 'done' });
+    expect(runLine(run({ result: 'failed', note: 'timed out' }))).toEqual({ text: 'timed out', tone: 'lost' });
+    expect(runLine(run({ result: 'skippedCap' }))).toEqual({ text: 'Did not run, over the limit of the day', tone: 'waiting' });
+    expect(runLine(run({ result: 'skippedRunning' })).text).toBe('Did not run, still busy');
+    expect(runLine(run({ result: 'skippedCheck' })).text).toBe('Did not run, nothing new');
+    expect(botLine(bot({ waiting: 4, running: true }), NOW).text).toBe('Needs your OK');
+    expect(botLine(bot({ running: true }), NOW).text).toBe('Working now');
+    expect(botLine(bot({ pausedUntil: NOW + MIN, dailyCap: 1_000_000 }), NOW).text).toBe('Rests, over $1.00 today');
+    expect(botLine(bot({ enabled: false }), NOW)).toEqual({ text: 'Off', tone: 'muted' });
+    expect(botLine(bot({ last: run({ result: 'failed' }) }), NOW)).toEqual({ text: 'Could not finish last time', tone: 'lost' });
+    expect(botLine(bot(), NOW).text).toBe('Only when you ask');
   });
 
-  it('counts the runs, the approvals and the day spend', () => {
-    expect(runCounts([run(), run({ result: 'passed' }), run({ result: 'failed' }), run({ result: 'skippedCap' })])).toEqual({ runs: 4, done: 2, failed: 1 });
-    const bots = [bot({ id: 1, waiting: 9, spentToday: 100_000 }), bot({ id: 2, spentToday: 250_000 })];
-    expect(needsApproval(bots).map(item => item.id)).toEqual([1]);
+  it('finds the bots that need the user', () => {
+    expect(needsApproval([bot({ id: 1, waiting: 9 }), bot({ id: 2 })]).map(item => item.id)).toEqual([1]);
     expect(needsApproval(null)).toEqual([]);
-    expect(spentTotal(bots)).toBe(350_000);
-    expect(entryLine(null)).toBe('Agents that work on their own');
-    expect(entryLine([])).toBe('No bots yet');
-    expect(entryLine([bot()])).toBe('1 bot');
-    expect(entryLine(bots)).toBe('1 needs approval');
-    expect(entryLine([bot({ waiting: 1 }), bot({ id: 3, waiting: 2 })])).toBe('2 need approval');
+  });
+});
+
+describe('when a bot works', () => {
+  const at = (schedules: BotView['triggers']['schedules']) => ({ manual: true, schedules });
+
+  it('reads the hour however it is written', () => {
+    expect(readClock('9:00')).toBe(540);
+    expect(readClock('9')).toBe(540);
+    expect(readClock('18h30')).toBe(1110);
+    expect(readClock('6:30 pm')).toBe(1110);
+    expect(readClock('12 am')).toBe(0);
+    for (const wrong of ['', '24:00', '9:60', '13 pm', 'noon']) expect(readClock(wrong)).toBeNull();
+  });
+
+  it('turns the choice into the schedule the computer keeps, and back', () => {
+    for (const rhythm of ['daily', 'weekdays'] as const) expect(timingOf(triggersFor({ rhythm, at: 450 }, at([])))).toEqual({ rhythm, at: 450 });
+    expect(triggersFor({ rhythm: 'hourly', at: 450 }, at([]))).toEqual(at([{ kind: 'every', hours: 1 }]));
+    expect(triggersFor({ rhythm: 'asked', at: 450 }, { manual: false, schedules: [{ kind: 'daily', at: 1 }] })).toEqual(at([]));
+  });
+
+  it('keeps a schedule of its own that the choices cannot say', () => {
+    const own = at([{ kind: 'daily', at: 60 }, { kind: 'every', hours: 6 }]);
+    expect(timingOf(own).rhythm).toBe('own');
+    expect(timingOf(at([{ kind: 'every', hours: 6 }])).rhythm).toBe('own');
+    expect(triggersFor(timingOf(own), own)).toBe(own);
+  });
+
+  it('changes a bot only when the computer tells all of it, and sends all of it back', () => {
+    const old = bot();
+    expect(editable(old)).toBe(false);
+    const full = bot({ memory: true, missed: 'skip' as never, connectors: ['github'], dailyCap: 5, model: 'opus' });
+    expect(editable(full)).toBe(true);
+    expect(draftOf(full)).toEqual({ name: 'Nightly', instructions: 'update deps', agent: 'claude', model: 'opus', effort: null, folder: '/w', memory: true, autonomy: 'askBefore', triggers: { manual: true, schedules: [] }, connectors: ['github'], dailyCap: 5, missed: 'skip', check: null });
+    const { source, sent } = fake('0.2.80');
+    const feed = new BotsFeed(source);
+    feed.update(2, { ...draftOf(full), name: 'Morning' });
+    feed.remove(3);
+    expect(sent).toEqual([{ type: 'updateBot', id: 2, bot: { ...draftOf(full), name: 'Morning' } }, { type: 'deleteBot', id: 3 }]);
+    feed.dispose();
   });
 });
 
@@ -426,17 +466,6 @@ describe('the feed of the bots', () => {
   });
 });
 
-describe('the bots on the phone', () => {
-  it('has its entry on the overview gated by the version and its screens reached from the device', () => {
-    const { readFileSync } = jest.requireActual<{ readFileSync(path: string, encoding: 'utf8'): string }>('fs');
-    const { join } = jest.requireActual<{ join(...segments: string[]): string }>('path');
-    const device = readFileSync(join(__dirname, '..', 'src', 'screens', 'device', 'DeviceScreen.tsx'), 'utf8');
-    expect(device).toContain('botsCapable(link.version)');
-    expect(device).toContain('<BotsEntry feed={bots}');
-    expect(device).toContain('<Bots feed={bots}');
-  });
-});
-
 describe('the triggers and the Telegram channel of the bots', () => {
   beforeEach(() => jest.useFakeTimers());
   afterEach(() => jest.useRealTimers());
@@ -444,19 +473,16 @@ describe('the triggers and the Telegram channel of the bots', () => {
   const telegram = (extra: Partial<Extract<BridgeMsg, { type: 'telegram' }>> = {}): BridgeMsg => ({ type: 'telegram', configured: true, enabled: true, username: 'octo_bot', defaultBot: 2, approvals: true, contacts: [], ...extra });
 
   it('names what started a run, and nothing for a run from before the field', () => {
-    expect((['manual', 'schedule', 'webhook', 'telegram'] as const).map(trigger => startedBy(run({ trigger })))).toEqual(['Manual', 'Schedule', 'Webhook', 'Telegram']);
+    expect((['manual', 'schedule', 'webhook', 'telegram'] as const).map(trigger => startedBy(run({ trigger })))).toEqual(['you asked', 'on time', 'by its web link', 'by Telegram']);
     expect(startedBy(run())).toBeNull();
     expect(startedBy(run({ trigger: null }))).toBeNull();
     expect(startedBy(run({ trigger: 'constructor' as never }))).toBeNull();
-    expect(runLine(run({ result: 'skippedCheck', trigger: 'webhook' }))).toEqual({ mark: '!', text: 'Skipped: nothing new', tone: 'yellow' });
+    expect(runLine(run({ result: 'skippedCheck', trigger: 'webhook' }))).toEqual({ text: 'Did not run, nothing new', tone: 'muted' });
   });
 
-  it('reads the webhook and the check of a bot as read-only lines', () => {
-    expect(webhookLine(bot())).toEqual({ on: false, url: null, text: 'Off. Turn it on from Octo on the computer.' });
-    expect(webhookLine(bot({ webhook: { path: '/hook/a', url: 'https://x.octo.marujo.dev/hook/a' } }))).toEqual({ on: true, url: 'https://x.octo.marujo.dev/hook/a', text: 'On' });
-    expect(webhookLine(bot({ webhook: { path: '/hook/a', url: null } }))).toEqual({ on: true, url: null, text: 'On, but remote access is off on the computer' });
+  it('reads the check of a bot', () => {
     expect(checkLine(bot())).toBeNull();
-    expect(checkLine(bot({ check: { command: './watch.sh', timeoutSecs: 90 } }))).toBe('./watch.sh · stops after 90s');
+    expect(checkLine(bot({ check: { command: './watch.sh', timeoutSecs: 90 } }))).toBe('./watch.sh');
   });
 
   it('only ever asks the core to turn a webhook off, since it refuses to turn one on or rotate it from a phone', () => {
@@ -507,25 +533,12 @@ describe('the triggers and the Telegram channel of the bots', () => {
     expect(readTelegram({ type: 'bots', bots: [] })).toBeNull();
     expect(readTelegram({ type: 'telegram' } as BridgeMsg)).toBeNull();
     expect(readTelegram({ ...telegram(), contacts: undefined } as unknown as BridgeMsg)?.contacts).toEqual([]);
-    expect(telegramLine(null)).toEqual({ text: 'Reading Telegram…', tone: 'faint' });
-    expect(telegramLine(readTelegram(telegram({ configured: false, enabled: false, username: '' })))).toEqual({ text: 'Not set up. Add the bot token in Octo on the computer.', tone: 'muted' });
-    expect(telegramLine(readTelegram(telegram()))).toEqual({ text: '@octo_bot · on', tone: 'green' });
-    expect(telegramLine(readTelegram(telegram({ enabled: false })))).toEqual({ text: '@octo_bot · off', tone: 'muted' });
-    expect(telegramLine(readTelegram(telegram({ problem: 'unreachable' })))).toEqual({ text: '@octo_bot: unreachable', tone: 'yellow' });
+    expect(telegramLine(readTelegram(telegram({ configured: false, enabled: false, username: '' })))).toEqual({ text: 'Set it up on the computer', tone: 'muted' });
+    expect(telegramLine(readTelegram(telegram()))).toEqual({ text: '@octo_bot', tone: 'muted' });
+    expect(telegramLine(readTelegram(telegram({ enabled: false })))).toEqual({ text: 'Off', tone: 'muted' });
+    expect(telegramLine(readTelegram(telegram({ problem: 'unreachable' })))).toEqual({ text: 'unreachable', tone: 'waiting' });
   });
 
-  it('shows the triggers, the copy button and the Telegram block on the screens of the bots', () => {
-    const { readFileSync } = jest.requireActual<{ readFileSync(path: string, encoding: 'utf8'): string }>('fs');
-    const { join } = jest.requireActual<{ join(...segments: string[]): string }>('path');
-    const screen = readFileSync(join(__dirname, '..', 'src', 'screens', 'device', 'Bots.tsx'), 'utf8');
-    expect(screen).toContain('<Triggers bot={bot} feed={feed} />');
-    expect(screen).toContain('<Telegram bots={bots} feed={feed} />');
-    expect(screen).toContain('feed.turnWebhookOff(bot.id)');
-    expect(screen).toContain("copy(webhook.url || '', 'Webhook address copied')");
-    expect(screen).toContain('startedBy(run)');
-    expect(screen).not.toMatch(/action: '(on|rotate)'/);
-    expect(screen).not.toMatch(/setTelegramToken|telegramLink/);
-  });
 });
 
 function template(extra: Partial<Template> = {}): Template {
@@ -555,15 +568,15 @@ describe('the templates and the draft of a bot on the phone', () => {
   });
 
   it('describes a template line and the recent folders without repeats', () => {
-    expect(templateLine(template())).toBe('weekdays 09:00 · asks first');
-    expect(templateLine(template({ schedule: null, autonomy: 'folderOnly' }))).toBe('manual · own folder');
+    expect(templateLine(template())).toBe('Weekdays, 9:00');
+    expect(templateLine(template({ schedule: null, autonomy: 'folderOnly' }))).toBe('Only when you ask');
     expect(recentFolders([{ cwd: '/a' }, { cwd: '/b' }, { cwd: '/a' }])).toEqual(['/a', '/b']);
   });
 
-  it('describes the schedule, the autonomy and the connectors of a drafted bot', () => {
-    expect(draftLine({ triggers: { manual: true, schedules: [{ kind: 'daily', at: 150 }] }, autonomy: 'askBefore', connectors: ['github', 'sentry'] })).toBe('daily 02:30 · asks first · uses github, sentry');
-    expect(draftLine({ triggers: { manual: true, schedules: [] }, autonomy: 'folderOnly' })).toBe('manual only · own folder');
-    expect(draftLine({ triggers: { manual: true, schedules: [{ kind: 'every', hours: 6 }, { kind: 'daily', at: 60 }] }, autonomy: 'fullAccess', connectors: [] })).toBe('every 6h +1 · full access');
+  it('says how much a bot may do without asking', () => {
+    expect(autonomyText({ effectiveAutonomy: 'askBefore' })).toBe('Asks you before it acts');
+    expect(autonomyText({ effectiveAutonomy: 'folderOnly' })).toBe('Works only inside its folder');
+    expect(autonomyText({ effectiveAutonomy: 'fullAccess' })).toBe('Does everything without asking');
   });
 
   it('bounds the sentence and needs a folder', () => {
@@ -646,16 +659,5 @@ describe('the templates and the draft of a bot on the phone', () => {
     const { source, sent } = fake('0.2.63');
     new BotsFeed(source).openTemplates();
     expect(sent.filter(item => item.type === 'botTemplates')).toHaveLength(1);
-  });
-
-  it('tells in the screens that each draft is one call to the chosen agent and that the bot starts off', () => {
-    const { readFileSync } = jest.requireActual<{ readFileSync(path: string, encoding: 'utf8'): string }>('fs');
-    const { join } = jest.requireActual<{ join(...segments: string[]): string }>('path');
-    expect(DESCRIBE_NOTE).toBe('Each draft uses one call to the chosen agent.');
-    expect(INSTALL_NOTE).toBe('Created turned off. Turn it on from your bots list.');
-    const screen = readFileSync(join(__dirname, '..', 'src', 'screens', 'device', 'Templates.tsx'), 'utf8');
-    expect(screen).toContain('{DESCRIBE_NOTE}');
-    expect(screen).toContain('{draftLine(draft.draft)}');
-    expect(screen).toContain('{INSTALL_NOTE}');
   });
 });
