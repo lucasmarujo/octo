@@ -1837,6 +1837,7 @@ export const HUB_FLOWS = {
   'that flow is already running': 'esse fluxo já está rodando',
   'what this run is about can have up to 4000 characters': 'o assunto da execução pode ter até 4000 caracteres',
   'that flow is not running': 'esse fluxo não está rodando',
+  'the flow that ran it stopped': 'o fluxo que o rodava parou',
   'that flow has no such run': 'esse fluxo não tem essa execução',
   'that step is not waiting for you': 'esse passo não está esperando você',
   'Octo closed while this step was running': 'o Octo fechou enquanto este passo rodava',

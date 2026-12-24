@@ -392,7 +392,8 @@ linhas: nenhum agente lidera. Os blocos são:
 - Todo fluxo tem um **limite de gasto** por execução. O Octo confere enquanto os passos trabalham e para os agentes da
   execução quando ele é atingido, então uma execução pode passar do limite pelo que foi gasto entre duas conferências
   (cerca de 10 segundos). Um bot do Claude também é lido enquanto trabalha, um do Codex
-  quando o passo dele termina, e os bots de outros agentes não informam quanto gastam, então não contam.
+  quando o passo dele termina, e os bots de outros agentes não informam quanto gastam, então não contam. Um
+  modelo sem preço conhecido também não conta.
 - Uma mescla roda sozinha: ela espera os passos que estão trabalhando na execução, e eles esperam por ela. Uma pergunta
   à espera do seu sim em outra linha não segura a mescla; um passo interrompido segura, até você responder.
 - Os agentes de um fluxo em execução não avisam quando cada um termina. Eles ainda avisam quando precisam de você, e o

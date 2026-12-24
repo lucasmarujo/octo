@@ -11,6 +11,7 @@ const INTERRUPTED: &str = botrun::INTERRUPTED;
 const DENIED: &str = "You denied what it asked to do.";
 const APPROVED: &str = "Approved.";
 const WAITING_HEADER: &str = "Waiting for your approval to:";
+pub(super) const FLOW_STOPPED: &str = "the flow that ran it stopped";
 const NOT_WAITING_NOW: &str = "the bot is not waiting for an approval";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -211,7 +212,7 @@ impl Hub {
         }
     }
 
-    fn finish_turn(self: &Arc<Self>, bot: &Bot, purpose: Purpose, answer: Result<Answer, String>) {
+    pub(super) fn finish_turn(self: &Arc<Self>, bot: &Bot, purpose: Purpose, answer: Result<Answer, String>) {
         let home = self.store.home();
         let now = now_ms();
         match purpose {
@@ -237,6 +238,17 @@ impl Hub {
                             }
                         }
                         (text, ChatStatus::Done, answer.cost)
+                    }
+                    Err(_) if self.stopped_by_flow(bot.id, at) => {
+                        let outcome = Outcome {
+                            result: RunResult::Done,
+                            note: FLOW_STOPPED.to_string(),
+                            summary: String::new(),
+                            cost: None,
+                            unpriced: false,
+                        };
+                        let _ = bots::conclude(home, bot.id, at, &outcome);
+                        (FLOW_STOPPED.to_string(), ChatStatus::Done, None)
                     }
                     Err(problem) => {
                         let _ = bots::fail(home, bot.id, at, &problem);

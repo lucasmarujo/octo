@@ -390,7 +390,7 @@ agent leads. The blocks are:
 - Every flow has a **spending limit** per run. Octo checks it while the steps work and stops the agents of the run when
   it is reached, so a run can pass the limit by what was spent between two checks (about 10 seconds). A Claude bot
   is read while it works too, a Codex bot when its step ends, and bots of other agents do not report what they spend, so
-  they do not count.
+  they do not count. A model with no known price does not count either.
 - A merge runs alone: it waits for the steps at work in the run, and they wait for it. A question waiting for your yes on
   another line does not hold it; an interrupted step does, until you answer.
 - The agents of a running flow do not alert when each one finishes. They still alert when they need you, and the flow

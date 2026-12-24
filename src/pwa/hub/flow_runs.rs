@@ -541,6 +541,16 @@ impl Hub {
         }
     }
 
+    pub(super) fn stopped_by_flow(&self, bot: u64, at: u64) -> bool {
+        self.flows_now().1.values().filter(|run| !run.active()).any(|run| {
+            run.steps.iter().filter(|step| step.at == Some(at)).any(|step| {
+                run.plan
+                    .block(step.block)
+                    .is_some_and(|block| matches!(block.work, Work::Bot { bot: known, .. } if known == bot))
+            })
+        })
+    }
+
     fn run_flow_test(&self, run: &FlowRun, block: u32, command: &str) {
         let Some(cwd) = run.cwd.as_deref() else { return };
         self.change_step(run, block, |current, _| {
@@ -1277,6 +1287,33 @@ mod tests {
         assert_eq!((ended.state, ended.why.as_str()), (RunState::Failed, "it reached its spending limit"));
         assert!(ended.spent >= 1_000_000, "{}", ended.spent);
         assert!(lock(&bench.hub.flows).meters.is_empty());
+    }
+
+    #[test]
+    fn a_bot_its_flow_stopped_did_not_fail_and_raises_no_alert() {
+        let bench = bench("halted");
+        let home = bench.hub.store.home().clone();
+        let folder = bench.dir.join("work").to_string_lossy().into_owned();
+        let draft = bots::Draft::new("Sailor", "go", AgentKind::Claude, &folder);
+        let (_, id) = bots::edit(&home, |bots| bots.add(&draft, now_ms(), &local_offset_ms)).unwrap();
+        let block = Block { work: Work::Bot { bot: id, task: String::new(), judges: false }, ..test(1, PASSES) };
+        let flow = bench.flow(false, vec![block], vec![]);
+        let ended = |stop: bool| {
+            let at = now_ms();
+            let bot = bots::claim_now(&home, id, at).unwrap();
+            bench.hub.begin_flow(flow, "").unwrap();
+            flows::edit_run(&home, flow, |run| Ok(progress::starting(run, 1, at))).unwrap();
+            if stop {
+                bench.hub.stop_flow(flow).unwrap();
+            }
+            bench.hub.finish_turn(&bot, bot_turns::Purpose::Run { at }, Err("claude gave no answer".into()));
+            let ran = bench.hub.bots().find(id).unwrap().history[0].clone();
+            let _ = bench.hub.stop_flow(flow);
+            thread::sleep(Duration::from_millis(5));
+            (ran.result, ran.note)
+        };
+        assert_eq!(ended(true), (RunResult::Done, bot_turns::FLOW_STOPPED.to_string()));
+        assert_eq!(ended(false), (RunResult::Failed, "claude gave no answer".to_string()));
     }
 
     #[test]
