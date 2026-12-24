@@ -445,6 +445,7 @@ fn the_text_mode_of_usage_consumption_trash_peek_and_chat_is_readable_and_json_i
         vec!["trash", "list"],
         vec!["agent", "peek", id.as_str(), "--rows", "3"],
         vec!["agent", "chat", id.as_str()],
+        vec!["agent", "subagents", id.as_str()],
     ] {
         let output = run(&fx, &args);
         assert!(output.status.success(), "{args:?}: {}", text(&output.stderr));

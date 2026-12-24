@@ -41,8 +41,11 @@ fn respond(reply: &Sender<Event>, message: BridgeMsg) {
 pub fn chat(hub: &Arc<Hub>, agent: AgentId, known: Option<String>, from: u64, reply: &Sender<Event>) {
     let (hub, reply) = (Arc::clone(hub), reply.clone());
     spawn("orkai-pwa-chat", move || {
-        let Some(parent) = hub.conversation_parent(agent) else { return };
-        let message = match hub.reading(|watcher| watcher.conversation(&parent)) {
+        if hub.record(agent).is_none() {
+            return;
+        }
+        let parent = hub.conversation_parent(agent);
+        let message = match parent.and_then(|parent| hub.reading(|watcher| watcher.conversation(&parent))) {
             Some((session, transcript)) => {
                 let from = if known.as_deref() == Some(session.as_str()) { from } else { 0 };
                 let page = chat::read(&transcript.path, transcript.log, from);
@@ -71,10 +74,14 @@ pub fn earlier(
 ) {
     let (hub, reply) = (Arc::clone(hub), reply.clone());
     spawn("orkai-pwa-chat", move || {
-        let Some(parent) = hub.conversation_parent(agent) else { return };
-        let transcript = hub.reading(|watcher| match &subagent {
-            Some(subagent) => watcher.transcript(&parent, subagent),
-            None => watcher.conversation(&parent).filter(|(current, _)| *current == session).map(|(_, found)| found),
+        if hub.record(agent).is_none() {
+            return;
+        }
+        let transcript = hub.conversation_parent(agent).and_then(|parent| {
+            hub.reading(|watcher| match &subagent {
+                Some(subagent) => watcher.transcript(&parent, subagent),
+                None => watcher.conversation(&parent).filter(|(now, _)| *now == session).map(|(_, found)| found),
+            })
         });
         let page = transcript
             .map(|transcript| chat::read_before(&transcript.path, transcript.log, before))
@@ -89,8 +96,11 @@ pub fn earlier(
 pub fn subagents(hub: &Arc<Hub>, agent: AgentId, reply: &Sender<Event>) {
     let (hub, reply) = (Arc::clone(hub), reply.clone());
     spawn("orkai-pwa-subagents", move || {
-        let Some(parent) = hub.conversation_parent(agent) else { return };
-        let found = hub.reading(|watcher| watcher.history(&parent, now_ms()));
+        if hub.record(agent).is_none() {
+            return;
+        }
+        let parent = hub.conversation_parent(agent);
+        let found = parent.map(|parent| hub.reading(|watcher| watcher.history(&parent, now_ms()))).unwrap_or_default();
         respond(&reply, BridgeMsg::Subagents { agent, subagents: found.iter().map(SubagentView::of).collect() });
     });
 }
@@ -98,11 +108,12 @@ pub fn subagents(hub: &Arc<Hub>, agent: AgentId, reply: &Sender<Event>) {
 pub fn subagent_chat(hub: &Arc<Hub>, agent: AgentId, subagent: String, from: u64, reply: &Sender<Event>) {
     let (hub, reply) = (Arc::clone(hub), reply.clone());
     spawn("orkai-pwa-subagent", move || {
-        let Some(parent) = hub.conversation_parent(agent) else { return };
-        let found = hub.reading(|watcher| {
-            let transcript = watcher.transcript(&parent, &subagent)?;
-            let steps = watcher.steps(&transcript);
-            Some((transcript, steps))
+        let found = hub.conversation_parent(agent).and_then(|parent| {
+            hub.reading(|watcher| {
+                let transcript = watcher.transcript(&parent, &subagent)?;
+                let steps = watcher.steps(&transcript);
+                Some((transcript, steps))
+            })
         });
         let Some((transcript, steps)) = found else { return notice(&reply, Tone::Warn, NO_SUBAGENT) };
         let page = chat::read(&transcript.path, transcript.log, from);
