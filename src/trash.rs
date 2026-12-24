@@ -411,13 +411,13 @@ fn restore_one(store: &Store, entry: &Entry, session: &str, taken: &mut HashSet<
         let _ = fs::remove_dir(&target);
         format!("could not restore {}: {reason}", entry.record.name)
     };
-    create_private_dir(&target).map_err(&undo)?;
-    move_contents(&from, &target).map_err(&undo)?;
+    create_private_dir(&target).map_err(undo)?;
+    move_contents(&from, &target).map_err(undo)?;
     let mut record = entry.record.clone();
     record.id = id;
     record.session = session.to_string();
     record.name = name.clone();
-    store.save_agent(&record).map_err(&undo)?;
+    store.save_agent(&record).map_err(undo)?;
     if id != old {
         let _ = mute::move_agent_rules(home, old, id);
     }
