@@ -1,4 +1,4 @@
-import { closePage, goTab, home, nav, openBot, openDevice, openLimits, openPairing, pop, push, rises, swap, write } from '../src/core/nav';
+import { asksToLeave, closePage, goTab, home, nav, openBot, openDevice, openLimits, openPairing, pop, push, rises, swap, write } from '../src/core/nav';
 import { devices } from '../src/core/devices';
 import { changeSettings, settings } from '../src/core/settings';
 import { hereOf } from '../src/shell/hereOf';
@@ -19,6 +19,11 @@ beforeEach(() => {
 });
 
 describe('the pages over the tabs', () => {
+  test('only the rules ask before they are left by a swipe', () => {
+    expect(asksToLeave({ name: 'rules', project: null })).toBe(true);
+    expect(asksToLeave({ name: 'task' })).toBe(false);
+  });
+
   it('stack, never the same one twice in a row, and go back one at a time', () => {
     push({ name: 'agent', agent: 7 }, { y: 200, height: 76 });
     push({ name: 'agent', agent: 7 });

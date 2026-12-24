@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { BackHandler, StyleSheet, Text, TextInput, View } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 
 import { buzz } from '../../core/haptics';
 import { pop } from '../../core/nav';
+import type { InstructionsFile } from '../../core/octo';
 import { canSaveInstructions, instructionsTooLong } from '../../core/octo';
 import { useStore } from '../../core/store';
 import { folderName } from '../../core/task';
@@ -37,24 +38,25 @@ export function Rules({ project }: { project: string | null }) {
   const file = state && state.project === project ? state.file : null;
   const saved = file ? file.text : null;
   const [text, setText] = useState('');
-  const leaving = useRef(false);
+  const before = useRef<InstructionsFile | null>(null);
 
   useEffect(() => {
     octo.readInstructions(project);
     return () => octo.closeInstructions();
   }, [octo, project]);
   useEffect(() => {
-    if (saved === null) return;
-    if (leaving.current) {
-      pop();
-      return;
-    }
-    setText(saved);
+    if (saved !== null && !before.current) setText(saved);
   }, [saved]);
 
   const saving = Boolean(state && state.saving);
   useEffect(() => {
-    if (leaving.current && !saving && file) pop();
+    if (!before.current || saving || !file) return;
+    const kept = file !== before.current;
+    before.current = null;
+    if (kept) {
+      buzz('done');
+      pop();
+    } else toast(NOT_SENT, 'warn');
   }, [saving, file]);
 
   const ready = canSaveInstructions(saved, text) && !saving;
@@ -63,13 +65,21 @@ export function Rules({ project }: { project: string | null }) {
       toast(NOT_SENT, 'warn');
       return;
     }
-    buzz('done');
-    leaving.current = true;
+    before.current = file;
   };
   const back = () => {
     if (saved === null || text === saved) pop();
     else openConfirm({ title: 'Leave without saving?', text: 'What you changed here goes away.', action: 'Leave' }, () => pop(), { stay: 'Keep writing' });
   };
+  const latest = useRef(back);
+  latest.current = back;
+  useEffect(() => {
+    const held = BackHandler.addEventListener('hardwareBackPress', () => {
+      latest.current();
+      return true;
+    });
+    return () => held.remove();
+  }, []);
   return (
     <View style={s.view}>
       <PageHead title="Your rules" line={project ? `Only for ${folderName(project)}` : 'For all projects'} close onBack={back} action={{ icon: 'check', label: 'Save', tone: 'accent', disabled: !ready, run: save }} />

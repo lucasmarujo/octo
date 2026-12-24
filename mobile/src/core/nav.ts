@@ -71,6 +71,7 @@ export type Watching = {
 
 const START: NavState = { tab: 'agents', pages: [] };
 const RISING: Page['name'][] = ['task', 'write', 'rules', 'scan', 'describe', 'connected'];
+const ASKING: Page['name'][] = ['rules'];
 let keys = 0;
 
 export const nav = new Store<NavState>(START);
@@ -83,6 +84,10 @@ function entry(page: Page, from: Origin | null = null): Entry {
 
 export function rises(page: Page): boolean {
   return RISING.includes(page.name);
+}
+
+export function asksToLeave(page: Page): boolean {
+  return ASKING.includes(page.name);
 }
 
 export function samePage(first: Page, second: Page): boolean {

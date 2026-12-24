@@ -4,7 +4,7 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { interpolate, runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 
 import type { Page } from '../core/nav';
-import { closePage, nav, pop, rises } from '../core/nav';
+import { asksToLeave, closePage, nav, pop, rises } from '../core/nav';
 import { useSelect } from '../core/store';
 import { FAST_MS, SPRINGS, springTo } from '../theme/motion';
 import { useReduced, useTheme } from '../theme/ThemeContext';
@@ -78,7 +78,7 @@ function Sheet({ layer, depth, covered, gone, children }: SheetProps) {
   }, [key]);
 
   const pan = Gesture.Pan()
-    .enabled(!leaving && depth === 0)
+    .enabled(!leaving && depth === 0 && !asksToLeave(layer.page))
     .hitSlop({ left: 0, width: EDGE })
     .activeOffsetX(START)
     .failOffsetY([-FAIL, FAIL])
@@ -133,17 +133,17 @@ export function Pages({ render, onBusy }: Props) {
   const [layers, setLayers] = useState<Layer[]>(() => layered([], pages));
   const shown = layered(layers, pages);
   if (shown !== layers) setLayers(shown);
-  const count = pages.length;
+  const some = pages.length > 0;
 
   useEffect(() => {
-    onBusy(count > 0);
-  }, [count, onBusy]);
+    onBusy(some);
+  }, [some, onBusy]);
 
   useEffect(() => {
-    if (!count) return undefined;
+    if (!some) return undefined;
     const back = BackHandler.addEventListener('hardwareBackPress', pop);
     return () => back.remove();
-  }, [count]);
+  }, [some]);
 
   const gone = useCallback((key: number) => setLayers(current => without(current, key)), []);
   if (!shown.length) return null;
