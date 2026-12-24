@@ -316,11 +316,11 @@ impl Hub {
         let moved = self.change_run(run, |current| {
             progress::price(current);
             let before = current.clone();
-            let ready: Vec<u32> = progress::advance(current, now)
-                .into_iter()
-                .filter(|block| Self::may_start(current, *block, &bots))
-                .collect();
-            for block in &ready {
+            let mut ready = progress::advance(current, now);
+            ready.retain(|block| {
+                if !Self::may_start(current, *block, &bots) {
+                    return false;
+                }
                 progress::starting(current, *block, now);
                 if current.plan.block(*block).is_some_and(|block| matches!(block.work, Work::You { .. })) {
                     if let Some(step) = current.step_mut(*block) {
@@ -328,7 +328,8 @@ impl Hub {
                     }
                     current.tell(now, What::Asked, Some(*block), "");
                 }
-            }
+                true
+            });
             Some((before, current.clone(), ready))
         });
         let Some((before, current, ready)) = moved else { return };
@@ -342,10 +343,24 @@ impl Hub {
     }
 
     fn may_start(run: &FlowRun, block: u32, bots: &Bots) -> bool {
+        let mut at_work = run
+            .steps
+            .iter()
+            .filter(|step| step.state.active() && step.state != StepState::Waiting)
+            .filter_map(|step| run.plan.block(step.block))
+            .map(|block| &block.work);
         match run.plan.block(block).map(|block| &block.work) {
-            Some(Work::Bot { bot, .. }) => bots.find(*bot).is_none_or(|bot| !bot.running()),
-            Some(Work::Merge) => !run.steps.iter().any(|step| step.state.active()),
-            Some(_) => true,
+            Some(Work::You { .. }) => true,
+            Some(Work::Merge) => at_work.next().is_none(),
+            Some(Work::Bot { bot: wanted, .. }) => {
+                bots.find(*wanted).is_none_or(|bot| !bot.running())
+                    && !at_work.any(|work| match work {
+                        Work::Merge => true,
+                        Work::Bot { bot, .. } => bot == wanted,
+                        _ => false,
+                    })
+            }
+            Some(_) => !at_work.any(|work| matches!(work, Work::Merge)),
             None => false,
         }
     }
@@ -968,6 +983,21 @@ mod tests {
             self.hub.save_flow(None, change, false).unwrap()
         }
 
+        fn repository(&self) -> PathBuf {
+            let project = self.dir.join("work");
+            let git = |args: &[&str]| {
+                let made = Command::new("git").args(args).current_dir(&project).output().unwrap();
+                assert!(made.status.success(), "{args:?}: {}", String::from_utf8_lossy(&made.stderr));
+            };
+            git(&["init", "-q", "-b", "main"]);
+            git(&["config", "user.email", "octo@example.com"]);
+            git(&["config", "user.name", "octo"]);
+            std::fs::write(project.join("a.txt"), "a").unwrap();
+            git(&["add", "."]);
+            git(&["commit", "-q", "-m", "init"]);
+            project
+        }
+
         fn last(&self, flow: u64) -> FlowRun {
             flows::runs(self.hub.store.home(), flow).into_iter().next().unwrap()
         }
@@ -1097,17 +1127,7 @@ mod tests {
     #[test]
     fn a_separate_folder_only_reaches_the_project_through_the_merge() {
         let bench = bench("merge");
-        let project = bench.dir.join("work");
-        let git = |args: &[&str]| {
-            let made = Command::new("git").args(args).current_dir(&project).output().unwrap();
-            assert!(made.status.success(), "{args:?}: {}", String::from_utf8_lossy(&made.stderr));
-        };
-        git(&["init", "-q", "-b", "main"]);
-        git(&["config", "user.email", "octo@example.com"]);
-        git(&["config", "user.name", "octo"]);
-        std::fs::write(project.join("a.txt"), "a").unwrap();
-        git(&["add", "."]);
-        git(&["commit", "-q", "-m", "init"]);
+        let project = bench.repository();
         let work = "echo hi> new.txt && git add new.txt && git commit -q -m new";
         let merge = Block { id: 3, name: String::new(), x: 0, y: 0, work: Work::Merge };
         let edges = vec![line(1, 2, On::Passed, None), line(2, 3, On::Passed, None)];
@@ -1120,6 +1140,48 @@ mod tests {
         let ended = bench.until(flow, |run| !run.active());
         assert_eq!(ended.state, RunState::Done, "{ended:?}");
         assert!(project.join("new.txt").exists());
+    }
+
+    #[test]
+    fn a_merge_never_overlaps_another_step_of_its_run() {
+        let bench = bench("alone");
+        bench.repository();
+        let slow = if cfg!(windows) { "ping -n 3 127.0.0.1" } else { "sleep 2" };
+        let merge = Block { id: 2, name: String::new(), x: 0, y: 0, work: Work::Merge };
+        for blocks in [vec![test(1, slow), merge.clone(), you(3)], vec![merge, test(1, slow), you(3)]] {
+            let flow = bench.flow(true, blocks, vec![]);
+            bench.hub.begin_flow(flow, "").unwrap();
+            let run = bench.until(flow, |run| [1, 2].iter().all(|block| state(run, *block).settled()));
+            let span = |block: u32| run.step(block).map(|step| (step.at.unwrap(), step.ended.unwrap())).unwrap();
+            let (tested, merged) = (span(1), span(2));
+            assert!(tested.1 <= merged.0 || merged.1 <= tested.0, "test {tested:?}, merge {merged:?}");
+            assert_eq!(state(&run, 3), StepState::Waiting, "a question on another line does not hold the merge");
+            bench.hub.stop_flow(flow).unwrap();
+            bench.hub.delete_flow(flow).unwrap();
+        }
+    }
+
+    #[test]
+    fn what_may_start_depends_on_who_is_at_work_now() {
+        let mut run = FlowRun::default();
+        let bot = |id| Block { work: Work::Bot { bot: 7, task: String::new(), judges: false }, ..test(id, PASSES) };
+        run.plan.blocks = vec![test(1, PASSES), Block { work: Work::Merge, ..test(2, PASSES) }, you(3), bot(4), bot(5)];
+        run.steps = (1..=5).map(|block| Step { block, ..Step::default() }).collect();
+        let may = |run: &FlowRun| -> Vec<u32> {
+            (1..=5).filter(|block| Hub::may_start(run, *block, &Bots::default())).collect()
+        };
+        let with = |block: u32, state: StepState| {
+            let mut run = run.clone();
+            run.step_mut(block).unwrap().state = state;
+            may(&run)
+        };
+        assert_eq!(may(&run), [1, 2, 3, 4, 5]);
+        assert_eq!(with(3, StepState::Waiting), [1, 2, 3, 4, 5], "a question touches no file");
+        assert_eq!(with(1, StepState::Interrupted), [1, 3, 4, 5], "half done work is not merged");
+        for state in [StepState::Starting, StepState::Running, StepState::Interrupted] {
+            assert_eq!(with(2, state), [3], "nothing writes during a merge");
+        }
+        assert_eq!(with(4, StepState::Starting), [1, 3], "the same bot does one step at a time");
     }
 
     #[test]
