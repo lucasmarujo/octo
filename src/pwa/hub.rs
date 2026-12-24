@@ -210,6 +210,7 @@ impl Tracked {
             left: self.record.left && self.is_dead(),
             pr: self.pr_view(),
             routine: None,
+            flow: None,
             notes: self.record.access.as_ref().map(|access| access.notes.clone()).unwrap_or_default(),
             tokens: self.token_view(),
             profile: self
@@ -2252,7 +2253,10 @@ impl Hub {
                 agents: agents.iter().filter(|a| a.session == session.name && a.state != AgentState::Exited).count(),
             })
             .collect();
-        let flows = self.flow_summaries();
+        let (flows, in_flows) = self.flow_summaries();
+        for agent in &mut agents {
+            agent.flow = in_flows.get(&agent.id).copied();
+        }
         let home = crate::paths::user_home();
         let shown = |path: &std::path::Path| display_path(path, home.as_deref());
         let ui = &inner.ui;

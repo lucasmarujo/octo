@@ -8273,6 +8273,23 @@ test('a run tells its state in one line and raises one alert each time it needs 
   assert.equal(stepLook({ state: 'running', at }, FLOW().blocks[0], at, undefined, true).text, 'Waiting for your answer', 'an agent of the flow that asks you something says so on its block');
 });
 
+test('a step of a running flow finishes quietly but still asks, and the flow tells its own end', async () => {
+  const { detectAlerts } = await import('../js/alerts.js');
+  const before = new Map([[1, 'working'], [2, 'working'], [3, 'working']]);
+  const agents = [agent({ id: 1, state: 'done', flow: 4 }), agent({ id: 2, state: 'paused', flow: 4 }), agent({ id: 3, state: 'done' })];
+  assert.deepEqual(detectAlerts(before, agents, null, NOW, new Map()).alerts.map((alert) => [alert.id, alert.state]), [[2, 'paused'], [3, 'done']]);
+});
+
+test('the spending limit says how each bot of the flow is counted', async () => {
+  const { limitHint } = await import('../js/flows.js');
+  const bots = [{ id: 1, agent: 'claude' }, { id: 2, agent: 'codex' }, { id: 3, agent: 'grok' }];
+  const hint = (...ids) => limitHint({ blocks: [{ kind: 'test' }, ...ids.map((bot) => ({ kind: 'bot', bot }))] }, bots);
+  assert.equal(hint(), 'Each run stops when it spends this much.');
+  assert.equal(hint(1), hint(), 'a Claude bot is read while it works');
+  assert.match(hint(2), /Codex bot spends is checked when its step ends/);
+  assert.match(hint(3, 9), /bots of Grok spend does not count/);
+});
+
 test('the flow limits and words match the core', async () => {
   const flows = await import('../js/flows.js');
   const core = rust('src/flows.rs');

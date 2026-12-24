@@ -1127,6 +1127,8 @@ pub struct AgentView {
     pub pr: Option<PrView>,
     #[serde(default)]
     pub routine: Option<RoutineLink>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flow: Option<u64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
     #[serde(default)]

@@ -388,8 +388,13 @@ agent leads. The blocks are:
 - An agent or bot can **decide if it passed**: its answer sends the work forward or back. Only Claude and Codex judge.
 - A line that goes back always has a limit, from 1 to 20 times. When it runs out the run fails and says so.
 - Every flow has a **spending limit** per run. Octo checks it while the steps work and stops the agents of the run when
-  it is reached, so a run can pass the limit by what was spent between two checks (about 10 seconds). What a bot spends only
-  counts when its step ends.
+  it is reached, so a run can pass the limit by what was spent between two checks (about 10 seconds). A Claude bot
+  is read while it works too, a Codex bot when its step ends, and bots of other agents do not report what they spend, so
+  they do not count.
+- A merge runs alone: it waits for the steps at work in the run, and they wait for it. A question waiting for your yes on
+  another line does not hold it; an interrupted step does, until you answer.
+- The agents of a running flow do not alert when each one finishes. They still alert when they need you, and the flow
+  alerts when it waits, fails or finishes.
 - Steps work in a separate folder (a git worktree) unless you choose the folder itself. A merge needs the separate one.
 - Everything is on disk. If Octo closes in the middle of a run, agents that are still alive are followed again. A step
   that Octo cannot follow becomes **Interrupted** and asks you to run it again or stop. No step runs twice by itself.

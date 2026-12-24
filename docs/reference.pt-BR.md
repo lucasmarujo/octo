@@ -391,7 +391,12 @@ linhas: nenhum agente lidera. Os blocos são:
 - Uma linha que volta sempre tem limite, de 1 a 20 vezes. Quando ele acaba, a execução falha e diz isso.
 - Todo fluxo tem um **limite de gasto** por execução. O Octo confere enquanto os passos trabalham e para os agentes da
   execução quando ele é atingido, então uma execução pode passar do limite pelo que foi gasto entre duas conferências
-  (cerca de 10 segundos). O que um bot gasta só conta quando o passo dele termina.
+  (cerca de 10 segundos). Um bot do Claude também é lido enquanto trabalha, um do Codex
+  quando o passo dele termina, e os bots de outros agentes não informam quanto gastam, então não contam.
+- Uma mescla roda sozinha: ela espera os passos que estão trabalhando na execução, e eles esperam por ela. Uma pergunta
+  à espera do seu sim em outra linha não segura a mescla; um passo interrompido segura, até você responder.
+- Os agentes de um fluxo em execução não avisam quando cada um termina. Eles ainda avisam quando precisam de você, e o
+  fluxo avisa quando espera, falha ou termina.
 - Os passos trabalham em uma pasta separada (uma worktree do git), a não ser que você escolha a própria pasta. A mescla
   precisa da separada.
 - Tudo fica em disco. Se o Octo fechar no meio de uma execução, os agentes que continuam vivos voltam a ser seguidos. Um

@@ -72,6 +72,7 @@ const RUNNING: &str = "stop the flow before changing or deleting it";
 const ALREADY: &str = "that flow is already running";
 const INPUT_TOO_LONG: &str = "what this run is about can have up to 4000 characters";
 pub const NO_RUN: &str = "that flow is not running";
+pub const UNKNOWN_RUN: &str = "that flow has no such run";
 const NOT_ASKING: &str = "that step is not waiting for you";
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -629,6 +630,10 @@ impl Run {
 
     pub fn step_mut(&mut self, block: u32) -> Option<&mut Step> {
         self.steps.iter_mut().find(|step| step.block == block)
+    }
+
+    pub fn agents(&self) -> impl Iterator<Item = AgentId> + '_ {
+        self.steps.iter().flat_map(|step| step.agent.into_iter().chain(step.agents.iter().map(|(agent, _)| *agent)))
     }
 
     pub fn asking(&self) -> Option<&Step> {

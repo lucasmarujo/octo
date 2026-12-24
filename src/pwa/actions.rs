@@ -98,10 +98,10 @@ const FLOW_NEEDS_OCTO: &str = "it is ready and moves on when Octo is open; use -
 
 fn send_flow(hub: &Hub, id: u64, run: Option<u64>, reply: &Sender<Event>) {
     match hub.flow_view(id, run) {
-        Some(view) => {
+        Ok(view) => {
             let _ = reply.send(Event::Reply(view));
         }
-        None => notice(reply, Tone::Warn, flows::UNKNOWN),
+        Err(problem) => notice(reply, Tone::Warn, problem),
     }
 }
 

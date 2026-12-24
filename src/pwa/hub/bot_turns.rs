@@ -119,10 +119,18 @@ impl Hub {
         self.check_place(bot.agent, &bot.folder)?;
         let home = self.store.home();
         let launcher = self.launcher();
+        let began = now_ms();
         let answer = botrun::run(launcher.config(), home, bot, turn, |pid| {
             self.inner().bot_turns.insert((bot.id, kind), pid);
-        })?;
-        let spent = botrun::spent(&answer, now_ms());
+        });
+        let mut used = answer.clone().unwrap_or_default();
+        if used.usage.is_empty() && turn.session.is_some() {
+            if bot.agent == AgentKind::Claude {
+                used.session = turn.session.clone();
+            }
+            used.usage = self.logged_usage(bot, used.session.as_deref(), began);
+        }
+        let spent = botrun::spent(&used, now_ms());
         if !spent.is_empty() {
             let who = spend::Who {
                 agent: 0,
@@ -135,7 +143,33 @@ impl Hub {
             };
             let _ = spend::record(home, &who, &spent);
         }
-        Ok(answer)
+        answer
+    }
+
+    fn logged_usage(&self, bot: &Bot, session: Option<&str>, since: u64) -> Vec<(String, tokens::Counts)> {
+        let Some(session) = session else { return Vec::new() };
+        let mut read = Tokens::default();
+        self.read_turn(bot.agent, std::path::Path::new(&bot.folder), session, since, &mut read);
+        read.model_uses().into_iter().map(|used| (used.model, used.counts)).collect()
+    }
+
+    pub(super) fn read_turn(
+        &self,
+        kind: AgentKind,
+        cwd: &std::path::Path,
+        session: &str,
+        since: u64,
+        read: &mut Tokens,
+    ) {
+        let (claude, codex) = {
+            let scanners = lock(&self.scanners);
+            (scanners.claude_home.clone(), scanners.codex_home.clone())
+        };
+        let path = tokens::known_file(read, session)
+            .or_else(|| tokens::locate(kind, cwd, session, since, claude.as_deref(), codex.as_deref()));
+        if let Some(path) = path {
+            while read.advance(kind, &path, now_ms()) {}
+        }
     }
 
     pub(super) fn spawn_bot_turn(self: &Arc<Self>, bot: Bot, turn: Turn, purpose: Purpose) -> Result<(), String> {
@@ -278,6 +312,7 @@ impl Hub {
             prompt: botrun::approved(&asking.asked),
             resume: Some(asking.session.clone()),
             allowed: asking.asked.iter().map(|asked| asked.tool.clone()).collect(),
+            session: None,
         };
         let purpose = if asking.chat {
             botchat::edit(home, bot.id, |chat| chat.say(APPROVED, now))?;

@@ -224,3 +224,19 @@ fn errors_stay_on_stderr_without_json() {
     assert!(output.stdout.is_empty());
     assert!(String::from_utf8_lossy(&output.stderr).contains("not found"));
 }
+
+#[test]
+fn a_run_that_a_flow_never_had_is_an_error_with_and_without_json() {
+    let fx = fixture();
+    let folder = fx.dir.join("work").to_string_lossy().into_owned();
+    succeeds(&fx, &["flow", "add", "Check", "--ready", "ask-before-merging", "-C", &folder, "--json"]);
+    succeeds(&fx, &["flow", "show", "1", "--json"]);
+    let told = "that flow has no such run";
+    let json = run(&fx, &["flow", "show", "1", "--run", "9", "--json"]);
+    assert_eq!(json.status.code(), Some(1));
+    assert!(document(&json).to_string().contains(told), "{}", document(&json));
+    let plain = run(&fx, &["flow", "show", "1", "--run", "9"]);
+    assert_eq!(plain.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&plain.stderr).contains(told));
+    assert!(plain.stdout.is_empty(), "{}", String::from_utf8_lossy(&plain.stdout));
+}

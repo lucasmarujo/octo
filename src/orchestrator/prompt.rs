@@ -366,6 +366,7 @@ mod tests {
             pr: None,
             tokens: None,
             routine: None,
+            flow: None,
             notes: Vec::new(),
             profile: None,
         }

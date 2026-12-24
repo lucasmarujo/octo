@@ -41,6 +41,15 @@ export const flowsWaiting = (overview) => flowsOf(overview).filter((flow) => ask
 export const running = (run) => Boolean(run) && run.state === 'running';
 export const asks = (run) => running(run) && run.asking !== null && run.asking !== undefined;
 
+export function limitHint(draft, bots) {
+  const used = new Set(draft.blocks.filter((block) => block.kind === 'bot').map((block) => bots.find((bot) => bot.id === block.bot)?.agent).filter(Boolean));
+  const unread = [...used].filter((kind) => !JUDGES.includes(kind)).map(brandName);
+  const parts = [t('Each run stops when it spends this much.')];
+  if (used.has('codex')) parts.push(t('What a Codex bot spends is checked when its step ends.'));
+  if (unread.length) parts.push(t('What bots of {names} spend does not count: they do not report it.', { names: unread.join(', ') }));
+  return parts.join(' ');
+}
+
 export const flowsMessage = () => ({ type: 'flows' });
 export const flowMessage = (id, run = null) => ({ type: 'flow', id, run });
 export const readyFlowsMessage = () => ({ type: 'readyFlows' });

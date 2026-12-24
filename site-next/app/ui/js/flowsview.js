@@ -34,6 +34,7 @@ import {
   draftFromReady,
   draftOf,
   flowMessage,
+  limitHint,
   flowsCapable,
   flowsMessage,
   flowsOf,
@@ -521,7 +522,7 @@ function flowPanel() {
     h('h2', { class: 'flow-panel-title' }, t('The flow')),
     field(t('Name'), name),
     whereField(),
-    field(t('Spending limit, in dollars'), limit, t('Each run stops when it spends this much.')),
+    field(t('Spending limit, in dollars'), limit, limitHint(draft, data.bots)),
     field(t('When it runs'), scheduleControl()),
     page.id === null ? null : h('button', { class: 'flow-remove', type: 'button', onclick: deleteFlow }, t('Delete this flow')),
   ].filter(Boolean);

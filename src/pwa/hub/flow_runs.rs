@@ -12,6 +12,7 @@ use crate::model::{BotAccess, ModelChoice, NewAgent};
 use crate::mute::Channel;
 use crate::orchestrator::runner;
 use crate::pwa::actions;
+use crate::util::new_uuid_v4;
 use crate::worktree;
 
 const TICK_EVERY: Duration = Duration::from_secs(1);
@@ -41,6 +42,7 @@ pub(super) struct FlowEngine {
     ticking: bool,
     busy: HashMap<Key, Option<u64>>,
     priced: HashMap<Key, Instant>,
+    meters: HashMap<Key, Meter>,
     flows: Flows,
     stamp: Option<routines::Stamp>,
     runs: HashMap<u64, (routines::Stamp, Option<FlowRun>)>,
@@ -65,6 +67,13 @@ impl FlowEngine {
     fn active(&self) -> Vec<FlowRun> {
         self.runs.values().filter_map(|(_, run)| run.as_ref().filter(|run| run.active()).cloned()).collect()
     }
+}
+
+struct Meter {
+    session: String,
+    cwd: PathBuf,
+    since: u64,
+    read: Tokens,
 }
 
 struct Ticking(Arc<Hub>);
@@ -307,6 +316,7 @@ impl Hub {
             return;
         }
         for step in run.steps.iter().filter(|step| matches!(step.state, StepState::Starting | StepState::Running)) {
+            self.meter_bot(run, step);
             if !is_busy(step.block) {
                 self.follow_step(run, step);
             }
@@ -517,7 +527,12 @@ impl Hub {
         if !brief.is_empty() {
             task = format!("{task}\n\n{brief}");
         }
-        let (tone, problem) = self.run_bot_turn(&bot, at, &botrun::Turn::new(task));
+        let session = new_uuid_v4().ok();
+        if let Some(session) = session.clone().filter(|_| bot.agent == AgentKind::Claude) {
+            let meter = Meter { session, cwd: PathBuf::from(&bot.folder), since: at, read: Tokens::default() };
+            lock(&self.flows).meters.insert((run.flow, run.id, block), meter);
+        }
+        let (tone, problem) = self.run_bot_turn(&bot, at, &botrun::Turn { session, ..botrun::Turn::new(task) });
         if tone == Tone::Warn {
             let _ = bots::fail(self.store.home(), id, at, &problem);
         }
@@ -747,6 +762,35 @@ impl Hub {
         });
     }
 
+    fn meter_bot(&self, run: &FlowRun, step: &Step) {
+        let key = (run.flow, run.id, step.block);
+        let mut meter = {
+            let mut engine = lock(&self.flows);
+            if engine.priced.get(&key).is_some_and(|at| at.elapsed() < PRICE_EVERY) {
+                return;
+            }
+            let Some(meter) = engine.meters.remove(&key) else { return };
+            engine.priced.insert(key, Instant::now());
+            meter
+        };
+        self.read_turn(AgentKind::Claude, &meter.cwd, &meter.session, meter.since, &mut meter.read);
+        let prices = Prices::load(self.store.home());
+        let costs: Vec<Option<u64>> = meter
+            .read
+            .model_uses()
+            .iter()
+            .map(|used| prices.cost(&used.model, &used.counts).map(|cost| cost.total()))
+            .collect();
+        let cost: u64 = costs.iter().flatten().sum();
+        self.change_step(run, step.block, |current, _| {
+            if let Some(step) = current.step_mut(step.block) {
+                step.cost = step.cost.max(cost);
+                step.unpriced |= costs.contains(&None);
+            }
+        });
+        lock(&self.flows).meters.entry(key).or_insert(meter);
+    }
+
     fn follow_flow_bot(&self, run: &FlowRun, step: &Step, id: u64, judges: bool) {
         let (block, at) = (step.block, step.at.unwrap_or(run.at));
         let bots = self.bots();
@@ -765,13 +809,14 @@ impl Hub {
         if ran.result == RunResult::Running {
             return;
         }
+        lock(&self.flows).meters.remove(&(run.flow, run.id, block));
         let home = self.store.home();
         let (cost, unpriced) =
             spendreport::bot_cost(home, &Prices::load(home), id, at, now_ms()).unwrap_or((ran.cost.unwrap_or(0), true));
         self.change_step(run, block, |current, _| {
             if let Some(step) = current.step_mut(block) {
-                step.cost = cost;
-                step.unpriced |= unpriced;
+                step.cost = step.cost.max(cost);
+                step.unpriced |= unpriced || step.cost == 0;
             }
         });
         if ran.note == botrun::INTERRUPTED {
@@ -797,7 +842,11 @@ impl Hub {
 
     fn close_flow(&self, before: &FlowRun, after: &FlowRun) {
         self.halt_steps(before);
-        lock(&self.flows).priced.retain(|key, _| (key.0, key.1) != (after.flow, after.id));
+        {
+            let mut engine = lock(&self.flows);
+            engine.priced.retain(|key, _| (key.0, key.1) != (after.flow, after.id));
+            engine.meters.retain(|key, _| (key.0, key.1) != (after.flow, after.id));
+        }
         match after.state {
             RunState::Done if mute::load(self.store.home()).channel_muted(Channel::Phone, now_ms()) => self.nudge(),
             RunState::Done => self.tell_flow(after, "finished"),
@@ -833,11 +882,16 @@ impl Hub {
         }
     }
 
-    pub(super) fn flow_summaries(&self) -> Vec<flows::Summary> {
-        self.flow_views()
+    pub(super) fn flow_summaries(&self) -> (Vec<flows::Summary>, HashMap<AgentId, u64>) {
+        let summaries = self
+            .flow_views()
             .into_iter()
             .map(|view| flows::Summary { id: view.flow.id, name: view.flow.draft.name, run: view.run })
-            .collect()
+            .collect();
+        let engine = lock(&self.flows);
+        let runs = engine.runs.values().filter_map(|(_, run)| run.as_ref()).filter(|run| run.active());
+        let agents = runs.flat_map(|run| run.agents().map(|agent| (agent, run.flow))).collect();
+        (summaries, agents)
     }
 
     pub(crate) fn flow_views(&self) -> Vec<flows::FlowView> {
@@ -847,12 +901,15 @@ impl Hub {
         engine.flows.all().iter().map(|flow| flows::FlowView { flow: flow.clone(), run: brief(flow.id) }).collect()
     }
 
-    pub(crate) fn flow_view(&self, id: u64, run: Option<u64>) -> Option<BridgeMsg> {
-        let flow = self.flows_now().0.find(id).cloned()?;
+    pub(crate) fn flow_view(&self, id: u64, run: Option<u64>) -> Result<BridgeMsg, &'static str> {
+        let flow = self.flows_now().0.find(id).cloned().ok_or(flows::UNKNOWN)?;
         let runs = flows::runs(self.store.home(), id);
         let briefs = runs.iter().map(flows::RunBrief::of).collect();
         let shown = runs.into_iter().find(|found| run.is_none_or(|run| found.id == run));
-        Some(BridgeMsg::Flow { flow: Box::new(flow), run: shown.map(Box::new), runs: briefs })
+        if run.is_some() && shown.is_none() {
+            return Err(flows::UNKNOWN_RUN);
+        }
+        Ok(BridgeMsg::Flow { flow: Box::new(flow), run: shown.map(Box::new), runs: briefs })
     }
 
     pub(crate) fn flow_run(&self, id: u64, run: u64) -> Option<FlowRun> {
@@ -1182,6 +1239,71 @@ mod tests {
             assert_eq!(with(2, state), [3], "nothing writes during a merge");
         }
         assert_eq!(with(4, StepState::Starting), [1, 3], "the same bot does one step at a time");
+    }
+
+    #[test]
+    fn what_a_bot_spends_stops_the_run_while_it_still_works() {
+        let bench = bench("meter");
+        let claude = bench.dir.join("claude");
+        lock(&bench.hub.scanners).claude_home = Some(claude.clone());
+        let work = bench.dir.join("work");
+        let session = new_uuid_v4().unwrap();
+        let logs = claude.join("projects").join(crate::subagents::claude_project_slug(&work));
+        std::fs::create_dir_all(&logs).unwrap();
+        let said = |id: &str| {
+            let usage = serde_json::json!({ "input_tokens": 10, "output_tokens": 200_000 });
+            let message = serde_json::json!({ "id": id, "model": "claude-opus-4-1", "usage": usage });
+            format!("{}\n", serde_json::json!({ "type": "assistant", "message": message }))
+        };
+        std::fs::write(logs.join(format!("{session}.jsonl")), said("a")).unwrap();
+        let bot = Block { work: Work::Bot { bot: 7, task: String::new(), judges: false }, ..test(1, PASSES) };
+        let flow = bench.flow(false, vec![bot], vec![]);
+        bench.hub.begin_flow(flow, "").unwrap();
+        let run = flows::edit_run(bench.hub.store.home(), flow, |run| {
+            run.cwd = Some(work.clone());
+            progress::starting(run, 1, now_ms());
+            run.step_mut(1).unwrap().state = StepState::Running;
+            Ok(run.clone())
+        })
+        .unwrap();
+        let key = (flow, run.id, 1);
+        let meter = Meter { session, cwd: work, since: run.at, read: Tokens::default() };
+        {
+            let mut engine = lock(&bench.hub.flows);
+            engine.meters.insert(key, meter);
+            engine.busy.insert(key, Some(7));
+        }
+        let ended = bench.until(flow, |run| !run.active());
+        assert_eq!((ended.state, ended.why.as_str()), (RunState::Failed, "it reached its spending limit"));
+        assert!(ended.spent >= 1_000_000, "{}", ended.spent);
+        assert!(lock(&bench.hub.flows).meters.is_empty());
+    }
+
+    #[test]
+    fn an_agent_belongs_to_its_flow_only_while_the_run_goes_on() {
+        let bench = bench("owner");
+        let flow = bench.flow(false, vec![you(1), test(2, PASSES)], vec![line(1, 2, On::Passed, None)]);
+        bench.hub.begin_flow(flow, "").unwrap();
+        flows::edit_run(bench.hub.store.home(), flow, |run| {
+            run.steps[1].agent = Some(4);
+            run.steps[1].agents = vec![(3, 10), (4, 10)];
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(bench.hub.flow_summaries().1, HashMap::from([(3, flow), (4, flow)]));
+        bench.hub.stop_flow(flow).unwrap();
+        assert!(bench.hub.flow_summaries().1.is_empty());
+    }
+
+    #[test]
+    fn asking_for_a_run_that_does_not_exist_is_an_error() {
+        let bench = bench("missing");
+        let flow = bench.flow(false, vec![you(1)], vec![]);
+        assert!(bench.hub.flow_view(flow, None).is_ok(), "a flow that never ran can be shown");
+        assert_eq!(bench.hub.flow_view(flow, Some(9)).unwrap_err(), flows::UNKNOWN_RUN);
+        assert_eq!(bench.hub.flow_view(flow + 1, None).unwrap_err(), flows::UNKNOWN);
+        let run = bench.hub.begin_flow(flow, "").unwrap();
+        assert!(bench.hub.flow_view(flow, Some(run)).is_ok());
     }
 
     #[test]
