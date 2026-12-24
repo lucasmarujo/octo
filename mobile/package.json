@@ -1,6 +1,6 @@
 {
   "name": "octo-mobile",
-  "version": "1.0.4",
+  "version": "1.0.7",
   "main": "index.ts",
   "dependencies": {
     "@bacons/apple-targets": "^5.0.0",
