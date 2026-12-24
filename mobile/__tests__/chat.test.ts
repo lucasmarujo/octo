@@ -1,5 +1,5 @@
 import type { Block } from '../src/core/chat';
-import { chatCapable, COLUMN_CHAR_PX, COLUMN_PADDING_PX, columnWidths, fold, lineKind, MAX_BLOCKS, MAX_COLUMN_PX, MAX_TABLE_ROWS, MIN_COLUMN_PX, pieces, running, spans, stepNote, stepTitle, unjoined } from '../src/core/chat';
+import { chatCapable, COLUMN_CHAR_PX, COLUMN_PADDING_PX, columnWidths, entries, fold, lineKind, MAX_BLOCKS, MAX_COLUMN_PX, MAX_TABLE_ROWS, MIN_COLUMN_PX, pieces, running, spans, stepNote, stepTitle, unjoined } from '../src/core/chat';
 import type { DevicePrefs } from '../src/core/devices';
 import type { Identity, Transport } from '../src/core/link';
 import { DeviceLink } from '../src/core/link';
@@ -50,6 +50,14 @@ describe('the conversation of an agent', () => {
     const [, first, , second] = blocks;
     expect(first).toMatchObject({ steps: [{ id: 't1', outcome: { failed: false, summary: '1 use std::fs;' } }] });
     expect(second).toMatchObject({ steps: [{ id: 't2', outcome: null }, { id: 't3', outcome: null }] });
+  });
+
+  it('says an interruption in one quiet line, which closes the turn like a message does', () => {
+    const cut: ChatItem = { kind: 'user', text: '[Request interrupted by user for tool use]' };
+    const blocks = fold([], [ASKED, READ, READ_DONE, cut, SAID]);
+    expect(blocks.map(block => block.type)).toEqual(['user', 'steps', 'interrupted', 'text']);
+    expect(entries(blocks, false).map(entry => entry.type)).toEqual(['user', 'steps', 'interrupted', 'text']);
+    expect(fold([], [{ kind: 'user', text: 'Why [Request interrupted by user]?' }])[0].type).toBe('user');
   });
 
   it('settles a step when its result comes in a later page, without touching the page before', () => {

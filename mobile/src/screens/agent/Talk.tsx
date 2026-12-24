@@ -43,6 +43,7 @@ const styles = (t: Theme) =>
     first: { paddingTop: 12 },
     user: { alignSelf: 'flex-end', maxWidth: '84%', paddingVertical: 12, paddingHorizontal: 16, backgroundColor: t.surfaceRaised, borderRadius: 22, borderBottomRightRadius: 6 },
     userText: { ...sans(17, 400, 24), color: t.text },
+    interrupted: { ...sans(15, 400, 20), color: t.textMuted, textAlign: 'center' },
     below: { gap: GAP, paddingTop: GAP, paddingBottom: 8 },
     live: { flexDirection: 'row', alignItems: 'center', gap: 10 },
     liveText: { ...sans(16, 500, 22), color: t.text, flex: 1, minWidth: 0 },
@@ -93,6 +94,7 @@ export function Talk({ blocks, heard, working, helpers, above, below, loading, o
           </View>
         );
       }
+      if (item.type === 'interrupted') return <Text style={[place, s.interrupted]}>You interrupted it here.</Text>;
       if (item.type === 'text') {
         return (
           <View style={place}>

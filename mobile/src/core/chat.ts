@@ -17,7 +17,7 @@ export type Step = {
   outcome: Outcome | null;
 };
 
-export type Block = { type: 'user'; key: string; text: string; at?: number } | { type: 'text'; key: string; text: string; at?: number } | { type: 'steps'; key: string; steps: Step[] };
+export type Block = { type: 'user'; key: string; text: string; at?: number } | { type: 'interrupted'; key: string; text: string; at?: number } | { type: 'text'; key: string; text: string; at?: number } | { type: 'steps'; key: string; steps: Step[] };
 
 export type Note = {
   text: string;
@@ -46,6 +46,7 @@ const ADDED = '+';
 const REMOVED = '-';
 const FENCE = '```';
 const PATH_SEPARATOR = /[\\/]/;
+const INTERRUPTED = /^\[Request interrupted by user[^\]]*\]$/;
 const DASHES = /--/g;
 const WORD_JOINER = '\u2060';
 const TITLES: Readonly<Record<string, string>> = {
@@ -126,7 +127,8 @@ export function fold(known: Block[], items: ChatItem[], bounded = true): Block[]
       }
       continue;
     }
-    blocks.push({ type: item.kind, key: `${KEY_PREFIX}${key}`, text: item.text, ...(item.at ? { at: item.at } : {}) });
+    const type = item.kind === 'user' && INTERRUPTED.test(item.text) ? 'interrupted' : item.kind;
+    blocks.push({ type, key: `${KEY_PREFIX}${key}`, text: item.text, ...(item.at ? { at: item.at } : {}) });
     key += 1;
   }
   return bounded && blocks.length > MAX_BLOCKS ? blocks.slice(blocks.length - MAX_BLOCKS) : blocks;
@@ -281,7 +283,7 @@ export function running(blocks: Block[]): Step | null {
 }
 
 export type Entry =
-  | { type: 'user'; key: string; text: string }
+  | { type: 'user' | 'interrupted'; key: string; text: string }
   | { type: 'text'; key: string; text: string; last: boolean }
   | { type: 'steps'; key: string; steps: Step[]; line: string }
   | { type: 'worked'; key: string; entries: Entry[]; line: string };
@@ -352,7 +354,11 @@ function endOf(block: Block): number | null {
 function plain(block: Block, last: boolean): Entry {
   if (block.type === 'steps') return { type: 'steps', key: block.key, steps: block.steps, line: stepsLine(block.steps) };
   if (block.type === 'text') return { type: 'text', key: block.key, text: block.text, last };
-  return { type: 'user', key: block.key, text: block.text };
+  return { type: block.type, key: block.key, text: block.text };
+}
+
+function fromUser(block: Block): boolean {
+  return block.type === 'user' || block.type === 'interrupted';
 }
 
 export function entries(blocks: Block[], working: boolean): Entry[] {
@@ -360,13 +366,13 @@ export function entries(blocks: Block[], working: boolean): Entry[] {
   let at = 0;
   while (at < blocks.length) {
     const block = blocks[at];
-    if (block.type === 'user') {
+    if (fromUser(block)) {
       list.push(plain(block, false));
       at += 1;
       continue;
     }
     let end = at;
-    while (end < blocks.length && blocks[end].type !== 'user') end += 1;
+    while (end < blocks.length && !fromUser(blocks[end])) end += 1;
     const turn = blocks.slice(at, end);
     const open = working && end === blocks.length;
     const final = turn[turn.length - 1];
