@@ -27,6 +27,7 @@ import { applyStatic, hubText, language, pageToReopen, t } from './i18n.js';
 import { ICON_BOT, ICON_CHEVRON_DOWN, ICON_HELP, ICON_OCTO, ICON_OVERVIEW, ICON_PAIR, ICON_PLUG, ICON_PLUS, ICON_SETTINGS, ICON_SPEND } from './icons.js';
 import { glyph as kai, moodOf } from './kai.js';
 import { initTooltips } from './motion.js';
+import { createTabHistory } from './tabhistory.js';
 import { renderList, tickList } from './list.js';
 import { initNotes } from './notes.js';
 import { flowAlert, flowNews, flowNotice, flowsWaiting } from './flows.js';
@@ -82,6 +83,7 @@ let screen = null;
 let watchedState = null;
 let pageAfterReload = null;
 let agentAfterReload = null;
+const tabHistory = createTabHistory(OVERVIEW_TAB);
 const alerting = { previous: new Map(), last: new Map(), checks: new Map(), remembered: new Map(), routines: new Map(), routineSeen: readRoutineSeen(window.sessionStorage, scopedKey(ROUTINE_SEEN_KEY, REMOTE)), flows: null, title: null };
 
 function sessionNames() {
@@ -233,6 +235,7 @@ function openPage(name) {
     saveTabs();
   }
   state.active = name;
+  tabHistory.note(name);
   show(`${name}-view`);
   renderTabs();
   renderOctoNav();
@@ -262,6 +265,7 @@ function openAgent(agent, hitLine = null) {
   }
   const switching = state.active !== agent.id;
   state.active = agent.id;
+  tabHistory.note(agent.id);
   state.selected = agent.id;
   show('agent-view');
   render();
@@ -279,9 +283,23 @@ function openAgent(agent, hitLine = null) {
   screen.focus();
 }
 
+const isSideButton = (event) => event.button === 3 || event.button === 4;
+
+function canOpenTab(id) {
+  return id === OVERVIEW_TAB || isPage(id) || state.tabs.includes(id);
+}
+
+// Mouse buttons 4 and 5 go back and forward through the tabs.
+function onSideButton(event) {
+  if (!isSideButton(event)) return;
+  event.preventDefault();
+  tabHistory.move(event.button === 3 ? -1 : 1, canOpenTab, openTab);
+}
+
 function showOverview() {
   leaveAgent();
   state.active = null;
+  tabHistory.note(OVERVIEW_TAB);
   show('overview');
   onFilter();
   $('task').focus();
@@ -590,6 +608,7 @@ function onLink(phase, note) {
     state.overview = null;
     leaveAgent();
     state.active = null;
+    tabHistory.note(OVERVIEW_TAB);
     show('overview');
   }
   const device = currentDevice();
@@ -871,6 +890,8 @@ function start() {
     });
   }
   document.addEventListener('keydown', onShortcut);
+  document.addEventListener('mouseup', onSideButton);
+  document.addEventListener('auxclick', (event) => isSideButton(event) && event.preventDefault());
   document.addEventListener('contextmenu', (event) => event.preventDefault());
   window.addEventListener('orkai:error', (event) => toast(event.detail, 'error'));
   setInterval(spin, SPIN_MS);

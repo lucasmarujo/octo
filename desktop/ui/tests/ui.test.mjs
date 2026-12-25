@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { COLUMNS, USAGE_ALERT, USAGE_WARN, column, duration, elapsed, glyph, kindColor, kindHex, label, usageColor } from '../js/format.js';
 import { MOODS, moodOf } from '../js/kai.js';
+import { createTabHistory } from '../js/tabhistory.js';
 
 const REPO = fileURLToPath(new URL('../../../', import.meta.url));
 const rust = (file) => readFileSync(join(REPO, file), 'utf8');
@@ -4565,6 +4566,17 @@ test('the plan warning stays off the card, the row and the tab, and the way to c
   assert.match(settings, /save\(\{ plan_auto_continue: on \}\)/, 'and so is the automatic handoff');
 });
 
+test('the toast sits at the top or the bottom, as the setting says', () => {
+  const settings = readFileSync(join(REPO, 'desktop/ui/js/settings.js'), 'utf8');
+  assert.match(settings, /segmented\(\[\['top', t\('Top'\)\], \['bottom', t\('Bottom'\)\]\], current\.config\.toast_position \|\| 'top', \(position\) => save\(\{ toast_position: position \}\)/, 'the setting has two choices');
+  assert.match(settings, /placeToasts\(current\.config\.toast_position\);\n\s*renderSound\(\);\n\s*render\(\);/, 'a change moves the toast at once');
+  assert.match(settings, /async function load\(\) \{\n\s*current = await invoke\('settings'\);\n\s*acked = current;\n\s*placeToasts\(current\.config\.toast_position\);/, 'and the saved place is used when Octo opens');
+  const toast = readFileSync(join(REPO, 'desktop/ui/js/toast.js'), 'utf8');
+  assert.match(toast, /\$\('toasts'\)\.dataset\.position = position === 'bottom' \? 'bottom' : 'top';/, 'anything but bottom is the top');
+  const css = readFileSync(join(REPO, 'desktop/ui/styles.css'), 'utf8');
+  assert.match(css, /\.toasts\[data-position="bottom"\] \{ top: auto; bottom: 20px; \}/, 'the bottom place drops the top offset');
+});
+
 test('the core and the window rank the agents to continue in the same way', async () => {
   const { DEFAULT_WARN } = await import('../js/handoff.js');
   assert.match(rust('src/config.rs'), new RegExp(`DEFAULT_PLAN_WARN_PERCENT: u8 = ${DEFAULT_WARN};`));
@@ -8073,6 +8085,63 @@ test('describing a bot and editing one with AI build the sentence box only after
   const declared = body.indexOf('const prompt =');
   assert.ok(declared > 0, 'the label of the box');
   assert.ok(declared < body.indexOf("'aria-label': prompt"), 'reading it earlier throws and the click opens nothing');
+});
+
+test('side buttons step back and forward through the tabs opened', () => {
+  const history = createTabHistory('overview');
+  const opened = [];
+  const open = (id) => opened.push(id);
+  const anything = () => true;
+  history.note('a');
+  history.note('b');
+  history.note('c');
+  assert.equal(history.move(-1, anything, open), true);
+  assert.equal(history.move(-1, anything, open), true);
+  assert.equal(history.move(1, anything, open), true);
+  assert.deepEqual(opened, ['b', 'a', 'b']);
+});
+
+test('moving between tabs does not add new history entries', () => {
+  const history = createTabHistory('overview');
+  history.note('a');
+  history.note('b');
+  const opened = [];
+  history.move(-1, () => true, (id) => {
+    history.note('during-move');
+    opened.push(id);
+  });
+  assert.deepEqual(opened, ['a']);
+  assert.equal(history.move(1, () => true, (id) => opened.push(id)), true);
+  assert.deepEqual(opened, ['a', 'b']);
+});
+
+test('opening a new tab after going back drops the forward tabs', () => {
+  const history = createTabHistory('overview');
+  history.note('a');
+  history.note('b');
+  history.move(-1, () => true, () => {});
+  history.note('d');
+  assert.equal(history.move(1, () => true, () => {}), false);
+});
+
+test('tabs that were closed are skipped and repeated visits are not recorded twice', () => {
+  const history = createTabHistory('overview');
+  history.note('a');
+  history.note('a');
+  history.note('b');
+  history.note('c');
+  const opened = [];
+  const open = (id) => opened.push(id);
+  history.move(-1, (id) => id !== 'b', open);
+  assert.deepEqual(opened, ['a']);
+  assert.equal(history.move(-1, (id) => id !== 'b', open), true);
+  assert.deepEqual(opened, ['a', 'overview']);
+});
+
+test('side buttons do nothing when there is nowhere to go', () => {
+  const history = createTabHistory('overview');
+  assert.equal(history.move(-1, () => true, () => assert.fail('should not open')), false);
+  assert.equal(history.move(1, () => true, () => assert.fail('should not open')), false);
 });
 
 test('the chat of an agent joins its pages in order, keeps what it knows and forgets the oldest ones', async () => {
