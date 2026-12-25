@@ -1,10 +1,11 @@
 import type { Device } from './devices';
-import { changeDevice, devices } from './devices';
+import { changeDevice, devices, findDevice } from './devices';
 import type { Heard, Identity, Transport } from './link';
 import { DeviceLink, ownerOf } from './link';
 import type { AgentView, BridgeMsg, Overview } from './protocol';
 import type { Moved } from './push';
 import { push } from './push';
+import { settings } from './settings';
 import { Store } from './store';
 
 export type Attention = {
@@ -16,6 +17,7 @@ export type Attention = {
 export type Noticed = (attention: Attention) => void;
 
 export const STALE_AFTER_MS = 30000;
+export const SEEN_EVERY_MS = 60000;
 
 export function attentionOf(device: string, previous: Overview | null, next: Overview): Attention[] {
   if (!previous) return [];
@@ -25,7 +27,7 @@ export function attentionOf(device: string, previous: Overview | null, next: Ove
     const was = before.get(agent.id);
     if (!was || was === agent.state) continue;
     if (agent.state === 'paused') found.push({ device, agent, kind: 'needs' });
-    else if (agent.state === 'done' && was === 'working' && agent.kind !== 'terminal') found.push({ device, agent, kind: 'done' });
+    else if (agent.state === 'done' && was === 'working' && agent.kind !== 'terminal' && agent.flow === undefined) found.push({ device, agent, kind: 'done' });
   }
   return found;
 }
@@ -44,7 +46,9 @@ export class Links {
     this.identity = identity;
     const listed = devices.subscribe(() => this.sync(devices.get()));
     const pushed = push.subscribe(() => this.announce());
+    const chosen = settings.subscribe(() => this.announce());
     this.stop = () => {
+      chosen();
       listed();
       pushed();
     };
@@ -114,7 +118,7 @@ export class Links {
       const link = new DeviceLink(device.id, device.url, device.key, this.transport, identity);
       link.listen(this.hear(device.id));
       const news = push.get();
-      if (news.known) link.announce(news.token);
+      if (news.known) link.announce(news.token, settings.get().alerts);
       link.connect();
       next.set(device.id, link);
       changed = true;
@@ -130,13 +134,19 @@ export class Links {
   private announce(): void {
     const news = push.get();
     if (!news.known) return;
-    for (const link of this.store.get().values()) link.announce(news.token);
+    for (const link of this.store.get().values()) link.announce(news.token, settings.get().alerts);
+  }
+
+  private saw(id: string, now: number): void {
+    const seen = findDevice(id)?.seenAt || 0;
+    if (now - seen >= SEEN_EVERY_MS) changeDevice(id, { seenAt: now });
   }
 
   private hear(device: string): Heard {
     return (message: BridgeMsg, previous: Overview | null) => {
       if (message.type === 'welcome') changeDevice(device, { name: message.host, url: this.of(device)?.address() });
       if (message.type !== 'state') return;
+      this.saw(device, Date.now());
       for (const attention of attentionOf(device, previous, message)) {
         for (const noticed of [...this.noticed]) noticed(attention);
       }

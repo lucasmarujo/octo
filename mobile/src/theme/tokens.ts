@@ -1,7 +1,7 @@
 import type { BoxShadowValue } from 'react-native';
 
 import { accentInk, accentLink } from '../core/accent';
-import type { ThemeName } from '../core/model';
+import type { ThemeChoice, ThemeName } from '../core/model';
 import type { AgentKind } from '../core/protocol';
 
 export type Kinds = Record<AgentKind | 'other', string>;
@@ -124,7 +124,7 @@ const light: Theme = {
   accent: '#12b8a0',
   bg: '#ffffff',
   surface: '#f6f6f9',
-  surfaceRaised: '#ffffff',
+  surfaceRaised: '#e8e8ee',
   border: '#e0e0e8',
   borderStrong: '#c8c8d4',
   text: '#16161d',
@@ -161,8 +161,10 @@ const light: Theme = {
   ansi: ['#16161d', '#c8303f', '#1b8a4a', '#8f6f00', '#2f5fd6', '#a8389c', '#0f8585', '#55556a', '#8a8a9a', '#dc4258', '#26a35c', '#a88600', '#4a7bea', '#c04eb4', '#169a9f', '#2c2c3a'],
 };
 
+export const THEME_NAMES: Record<ThemeChoice, string> = { gray: 'Gray', octo: 'Black', light: 'Light', old: 'Classic', system: 'Follows the phone' };
+
 export const THEMES: Record<ThemeName, Theme> = { octo, gray, light, old };
-const FIXED: ThemeName = 'old';
+export const FIXED: ThemeName = 'old';
 
 export function tinted(theme: Theme, accent: string | null): Theme {
   if (!accent || theme.name === FIXED) return theme;

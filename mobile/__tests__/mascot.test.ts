@@ -1,6 +1,7 @@
 import { AccessibilityInfo, AppState } from 'react-native';
+import { parse } from 'react-native-svg';
 
-import { COLORS, FACES, SILHOUETTES, candidates, colorOf, mascotSvg, playMascot, silhouetteOf } from '../src/core/mascot';
+import { COLORS, FACES, SILHOUETTES, candidates, colorOf, mascotPlayer, mascotSvg, playMascot, readable, silhouetteOf } from '../src/core/mascot';
 
 declare const __dirname: string;
 
@@ -56,6 +57,15 @@ describe('bot mascots on the phone', () => {
 
 describe('the animated mascot on the phone', () => {
   const bot = { id: 4, avatarSeed: 'abc123def456' };
+
+  it('is drawn in every mood by the parser of the phone, which refuses attributes without a value', () => {
+    for (const mood of Object.keys(FACES) as (keyof typeof FACES)[]) {
+      const frame = mascotPlayer(bot, mood).markup(1, 40);
+      expect(parse(readable(frame))?.children.length).toBeGreaterThan(0);
+      expect(parse(mascotSvg(bot, mood, 40))?.children.length).toBeGreaterThan(0);
+    }
+  });
+
   let changeApp: (state: string) => void;
   const removed = jest.fn();
 
@@ -78,12 +88,20 @@ describe('the animated mascot on the phone', () => {
 
   it('draws a new frame about thirty times a second and moves the eyes over time', () => {
     const frames: string[] = [];
-    const playback = playMascot(bot, 'idle', 40, xml => frames.push(xml));
+    const playback = playMascot(bot, 'idle', 104, xml => frames.push(xml));
     jest.advanceTimersByTime(1000);
     expect(frames.length).toBeGreaterThanOrEqual(28);
     expect(frames.length).toBeLessThanOrEqual(31);
     expect(new Set(frames).size).toBeGreaterThan(10);
-    expect(frames[0]).toMatch(/^<svg [^>]*width="40" height="40"/);
+    expect(frames[0]).toMatch(/^<svg [^>]*width="104" height="104"/);
+    playback.stop();
+  });
+
+  it('takes half of the frames when it is small', () => {
+    const frames: string[] = [];
+    const playback = playMascot(bot, 'working', 48, xml => frames.push(xml));
+    jest.advanceTimersByTime(1000);
+    expect(frames.length).toBe(15);
     playback.stop();
   });
 
@@ -91,10 +109,10 @@ describe('the animated mascot on the phone', () => {
     const frames: string[] = [];
     const playback = playMascot(bot, 'idle', 40, xml => frames.push(xml));
     jest.advanceTimersByTime(100);
-    expect(frames[frames.length - 1]).toMatch(/data-rings[^>]*display="none"/);
+    expect(frames[frames.length - 1]).toMatch(/rotate\([^>]*display="none"/);
     playback.setMood('working');
     jest.advanceTimersByTime(100);
-    expect(frames[frames.length - 1]).toMatch(/data-rings[^>]*display="inline"/);
+    expect(frames[frames.length - 1]).toMatch(/rotate\([^>]*display="inline"/);
     playback.stop();
   });
 

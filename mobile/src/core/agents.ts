@@ -1,5 +1,5 @@
 import model from './model';
-import type { AgentKind, AgentView, TestState } from './protocol';
+import type { AgentKind, AgentView } from './protocol';
 
 export type TileTone = 'starting' | 'lost' | 'lostFill' | 'idle' | 'needs' | 'terminal' | 'working' | 'done';
 export type PillTone = 'idle' | 'lost' | 'needs' | 'working' | 'done';
@@ -44,12 +44,6 @@ const NAMES: Record<AgentKind, string> = {
   cursor: 'Cursor',
   kiro: 'Kiro',
 };
-const TESTS: Record<TestState, Mark> = {
-  passed: { text: '✓ tests', tone: 'green' },
-  failed: { text: '✗ tests', tone: 'red' },
-  running: { text: '⠋ tests', tone: 'yellow' },
-  untrusted: { text: '! tests', tone: 'yellow' },
-};
 
 export function label(kind: AgentKind): string {
   return LABELS[kind] || kind;
@@ -57,6 +51,10 @@ export function label(kind: AgentKind): string {
 
 export function title(kind: AgentKind): string {
   return NAMES[kind] || kind;
+}
+
+export function agentLine(kind: 'needs' | 'done'): string {
+  return kind === 'needs' ? 'Needs you' : 'Finished';
 }
 
 export function alive(agent: AgentView): boolean {
@@ -102,10 +100,6 @@ export function doing(agent: AgentView): Doing {
   return { text, tone: agent.state === 'working' ? 'text' : 'muted' };
 }
 
-export function testMark(test: TestState | null | undefined): Mark | null {
-  return (test && TESTS[test]) || null;
-}
-
 function plural(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`;
 }
@@ -114,29 +108,30 @@ export function idleRunning(list: AgentView[]): AgentView[] {
   return list.filter(agent => model.column(agent) === 'idle' && alive(agent) && !agent.starting);
 }
 
-export function idleStopped(list: AgentView[]): AgentView[] {
-  return list.filter(agent => model.column(agent) === 'idle' && agent.state === 'exited');
-}
-
 export function still(asked: AgentView[], now: AgentView[]): AgentView[] {
   const ids = new Set(asked.map(agent => agent.id));
   return now.filter(agent => ids.has(agent.id));
 }
 
 export function stopAsk(agent: AgentView): Ask {
-  return { title: `Stop ${agent.name}?`, text: 'The agent process ends. Its card stays here until you remove it.', action: 'Stop' };
+  return { title: `Stop ${agent.name}?`, text: agent.state === 'working' ? `It is in the middle of something${agent.activity ? `: ${agent.activity}` : ''}. What it already wrote stays.` : 'What it already wrote stays.', action: 'Stop' };
 }
 
 export function removeAsk(agent: AgentView): Ask {
-  const worktree = agent.branch ? ` Its worktree and the ${agent.branch} branch are deleted too.` : '';
-  return { title: `Remove ${agent.name}?`, text: `The agent and its recorded output are deleted.${worktree}`, action: 'Remove' };
+  const worktree = agent.branch ? ` Its copy of the project and the ${agent.branch} branch go too.` : '';
+  return { title: `Remove ${agent.name}?`, text: `The agent and its conversation are deleted.${worktree}`, action: 'Remove' };
 }
 
 export function stopAllAsk(list: AgentView[]): Ask {
-  return { title: `Stop ${plural(list.length, 'idle agent', 'idle agents')}?`, text: 'Their processes end. The cards stay in Idle until you remove them.', action: 'Stop all' };
+  return { title: `Stop ${plural(list.length, 'idle agent', 'idle agents')}?`, text: 'What they already wrote stays.', action: 'Stop all' };
 }
 
 export function removeAllAsk(list: AgentView[]): Ask {
-  const worktrees = list.some(agent => agent.branch) ? ' Their worktrees and branches are deleted too.' : '';
-  return { title: `Remove ${plural(list.length, 'stopped agent', 'stopped agents')}?`, text: `The agents and their recorded output are deleted.${worktrees}`, action: 'Remove all' };
+  const worktrees = list.some(agent => agent.branch) ? ' Their copies of the project and their branches go too.' : '';
+  return { title: `Remove ${plural(list.length, 'stopped agent', 'stopped agents')}?`, text: `The agents and their conversations are deleted.${worktrees}`, action: 'Remove all' };
+}
+
+export function mergeAsk(agent: AgentView): Ask {
+  const files = agent.changes ? plural(agent.changes.files, 'file', 'files') : 'Its changes';
+  return { title: 'Merge into the project?', text: `${files} from ${agent.branch || agent.name} ${agent.changes?.files === 1 ? 'goes' : 'go'} into the project it was copied from.`, action: 'Merge' };
 }

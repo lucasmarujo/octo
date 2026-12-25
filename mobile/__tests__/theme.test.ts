@@ -1,7 +1,7 @@
 import { ACCENT_DEFAULT, ACCENT_PRESETS } from '../src/core/accent';
 import { DEFAULT_THEME, resolveTheme, THEME_CHOICES } from '../src/core/model';
 import { readSettings } from '../src/core/settings';
-import { hueAt } from '../src/sheets/Appearance';
+import { hueAt } from '../src/sheets/Color';
 import { THEMES, tinted } from '../src/theme/tokens';
 import { markColors } from '../src/ui/Brand';
 
@@ -40,7 +40,8 @@ describe('the themes of the phone', () => {
     expect(readSettings({ theme: 'dark' as never })).toMatchObject({ theme: 'gray', accent: null });
     expect(readSettings({ theme: 'old', accent: '#FF8A4C' })).toMatchObject({ theme: 'old', accent: '#ff8a4c' });
     expect(readSettings({ accent: 'orange' })).toMatchObject({ accent: null });
-    expect(readSettings(null)).toMatchObject({ theme: 'gray', accent: null, layout: 'list', haptics: true, reduced: false });
+    expect(readSettings(null)).toMatchObject({ theme: 'gray', accent: null, opens: 'chat', haptics: true, reduced: false, lockScreen: true, alerts: { requests: true, finished: true, bots: true, plans: false } });
+    expect(readSettings({ alerts: { finished: false } as never, opens: 'x' as never })).toMatchObject({ opens: 'chat', alerts: { requests: true, finished: false, bots: true, plans: false } });
   });
 });
 

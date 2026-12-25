@@ -16,6 +16,7 @@ use crate::orchestrator::engine::{self, Delivery};
 use crate::orchestrator::one_line;
 use crate::paths::{Home, create_private_dir};
 use crate::tokens::{Counts, Spent};
+use crate::util;
 
 pub const TURN_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 pub const STALE_AFTER_MS: u64 = TURN_TIMEOUT.as_millis() as u64 + 60_000;
@@ -31,6 +32,7 @@ const MODEL_OPTION: &str = "--model";
 const CODEX_MODEL_OPTION: &str = "-m";
 const ADD_DIR_OPTION: &str = "--add-dir";
 const RESUME_OPTION: &str = "--resume";
+const SESSION_OPTION: &str = "--session-id";
 const ALLOWED_TOOLS_OPTION: &str = "--allowedTools";
 const PERMISSION_MODE_OPTION: &str = "--permission-mode";
 const CODEX_SANDBOX_OPTION: &str = "-s";
@@ -66,11 +68,12 @@ pub struct Turn {
     pub prompt: String,
     pub resume: Option<String>,
     pub allowed: Vec<String>,
+    pub session: Option<String>,
 }
 
 impl Turn {
     pub fn new(prompt: impl Into<String>) -> Self {
-        Turn { prompt: prompt.into(), resume: None, allowed: Vec::new() }
+        Turn { prompt: prompt.into(), resume: None, allowed: Vec::new(), session: None }
     }
 }
 
@@ -141,6 +144,8 @@ pub fn args(bot: &Bot, memory: Option<&Path>, turn: &Turn, connectors: &[String]
     if kind == AgentKind::Claude {
         if let Some(session) = resume {
             args.extend([RESUME_OPTION.to_string(), session.to_string()]);
+        } else if let Some(session) = turn.session.as_deref().filter(|id| util::is_uuid(id)) {
+            args.extend([SESSION_OPTION.to_string(), session.to_string()]);
         }
         let allowed: Vec<&String> = turn.allowed.iter().filter(|tool| is_tool_name(tool)).collect();
         if !allowed.is_empty() {
@@ -408,11 +413,24 @@ mod tests {
     }
 
     #[test]
+    fn a_followed_claude_turn_names_its_session_and_a_resumed_one_keeps_its_own() {
+        let id = "67411035-46b8-49b7-842b-4863417d63f0";
+        let claude = bot(AgentKind::Claude, Autonomy::FolderOnly);
+        let named = |turn: Turn, bot: &Bot| args(bot, None, &turn, &[]).unwrap().contains(&SESSION_OPTION.to_string());
+        let followed = Turn { session: Some(id.into()), ..Turn::new("go") };
+        assert!(args(&claude, None, &followed, &[]).unwrap().ends_with(&[SESSION_OPTION.into(), id.into()]));
+        assert!(!named(Turn { resume: Some(id.into()), ..followed.clone() }, &claude));
+        assert!(!named(Turn { session: Some("--evil".into()), ..Turn::new("go") }, &claude));
+        assert!(!named(followed, &bot(AgentKind::Codex, Autonomy::FolderOnly)));
+    }
+
+    #[test]
     fn an_approved_claude_turn_resumes_its_session_with_only_the_tools_it_asked_for() {
         let turn = Turn {
             prompt: "go".into(),
             resume: Some("67411035-46b8-49b7-842b-4863417d63f0".into()),
             allowed: vec!["Write".into(), "Bash; rm -rf".into(), String::new()],
+            session: None,
         };
         let args =
             args(&bot(AgentKind::Claude, Autonomy::AskBefore), None, &turn, &["--mcp-config".into(), "/f".into()])
@@ -498,7 +516,8 @@ mod tests {
         assert_eq!(answer.usage[0].1.output, 1396);
         let spent = spent(&answer, 5);
         assert_eq!((spent.len(), spent[0].counts.cache_read), (1, 81853));
-        let asking = crate::bots::Asking { at: 1, chat: true, session: "s".into(), asked: answer.denied.clone() };
+        let asking =
+            crate::bots::Asking { at: 1, chat: true, session: "s".into(), asked: answer.denied.clone(), folder: None };
         assert_eq!(asking.request(), "Write: C:\\w\\a.txt\nBash: ls");
         assert!(approved(&answer.denied).contains("Write (C:\\w\\a.txt); Bash (ls)"));
     }
@@ -559,6 +578,7 @@ mod tests {
             prompt: approved(&asked.denied),
             resume: asked.session.clone(),
             allowed: asked.denied.iter().map(|denial| denial.tool.clone()).collect(),
+            session: None,
         };
         let done = run(&config, &home, &bot, &approved, |_| {}).unwrap();
         eprintln!("second: {:?} cost {:?} denied {:?}", done.text, done.cost, done.denied);

@@ -1,4 +1,4 @@
-import type { Ask, TextTone } from './agents';
+import type { Ask } from './agents';
 import { title } from './agents';
 import { atLeast } from './chat';
 import type { Column, Mood } from './model';
@@ -27,7 +27,6 @@ import type {
   Suggestion,
 } from './protocol';
 
-export type OctoTab = 'chat' | 'decisions' | 'activity' | 'projects';
 export type EngineSlot = 'primary' | 'secondary';
 export type SaysKind = 'needs' | 'deciding' | 'handled' | 'none';
 export type OctoGate = 'offline' | 'intro' | 'stale' | 'ready';
@@ -51,28 +50,6 @@ export type ProjectRow = {
   handled: number;
   mode: Mode;
   override: Mode | null;
-};
-
-export type Segment = {
-  column: Column;
-  share: number;
-};
-
-export type OutcomeMark = {
-  text: string;
-  tone: TextTone;
-};
-
-export type DecisionItem =
-  | { type: 'head'; key: string; text: string; count: number }
-  | { type: 'needs'; key: string; decision: Decision }
-  | { type: 'deciding'; key: string; decision: Decision }
-  | { type: 'handled'; key: string; entry: ActivityEntry }
-  | { type: 'empty'; key: string };
-
-export type ChatRow = {
-  key: string;
-  entry: OctoChatEntry;
 };
 
 export type ActivityPage = {
@@ -105,38 +82,31 @@ type SaysIndex = {
   last: Map<string, string>;
 };
 
-export const OCTO_TABS: OctoTab[] = ['chat', 'decisions', 'activity', 'projects'];
-export const TAB_NAMES: Record<OctoTab, string> = { chat: 'Chat', decisions: 'Decisions', activity: 'Activity', projects: 'Projects' };
+export type ChatRow = {
+  key: string;
+  entry: OctoChatEntry;
+};
+
 export const MODES: Mode[] = ['observe', 'moderate', 'bypass'];
 export const DEFAULT_MODE: Mode = 'moderate';
 const BYPASS: Mode = 'bypass';
 const ENGINE_KINDS = ['claude', 'codex'];
 export const RECENT_MS = 600_000;
-export const CHAT_CARDS = 3;
 export const ACTIVITY_MAX = 1000;
 export const INSTRUCTIONS_MAX_BYTES = 65_536;
-export const GLOBAL_FILE = 'OCTO.md';
 const OCTO_SINCE = [0, 2, 39];
-const COLUMNS: Column[] = ['working', 'needs', 'done', 'idle'];
 const BYS: ActivityBy[] = ['octo', 'rule', 'you'];
 const OUTCOMES: ActivityOutcome[] = ['answered', 'denied', 'escalated', 'failed'];
 const UNKNOWN_BY: ActivityBy = 'octo';
 const UNKNOWN_OUTCOME: ActivityOutcome = 'failed';
 
-export const MODE_NAMES: Record<Mode, string> = { observe: 'Observe', moderate: 'Moderate', bypass: 'Bypass' };
+export const MODE_NAMES: Record<Mode, string> = { observe: 'Only watch', moderate: 'Answer the easy ones', bypass: 'Answer everything' };
 export const MODE_TEXTS: Record<Mode, string> = {
-  observe: 'Octo watches and reports. It never answers an agent. Every question comes to you, with what it would have said.',
-  moderate: 'Octo answers what your rules and the task already settle. Anything truly open, irreversible or outside the task waits for you.',
-  bypass: 'Octo decides everything and allows everything, with no limits. Nothing waits for you. You read what it did in Activity.',
+  observe: 'It tells you, you answer',
+  moderate: 'It calls you for the risky ones',
+  bypass: 'It never calls you',
 };
-const BY_WORDS: Record<ActivityBy, string> = { octo: 'judgment', rule: 'rule', you: 'you' };
-const OUTCOME_MARKS: Record<ActivityOutcome, OutcomeMark> = {
-  answered: { text: '✓', tone: 'green' },
-  denied: { text: '✕', tone: 'red' },
-  escalated: { text: '‖', tone: 'yellow' },
-  failed: { text: '!', tone: 'red' },
-};
-const BYPASS_TEXT = 'Octo will answer every question and allow everything on its own, with no block list and no limits. Nothing waits for you.';
+const BYPASS_TEXT = 'Octo will answer every question and allow everything by itself, with no limits. Nothing waits for you.';
 
 export function octoCapable(version: string | null): boolean {
   return atLeast(version, OCTO_SINCE);
@@ -344,11 +314,6 @@ export function fleetCounts(agents: AgentView[]): FleetCounts {
   return counts;
 }
 
-export function segments(counts: FleetCounts): Segment[] {
-  if (!counts.total) return [];
-  return COLUMNS.filter(column => counts[column] > 0).map(column => ({ column, share: counts[column] / counts.total }));
-}
-
 function saysIndex(view: OrchestratorView): SaysIndex {
   const index: SaysIndex = { waiting: new Map(), judging: new Set(), last: new Map() };
   for (const decision of view.decisions) {
@@ -403,10 +368,6 @@ export function projectRows(agents: AgentView[], view: OrchestratorView): Projec
   return rows.sort((first, second) => Number(second.needs > 0) - Number(first.needs > 0) || second.counts.total - first.counts.total);
 }
 
-export function sameRow(first: ProjectRow, second: ProjectRow): boolean {
-  return same(first, second);
-}
-
 export function octoMood(view: OrchestratorView | null): Mood {
   if (!view || !view.online || !view.enabled) return 'idle';
   if (needsCount(view)) return 'needs';
@@ -441,33 +402,6 @@ export function suggestionText(suggestion: Suggestion | null): string {
   return suggestion.text || suggestion.summary || (suggestion.keys || []).join(' ');
 }
 
-export function decisionMeta(decision: Decision): string {
-  return [decision.project, decision.kind].filter(Boolean).join(' · ');
-}
-
-export function decisionItems(view: OrchestratorView, now: number): DecisionItem[] {
-  const needs = needsYou(view);
-  const judging = deciding(view);
-  const recent = view.handled.filter(entry => now - entry.at < RECENT_MS);
-  const items: DecisionItem[] = [];
-  if (needs.length) items.push({ type: 'head', key: 'head:needs', text: 'Needs you', count: needs.length });
-  else items.push({ type: 'empty', key: 'empty' });
-  for (const decision of needs) items.push({ type: 'needs', key: `needs:${decision.id}`, decision });
-  if (judging.length) items.push({ type: 'head', key: 'head:deciding', text: 'Octo is deciding', count: judging.length });
-  for (const decision of judging) items.push({ type: 'deciding', key: `deciding:${decision.id}`, decision });
-  if (recent.length) items.push({ type: 'head', key: 'head:handled', text: 'Handled in the last 10 minutes', count: recent.length });
-  for (const entry of recent) items.push({ type: 'handled', key: `handled:${entry.seq}`, entry });
-  return items;
-}
-
-export function chatCards(view: OrchestratorView): Decision[] {
-  return needsYou(view).slice(0, CHAT_CARDS);
-}
-
-export function moreCards(view: OrchestratorView): number {
-  return Math.max(0, needsYou(view).length - CHAT_CARDS);
-}
-
 export function chatRows(chat: OctoChatEntry[]): ChatRow[] {
   const seen = new Map<string, number>();
   return chat.map(entry => {
@@ -476,23 +410,6 @@ export function chatRows(chat: OctoChatEntry[]): ChatRow[] {
     seen.set(base, count + 1);
     return { key: count ? `${base}#${count}` : base, entry };
   });
-}
-
-export function shortAge(ms: number): string {
-  const found = /^\d+\D/.exec(model.duration(Math.max(0, ms)));
-  return found ? found[0] : '';
-}
-
-export function outcomeMark(entry: ActivityEntry): OutcomeMark {
-  return OUTCOME_MARKS[entry.outcome];
-}
-
-export function byWord(entry: ActivityEntry): string {
-  return BY_WORDS[entry.by];
-}
-
-export function activityNote(entry: ActivityEntry): string {
-  return [entry.project, MODE_NAMES[entry.mode].toLowerCase(), byWord(entry)].filter(Boolean).join(' · ');
 }
 
 export function mergeActivity(newer: ActivityEntry[], older: ActivityEntry[]): ActivityEntry[] {
@@ -542,7 +459,7 @@ export function enableBypassConfirm(view: OrchestratorView): boolean {
 }
 
 export function bypassAsk(project: string | null): Ask {
-  return { title: project ? `Run ${project} in Bypass?` : 'Switch Octo to Bypass?', text: BYPASS_TEXT, action: 'Use Bypass' };
+  return { title: project ? `Answer everything in ${project}?` : 'Answer everything?', text: BYPASS_TEXT, action: 'Yes, answer everything' };
 }
 
 export function viewRequest(): { type: 'orchestrator' } {
@@ -603,4 +520,69 @@ export function saveInstructionsMessage(project: string | null, text: string): O
 
 export function activityRequest(before: number | null): OrchestratorAskActivityMsg {
   return { type: 'orchestratorActivity', before: typeof before === 'number' && Number.isFinite(before) ? before : null };
+}
+
+const DAY_MS = 86_400_000;
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+export type LogDay = {
+  key: string;
+  title: string;
+  entries: ActivityEntry[];
+};
+
+export type LogLine = {
+  title: string;
+  text: string;
+};
+
+export function rememberText(question: string, answer: string): string {
+  return `When an agent asks "${question.trim()}", answer: ${answer.trim()}`;
+}
+
+function dayStart(at: number): number {
+  const day = new Date(at);
+  day.setHours(0, 0, 0, 0);
+  return day.getTime();
+}
+
+export function dayTitle(at: number, now: number): string {
+  const days = Math.round((dayStart(now) - dayStart(at)) / DAY_MS);
+  if (days <= 0) return 'Today';
+  if (days === 1) return 'Yesterday';
+  const day = new Date(at);
+  return `${MONTHS[day.getMonth()]} ${day.getDate()}`;
+}
+
+export function hourOf(at: number): string {
+  const day = new Date(at);
+  return `${day.getHours()}:${String(day.getMinutes()).padStart(2, '0')}`;
+}
+
+export function logDays(entries: ActivityEntry[], now: number): LogDay[] {
+  const days: LogDay[] = [];
+  for (const entry of entries) {
+    const title = dayTitle(entry.at, now);
+    const last = days[days.length - 1];
+    if (last && last.title === title) last.entries.push(entry);
+    else days.push({ key: `${title}:${entry.seq}`, title, entries: [entry] });
+  }
+  return days;
+}
+
+export function logLine(entry: ActivityEntry): LogLine {
+  if (entry.outcome === 'escalated') return { title: 'Left one for you', text: entry.name };
+  if (entry.outcome === 'failed') return { title: 'Could not think', text: entry.summary || entry.name };
+  const by = entry.by === 'you' ? ', your answer' : entry.by === 'rule' ? ', by your rules' : '';
+  return { title: entry.summary || entry.question, text: `${entry.name}${by}` };
+}
+
+export function watchLine(view: OrchestratorView, agents: AgentView[]): string {
+  if (view.thinking) return 'Thinking';
+  const count = agents.filter(agent => agent.kind !== 'terminal' && agent.state !== 'exited' && agent.state !== 'lost').length;
+  return count ? `Watching ${plural(count, 'agent', 'agents')}` : 'No agents to watch';
+}
+
+export function clearAsk(): Ask {
+  return { title: 'Clear the conversation?', text: 'Octo forgets what you talked about. Its rules stay.', action: 'Clear' };
 }

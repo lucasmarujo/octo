@@ -229,8 +229,3 @@ export function chipNote(file: Attachment): string {
   return file.phase === 'done' ? `${sizeLabel(file.size)} · sent` : sizeLabel(file.size);
 }
 
-export function sendLabel(list: Attachment[]): string | null {
-  if (!uploading(list)) return null;
-  const done = list.filter(file => file.phase === 'done').length;
-  return `Sending ${Math.min(list.length, done + 1)} of ${list.length}`;
-}

@@ -1,6 +1,6 @@
 import { atLeast } from './chat';
 import type { DeviceLink } from './link';
-import type { BridgeMsg, PhoneMsg, SpendAgent, SpendCounts, SpendCut, SpendReport } from './protocol';
+import type { BridgeMsg, PhoneMsg, SpendCounts, SpendCut, SpendReport } from './protocol';
 import { Store } from './store';
 
 export type SpendPeriod = 'today' | 'week' | 'month' | 'all';
@@ -27,7 +27,8 @@ export type Bar = {
 type Source = Pick<DeviceLink, 'send' | 'listen' | 'version'>;
 
 const SPEND_SINCE = [0, 2, 63];
-const MICRO = 1_000_000;
+export const MICRO = 1_000_000;
+const MONEY = /^\$?\s*(\d+(?:[.,]\d{1,2})?)$/;
 const CENT_MICRO = 10_000;
 const FINEST_MICRO = 100;
 export const UNKNOWN_MODEL = '(unknown)';
@@ -36,7 +37,7 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 const UNITS = ['', 'K', 'M', 'B'];
 
 export const SPEND_WAIT_MS = 20000;
-export const TOP_ROWS = 4;
+export const TOP_ROWS = 3;
 export const MIN_BAR = 2;
 export const PERIODS: PeriodDef[] = [
   { key: 'today', text: 'Today', days: 1 },
@@ -78,12 +79,6 @@ export function money(micro: number): string {
   return `$${grouped(String(Math.floor(cents / 100)))}.${String(cents % 100).padStart(2, '0')}`;
 }
 
-export function entryText(month: number | null): string {
-  if (month === null) return 'Spend ›';
-  const dollars = month / MICRO;
-  return dollars >= 1 ? `Spend · $${grouped(String(Math.round(dollars)))} ›` : `Spend · ${money(month)} ›`;
-}
-
 export function tokenText(count: number): string {
   let value = count;
   let unit = 0;
@@ -108,17 +103,8 @@ export function activeDays(report: SpendReport): number {
   return first > 0 ? report.days.length - first : report.days.length;
 }
 
-export function perDay(report: SpendReport): string | null {
-  const length = activeDays(report);
-  return length > 1 && report.totals.cost ? `${money(report.totals.cost / length)} a day` : null;
-}
-
 export function modelName(model: string): string {
   return model || UNKNOWN_MODEL;
-}
-
-export function agentNote(row: SpendAgent, kindLabel: string): string {
-  return row.project ? `${kindLabel} · ${row.project}` : kindLabel;
 }
 
 export function dayModelsLine(report: SpendReport, day: string): string | null {
@@ -144,8 +130,9 @@ export function unpricedLine(report: SpendReport): string | null {
   return `${count} ${count === 1 ? 'model has' : 'models have'} no price`;
 }
 
-export function deletedAgents(report: SpendReport): number {
-  return report.agents.rows.filter(row => row.deleted).length;
+export function unpricedNote(report: SpendReport): string | null {
+  const line = unpricedLine(report);
+  return line ? `${line}, so it may be a bit more.` : null;
 }
 
 export function isEmpty(report: SpendReport): boolean {
@@ -158,11 +145,6 @@ export function countOf<T>(cut: SpendCut<T>): number {
 
 export function shown<T>(cut: SpendCut<T>, expanded: boolean): T[] {
   return expanded ? cut.rows : cut.rows.slice(0, TOP_ROWS);
-}
-
-export function seeAll<T>(cut: SpendCut<T>, expanded: boolean): string | null {
-  if (countOf(cut) <= TOP_ROWS) return null;
-  return expanded ? 'show less' : `see all ${countOf(cut)} ›`;
 }
 
 export class SpendFeed {
@@ -242,4 +224,11 @@ export class SpendFeed {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
   }
+}
+
+export function readMoney(text: string): number | null {
+  const found = MONEY.exec(text.trim());
+  if (!found) return null;
+  const dollars = Number(found[1].replace(',', '.'));
+  return dollars > 0 ? Math.round(dollars * MICRO) : null;
 }

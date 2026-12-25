@@ -1,124 +1,101 @@
 import { StyleSheet, Text, View } from 'react-native';
 
 import { title } from '../core/agents';
-import { useSecond } from '../core/clock';
-import { changeDevice, findDevice } from '../core/devices';
-import model from '../core/model';
-import type { AgentKind, UsageEntry } from '../core/protocol';
-import { useStore } from '../core/store';
-import type { DeviceScope } from '../screens/device/context';
-import { mix } from '../theme/color';
+import { atLeast } from '../core/chat';
+import { devices } from '../core/devices';
+import type { AgentKind, ProfileSummary } from '../core/protocol';
+import { useSelect, useStore } from '../core/store';
+import { changePrefs, planLine, setupLine } from '../core/task';
+import type { HereScope } from '../shell/Here';
+import { kindColor } from '../theme/kinds';
 import { useStyles } from '../theme/styles';
 import { useTheme } from '../theme/ThemeContext';
 import type { Theme } from '../theme/tokens';
 import { mono, sans } from '../theme/type';
-import { kindColor } from '../ui/atoms';
-import { Icon } from '../ui/Icon';
-import { Group, Option } from '../ui/Option';
-import { Press } from '../ui/Press';
+import { Chip } from '../ui/Chip';
+import { Circle, Item, Menu } from '../ui/Menu';
 import { ProviderMark } from '../ui/ProviderMark';
-import { RingArt } from '../ui/RingArt';
-import { closeSheet, openSheet, SheetScroll } from '../ui/Sheet';
+import { closeSheet, openSheet } from '../ui/Sheet';
+import { openConfirm } from './Confirm';
 
-type Line = {
-  text: string;
-  tone: 'muted' | 'red' | 'faint';
-};
-
-const RING = 36;
-const RING_STROKE = 5;
-const RING_MARK = 12;
-const OPTION_ICON = 18;
-
-export function usageLine(entry: UsageEntry, now: number): Line {
-  if (entry.windows.length) {
-    const top = entry.windows[0];
-    if (top.used >= model.USAGE_ALERT && top.resetsAt) return { text: `${Math.round(top.used)}% · resets ${model.duration(top.resetsAt - now)}`, tone: 'red' };
-    return { text: `${Math.round(top.used)}% of ${top.label}`, tone: 'muted' };
-  }
-  if (entry.credits !== null) return { text: `$${entry.credits.toFixed(2)} in funds`, tone: 'muted' };
-  return { text: entry.problem || 'no plan limits', tone: 'faint' };
-}
+const MARK = 20;
+const SETUPS_SINCE = [0, 2, 57];
 
 const styles = (t: Theme) =>
   StyleSheet.create({
-    tiles: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-    tile: { flexGrow: 1, flexShrink: 1, flexBasis: '45%', minWidth: 0, gap: 10, padding: 14, borderRadius: 18, backgroundColor: t.surface, borderWidth: 1, borderColor: t.border },
-    tileOn: { backgroundColor: mix(t.accent, 8, t.surface), borderWidth: 1.5, borderColor: t.accent, padding: 13.5 },
-    top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-    check: { width: 22, height: 22, borderRadius: 11, backgroundColor: t.accent, alignItems: 'center', justifyContent: 'center' },
-    name: { ...sans(17, 700), color: t.text },
-    line: { ...mono(11), color: t.textMuted },
-    red: { color: t.lost },
-    faint: { color: t.textFaint },
-    mark: mono(15),
+    all: { gap: 16 },
+    part: { gap: 10 },
+    head: { ...sans(15, 600, 20), color: t.text },
+    chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+    mark: mono(17),
   });
 
-function WhoBody({ scope }: { scope: DeviceScope }) {
+export function setupsCapable(version: string | null): boolean {
+  return atLeast(version, SETUPS_SINCE);
+}
+
+function removeSetup(scope: HereScope, profile: ProfileSummary): void {
+  if (!setupsCapable(scope.link.version)) return;
+  openConfirm({ title: `Remove ${profile.name}?`, text: 'Only the saved setup goes away. Your agents stay.', action: 'Remove' }, () => scope.workspace.send({ type: 'deleteProfile', id: profile.id }));
+}
+
+function Body({ scope }: { scope: HereScope }) {
   const { link, workspace } = scope;
   const t = useTheme();
   const s = useStyles(styles);
   const { overview, usage } = useStore(link.store);
-  useSecond();
-  const kinds = overview ? overview.kinds : [];
-  const byKind = new Map((usage || []).map(entry => [entry.kind, entry]));
+  useSelect(devices, list => list.find(device => device.id === scope.device.id)?.prefs || null);
+  const kinds = (overview?.kinds || []).filter(kind => kind !== 'terminal');
+  const profiles = overview?.profiles || [];
   const who = workspace.currentWho();
+  const setup = workspace.currentProfile();
   const now = link.now();
   const choose = (kind: AgentKind) => {
-    const device = findDevice(scope.device.id);
-    if (device) changeDevice(device.id, { prefs: { ...device.prefs, who: kind } });
+    changePrefs(scope.device.id, { who: kind, profile: null });
     closeSheet();
   };
-  const metered = kinds.filter(kind => byKind.has(kind));
-  const plain = kinds.filter(kind => !byKind.has(kind));
+  const pick = (profile: ProfileSummary) => {
+    changePrefs(scope.device.id, setup?.id === profile.id ? { profile: null } : { who: profile.agent, profile: profile.id });
+    closeSheet();
+  };
   return (
-    <SheetScroll>
-      {metered.length ? (
-        <View style={s.tiles}>
-          {metered.map(kind => {
-            const entry = byKind.get(kind)!;
-            const line = usageLine(entry, now);
-            const on = kind === who;
-            return (
-              <Press key={kind} style={[s.tile, on && s.tileOn]} selected={on} onPress={() => choose(kind)}>
-                <View style={s.top}>
-                  <RingArt entry={entry} size={RING} stroke={RING_STROKE} markSize={RING_MARK} />
-                  {on ? (
-                    <View style={s.check}>
-                      <Icon name="check" size={12} color={t.accentInk} stroke={3.2} />
-                    </View>
-                  ) : null}
-                </View>
-                <View>
-                  <Text style={s.name}>{title(kind)}</Text>
-                  <Text style={[s.line, line.tone === 'red' && s.red, line.tone === 'faint' && s.faint]} numberOfLines={1}>
-                    {line.text}
-                  </Text>
-                </View>
-              </Press>
-            );
-          })}
+    <View style={s.all}>
+      <Menu>
+        {kinds.map(kind => {
+          const plan = planLine(kind, usage, now);
+          return (
+            <Item
+              key={kind}
+              strong
+              lead={
+                <Circle>
+                  <ProviderMark kind={kind} size={MARK} style={[s.mark, { color: kindColor(t, kind) }]} />
+                </Circle>
+              }
+              text={title(kind)}
+              detail={plan?.text}
+              detailColor={plan?.low ? t.lost : undefined}
+              tick={kind === who && !setup}
+              onPress={() => choose(kind)}
+            />
+          );
+        })}
+        <Item icon="terminal" text="Just a terminal" tick={who === 'terminal'} onPress={() => choose('terminal')} />
+      </Menu>
+      {profiles.length ? (
+        <View style={s.part}>
+          <Text style={s.head}>Saved setups</Text>
+          <View style={s.chips}>
+            {profiles.map(profile => (
+              <Chip key={profile.id} icon="star" text={profile.name} label={`${profile.name}, ${setupLine(profile, title(profile.agent))}`} on={setup?.id === profile.id} onPress={() => pick(profile)} onLongPress={() => removeSetup(scope, profile)} />
+            ))}
+          </View>
         </View>
       ) : null}
-      <Group>
-        {plain.map(kind => (
-          <Option
-            key={kind}
-            icon={() => <ProviderMark kind={kind} size={OPTION_ICON} style={[s.mark, { color: kindColor(t, kind) }]} />}
-            iconFill={mix(kindColor(t, kind), 14)}
-            text={title(kind)}
-            detail={kind === 'terminal' ? 'a shell in the folder' : null}
-            tone={kind === who ? 'current' : undefined}
-            trail={kind === who ? <Icon name="check" size={16} color={t.link} /> : undefined}
-            onPress={() => choose(kind)}
-          />
-        ))}
-      </Group>
-    </SheetScroll>
+    </View>
   );
 }
 
-export function openWho(scope: DeviceScope): void {
-  const usage = scope.link.store.get().usage;
-  openSheet({ title: 'Who runs it', sub: usage && usage.length ? 'Rings show how much of each plan is used' : '', content: <WhoBody scope={scope} /> });
+export function openWho(scope: HereScope): void {
+  openSheet({ title: 'Who does it?', text: scope.link.store.get().usage?.length ? 'You see how much of each plan is left.' : null, content: <Body scope={scope} /> });
 }

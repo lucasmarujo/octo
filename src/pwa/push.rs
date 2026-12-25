@@ -7,17 +7,19 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 use crate::fsutil;
-use crate::model::{AgentId, AgentState};
+use crate::model::{AgentId, AgentKind, AgentState};
 use crate::mute::{self, Channel, Kind};
 use crate::notify::{Alert, Cause};
 use crate::paths::Home;
 use crate::pwa::bridge;
 use crate::pwa::follow;
-use crate::pwa::protocol::Push;
+use crate::pwa::protocol::{PhoneAlerts, Push, UsageEntry};
 use crate::pwa::relay;
 use crate::util::now_ms;
 
 pub const FILE: &str = "pwa-push.json";
+const WARNED_FILE: &str = "pwa-plans.json";
+const SAME_WINDOW_MS: u64 = 30 * 60 * 1000;
 pub const EXPO_PUSH_URL: &str = "https://exp.host/--/api/v2/push/send";
 pub const MAX_PHONES: usize = 16;
 pub const BATCH: usize = 100;
@@ -45,6 +47,62 @@ pub struct Phone {
     pub device: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub address: Option<String>,
+    #[serde(default)]
+    pub alerts: PhoneAlerts,
+}
+
+impl Phone {
+    fn wants(&self, kind: Kind) -> bool {
+        match kind {
+            Kind::Requests => self.alerts.requests,
+            Kind::Finished => self.alerts.finished,
+            Kind::Failures => true,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum About {
+    Bot(u64),
+    Plan(AgentKind),
+    Flow(u64),
+}
+
+impl About {
+    fn wanted_by(self, phone: &Phone) -> bool {
+        match self {
+            About::Bot(_) => phone.alerts.bots,
+            About::Plan(_) => phone.alerts.plans,
+            About::Flow(_) => phone.alerts.requests,
+        }
+    }
+
+    fn payload(self, device: &str) -> Payload {
+        let device = device.to_string();
+        match self {
+            About::Bot(bot) => Payload::Bot(BotTarget { device, bot }),
+            About::Plan(plan) => Payload::Plan(PlanTarget { device, plan }),
+            About::Flow(flow) => Payload::Flow(FlowTarget { device, flow }),
+        }
+    }
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+pub struct BotTarget {
+    pub device: String,
+    pub bot: u64,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+pub struct FlowTarget {
+    pub device: String,
+    pub flow: u64,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+pub struct PlanTarget {
+    pub device: String,
+    pub plan: AgentKind,
 }
 
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -73,6 +131,9 @@ pub struct Moved {
 pub enum Payload {
     Agent(Target),
     Moved(Moved),
+    Bot(BotTarget),
+    Plan(PlanTarget),
+    Flow(FlowTarget),
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
@@ -168,6 +229,7 @@ pub fn registered(list: &[Phone], client: &str, push: Option<&Push>, address: Op
             token: push.token.clone(),
             device: push.device.clone(),
             address: address.map(str::to_string),
+            alerts: push.alerts.unwrap_or_default(),
         });
     }
     let excess = next.len().saturating_sub(MAX_PHONES);
@@ -199,7 +261,7 @@ pub fn messages(phones: &[Phone], alerts: &[Alert], followed: &[AgentId], quiet:
     phones
         .iter()
         .flat_map(|phone| {
-            alerts.iter().map(move |alert| {
+            alerts.iter().filter(|alert| phone.wants(Kind::of(alert))).map(move |alert| {
                 let state = phase(alert).filter(|_| followed.contains(&alert.id));
                 let kind = Kind::of(alert);
                 let hushed = quiet.contains(&kind);
@@ -218,6 +280,91 @@ pub fn messages(phones: &[Phone], alerts: &[Alert], followed: &[AgentId], quiet:
             })
         })
         .collect()
+}
+
+pub fn told(phones: &[Phone], about: About, body: &str) -> Vec<Message> {
+    phones
+        .iter()
+        .filter(|phone| about.wanted_by(phone))
+        .map(|phone| Message {
+            to: phone.token.clone(),
+            title: TITLE,
+            body: body.to_string(),
+            data: about.payload(&phone.device),
+            sound: Some(SOUND),
+            priority: PRIORITY,
+            channel_id: CHANNEL,
+            interruption_level: None,
+            category_id: None,
+            content_available: false,
+        })
+        .collect()
+}
+
+pub fn tell(home: &Home, about: About, body: &str) {
+    let outgoing = told(&phones(home), about, body);
+    if outgoing.is_empty() {
+        return;
+    }
+    let home = home.clone();
+    let _ = thread::Builder::new().name("orkai-push".into()).spawn(move || send(&home, EXPO_PUSH_URL, &outgoing));
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct Warned {
+    pub kind: AgentKind,
+    pub window: String,
+    pub resets_at: Option<u64>,
+}
+
+pub fn plans_to_warn(
+    entries: &[UsageEntry],
+    warned: &[Warned],
+    percent: u8,
+) -> (Vec<(AgentKind, String)>, Vec<Warned>) {
+    let mut told = Vec::new();
+    let mut next = Vec::new();
+    for entry in entries {
+        if entry.windows.is_empty() {
+            next.extend(warned.iter().filter(|known| known.kind == entry.kind).cloned());
+        }
+        for window in &entry.windows {
+            if window.used < f64::from(percent) {
+                continue;
+            }
+            let known = warned.iter().find(|known| known.kind == entry.kind && known.window == window.label);
+            let same = known.is_some_and(|known| match (known.resets_at, window.resets_at) {
+                (Some(before), Some(after)) => after < before.saturating_add(SAME_WINDOW_MS),
+                _ => true,
+            });
+            if !same {
+                told.push((
+                    entry.kind,
+                    format!("{} used {:.0}% of its {} limit", entry.kind.label(), window.used, window.label),
+                ));
+            }
+            let resets_at =
+                if same { known.and_then(|known| known.resets_at).or(window.resets_at) } else { window.resets_at };
+            next.push(Warned { kind: entry.kind, window: window.label.clone(), resets_at });
+        }
+    }
+    (told, next)
+}
+
+pub fn warn_about_plans(home: &Home, entries: &[UsageEntry], percent: u8) {
+    if phones(home).is_empty() {
+        return;
+    }
+    let file = home.root().join(WARNED_FILE);
+    let warned = fsutil::read_json_opt::<Vec<Warned>>(&file).ok().flatten().unwrap_or_default();
+    let (due, next) = plans_to_warn(entries, &warned, percent);
+    if next != warned && fsutil::write_json_atomic(&file, &next).is_err() {
+        return;
+    }
+    let muted = mute::load(home).channel_muted(Channel::Phone, now_ms());
+    for (kind, body) in due.into_iter().filter(|_| !muted) {
+        tell(home, About::Plan(kind), &body);
+    }
 }
 
 pub fn finished(alerts: &[Alert], followed: &[AgentId]) -> Vec<AgentId> {
@@ -374,8 +521,8 @@ mod tests {
     use std::sync::mpsc;
 
     use super::*;
-    use crate::model::{AgentKind, AgentState};
     use crate::notify::{Cause, Facts};
+    use crate::pwa::protocol::UsageWindow;
     use crate::util::now_ms;
 
     const TOKEN: &str = "ExponentPushToken[xxxxxxxxxxxxxxxxxxxxxx]";
@@ -394,11 +541,17 @@ mod tests {
     }
 
     fn push(token: &str, device: &str) -> Push {
-        Push { token: token.into(), device: device.into() }
+        Push { token: token.into(), device: device.into(), alerts: None }
     }
 
     fn phone(client: &str, token: &str, device: &str) -> Phone {
-        Phone { client: client.into(), token: token.into(), device: device.into(), address: None }
+        Phone {
+            client: client.into(),
+            token: token.into(),
+            device: device.into(),
+            address: None,
+            alerts: PhoneAlerts::default(),
+        }
     }
 
     fn alert(id: AgentId, name: &str, state: AgentState) -> Alert {
@@ -414,6 +567,43 @@ mod tests {
             activity: String::new(),
             facts: Facts::default(),
         }
+    }
+
+    #[test]
+    fn each_phone_only_gets_the_kinds_of_alert_it_left_on() {
+        let quiet = PhoneAlerts { requests: true, finished: false, bots: false, plans: true };
+        let list = registered(&[], "c1", Some(&Push { alerts: Some(quiet), ..push(TOKEN, "d1") }), None);
+        let both = [alert(1, "a", AgentState::Paused), alert(2, "b", AgentState::Done)];
+        let bodies: Vec<String> = messages(&list, &both, &[], &[]).into_iter().map(|message| message.body).collect();
+        assert_eq!(bodies, ["a is waiting for you"]);
+        assert!(told(&list, About::Bot(4), "x").is_empty());
+        let plan = told(&list, About::Plan(AgentKind::Claude), "x");
+        assert_eq!(serde_json::to_value(&plan[0].data).unwrap(), serde_json::json!({"device": "d1", "plan": "claude"}));
+        let open = told(&[phone("c2", OTHER, "d2")], About::Bot(4), "x");
+        assert_eq!(serde_json::to_value(&open[0].data).unwrap(), serde_json::json!({"device": "d2", "bot": 4}));
+        let old: Phone = serde_json::from_str(r#"{"client":"c","token":"t","device":"d"}"#).unwrap();
+        assert_eq!(old.alerts, PhoneAlerts::default(), "a phone kept by an older Octo keeps every alert");
+    }
+
+    #[test]
+    fn a_plan_warns_once_per_window_even_when_its_reset_time_wobbles() {
+        let entry = |used: f64, resets: u64| UsageEntry {
+            kind: AgentKind::Claude,
+            windows: vec![UsageWindow { label: "5h".into(), used, resets_at: Some(resets) }],
+            credits: None,
+            problem: None,
+        };
+        let (due, warned) = plans_to_warn(&[entry(79.0, 1_000)], &[], 80);
+        assert!(due.is_empty() && warned.is_empty());
+        let (due, warned) = plans_to_warn(&[entry(81.0, 1_000)], &warned, 80);
+        assert_eq!(due.len(), 1);
+        let (due, warned) = plans_to_warn(&[entry(95.0, 1_900)], &warned, 80);
+        assert!(due.is_empty(), "the same window is told once");
+        let silent = UsageEntry { windows: vec![], ..entry(0.0, 0) };
+        let (due, warned) = plans_to_warn(&[silent], &warned, 80);
+        assert_eq!((due.len(), warned.len()), (0, 1), "a failed read forgets nothing");
+        let (due, _) = plans_to_warn(&[entry(85.0, 1_000 + SAME_WINDOW_MS)], &warned, 80);
+        assert_eq!(due.len(), 1, "the next window warns again");
     }
 
     #[test]

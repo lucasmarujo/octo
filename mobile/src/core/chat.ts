@@ -1,9 +1,11 @@
-import type { ChatItem } from './protocol';
+import type { ChatItem, PatchLine } from './protocol';
 
 export type Outcome = {
   failed: boolean;
   summary: string;
   body: string[];
+  patch?: PatchLine[];
+  at?: number;
 };
 
 export type Step = {
@@ -11,10 +13,11 @@ export type Step = {
   tool: string;
   detail: string;
   body: string[];
+  at?: number;
   outcome: Outcome | null;
 };
 
-export type Block = { type: 'user'; key: string; text: string } | { type: 'text'; key: string; text: string } | { type: 'steps'; key: string; steps: Step[] };
+export type Block = { type: 'user'; key: string; text: string; at?: number } | { type: 'interrupted'; key: string; text: string; at?: number } | { type: 'text'; key: string; text: string; at?: number } | { type: 'steps'; key: string; steps: Step[] };
 
 export type Note = {
   text: string;
@@ -37,13 +40,15 @@ export type Span = {
 
 export const MAX_BLOCKS = 400;
 const CHAT_SINCE = [0, 2, 36];
+const TALK_SINCE = [0, 2, 80];
 const KEY_PREFIX = 'b';
 const ADDED = '+';
 const REMOVED = '-';
 const FENCE = '```';
 const PATH_SEPARATOR = /[\\/]/;
+const INTERRUPTED = /^\[Request interrupted by user[^\]]*\]$/;
 const DASHES = /--/g;
-const WORD_JOINER = '\u2060';
+const HAIR_SPACE = '\u200a';
 const TITLES: Readonly<Record<string, string>> = {
   Read: 'Read',
   Edit: 'Edited',
@@ -77,6 +82,14 @@ export function chatCapable(version: string | null): boolean {
   return atLeast(version, CHAT_SINCE);
 }
 
+export function talkCapable(version: string | null): boolean {
+  return atLeast(version, TALK_SINCE);
+}
+
+export function alertsCapable(version: string | null): boolean {
+  return talkCapable(version);
+}
+
 function nextKey(blocks: Block[]): number {
   const last = blocks[blocks.length - 1];
   return last ? Number(last.key.slice(KEY_PREFIX.length)) + 1 : 0;
@@ -95,17 +108,17 @@ function settle(blocks: Block[], id: string, outcome: Outcome): void {
   }
 }
 
-export function fold(known: Block[], items: ChatItem[]): Block[] {
+export function fold(known: Block[], items: ChatItem[], bounded = true): Block[] {
   if (!items.length) return known;
   const blocks = known.slice();
   let key = nextKey(blocks);
   for (const item of items) {
     if (item.kind === 'result') {
-      settle(blocks, item.id, { failed: item.failed, summary: item.summary, body: item.body });
+      settle(blocks, item.id, { failed: item.failed, summary: item.summary, body: item.body, ...(item.patch ? { patch: item.patch } : {}), ...(item.at ? { at: item.at } : {}) });
       continue;
     }
     if (item.kind === 'step') {
-      const step: Step = { id: item.id, tool: item.tool, detail: item.detail, body: item.body, outcome: null };
+      const step: Step = { id: item.id, tool: item.tool, detail: item.detail, body: item.body, ...(item.at ? { at: item.at } : {}), outcome: null };
       const last = blocks[blocks.length - 1];
       if (last && last.type === 'steps') blocks[blocks.length - 1] = { ...last, steps: [...last.steps, step] };
       else {
@@ -114,10 +127,23 @@ export function fold(known: Block[], items: ChatItem[]): Block[] {
       }
       continue;
     }
-    blocks.push({ type: item.kind, key: `${KEY_PREFIX}${key}`, text: item.text });
+    const type = item.kind === 'user' && INTERRUPTED.test(item.text) ? 'interrupted' : item.kind;
+    blocks.push({ type, key: `${KEY_PREFIX}${key}`, text: item.text, ...(item.at ? { at: item.at } : {}) });
     key += 1;
   }
-  return blocks.length > MAX_BLOCKS ? blocks.slice(blocks.length - MAX_BLOCKS) : blocks;
+  return bounded && blocks.length > MAX_BLOCKS ? blocks.slice(blocks.length - MAX_BLOCKS) : blocks;
+}
+
+export function prepend(known: Block[], items: ChatItem[]): Block[] {
+  const older = fold([], items, false);
+  if (!older.length) return known;
+  const first = known.length ? Number(known[0].key.slice(KEY_PREFIX.length)) : 0;
+  const from = first - older.length;
+  const keyed = older.map((block, index) => ({ ...block, key: `${KEY_PREFIX}${from + index}` }));
+  const last = keyed[keyed.length - 1];
+  const next = known[0];
+  if (next && last.type === 'steps' && next.type === 'steps') return [...keyed.slice(0, -1), { ...next, steps: [...last.steps, ...next.steps] }, ...known.slice(1)];
+  return [...keyed, ...known];
 }
 
 export function stepTitle(step: Step): string {
@@ -128,7 +154,7 @@ export function stepTitle(step: Step): string {
 }
 
 export function unjoined(text: string): string {
-  return text.replace(DASHES, `-${WORD_JOINER}-`);
+  return text.replace(DASHES, `-${HAIR_SPACE}-`);
 }
 
 export function stepNote(step: Step): Note {
@@ -254,4 +280,114 @@ export function running(blocks: Block[]): Step | null {
   if (!last || last.type !== 'steps') return null;
   const step = last.steps[last.steps.length - 1];
   return step.outcome ? null : step;
+}
+
+export type Entry =
+  | { type: 'user'; key: string; text: string }
+  | { type: 'interrupted'; key: string; text: string }
+  | { type: 'text'; key: string; text: string; last: boolean }
+  | { type: 'steps'; key: string; steps: Step[]; line: string }
+  | { type: 'worked'; key: string; entries: Entry[]; line: string };
+
+const READ_TOOLS = ['Read', 'NotebookRead'];
+const LOOK_TOOLS = ['Grep', 'Glob', 'LS', 'WebSearch'];
+const RUN_TOOLS = ['Bash', 'PowerShell', 'BashOutput', 'exec_command', 'shell', 'local_shell'];
+export const HELPER_TOOLS = ['Task', 'Agent', 'spawn_agent'];
+const SECOND = 1000;
+const MINUTE = 60 * SECOND;
+const HOUR = 60 * MINUTE;
+
+function counted(count: number, one: string, many: string): string {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
+export function spoken(ms: number): string {
+  if (ms < MINUTE) return `${Math.max(1, Math.round(ms / SECOND))}s`;
+  if (ms < HOUR) return `${Math.floor(ms / MINUTE)} min`;
+  const minutes = Math.floor((ms % HOUR) / MINUTE);
+  return minutes ? `${Math.floor(ms / HOUR)}h ${minutes}` : `${Math.floor(ms / HOUR)}h`;
+}
+
+export function stepsLine(steps: Step[]): string {
+  const files = (tools: string[]) => new Set(steps.filter(step => tools.includes(step.tool)).map(step => step.detail || step.id)).size;
+  const times = (tools: string[]) => steps.filter(step => tools.includes(step.tool)).length;
+  const read = files(READ_TOOLS);
+  const edited = files(CHANGE_TOOLS);
+  const ran = times(RUN_TOOLS);
+  const looked = times(LOOK_TOOLS);
+  const helpers = times(HELPER_TOOLS);
+  const known = [...READ_TOOLS, ...CHANGE_TOOLS, ...RUN_TOOLS, ...LOOK_TOOLS, ...HELPER_TOOLS];
+  const others = steps.filter(step => !known.includes(step.tool)).length;
+  const parts: string[] = [];
+  if (read) parts.push(`read ${counted(read, 'file', 'files')}`);
+  if (edited) parts.push(read ? `edited ${edited}` : `edited ${counted(edited, 'file', 'files')}`);
+  if (ran) parts.push(`ran ${counted(ran, 'command', 'commands')}`);
+  if (looked) parts.push(looked === 1 ? 'searched once' : `searched ${looked} times`);
+  if (helpers) parts.push(`asked ${counted(helpers, 'helper', 'helpers')}`);
+  if (others) parts.push(parts.length ? counted(others, 'more step', 'more steps') : counted(others, 'step', 'steps'));
+  const line = parts.join(', ');
+  return line ? line[0].toUpperCase() + line.slice(1) : '';
+}
+
+export function stepTime(step: Step): number | null {
+  return step.at && step.outcome && step.outcome.at && step.outcome.at >= step.at ? step.outcome.at - step.at : null;
+}
+
+export function stepEnd(step: Step): string {
+  const note = stepNote(step);
+  if (note.added + note.removed > 0) return [note.added ? `+${note.added}` : '', note.removed ? `−${note.removed}` : ''].filter(Boolean).join(' ');
+  if (note.text) return note.text;
+  const time = stepTime(step);
+  return time === null ? '' : spoken(time);
+}
+
+function startOf(block: Block): number | null {
+  if (block.type !== 'steps') return block.at || null;
+  return block.steps[0].at || null;
+}
+
+function endOf(block: Block): number | null {
+  if (block.type !== 'steps') return block.at || null;
+  const last = block.steps[block.steps.length - 1];
+  return (last.outcome && last.outcome.at) || last.at || null;
+}
+
+function plain(block: Block, last: boolean): Entry {
+  if (block.type === 'steps') return { type: 'steps', key: block.key, steps: block.steps, line: stepsLine(block.steps) };
+  if (block.type === 'text') return { type: 'text', key: block.key, text: block.text, last };
+  return { type: block.type, key: block.key, text: block.text };
+}
+
+function fromUser(block: Block): boolean {
+  return block.type === 'user' || block.type === 'interrupted';
+}
+
+export function entries(blocks: Block[], working: boolean): Entry[] {
+  const list: Entry[] = [];
+  let at = 0;
+  while (at < blocks.length) {
+    const block = blocks[at];
+    if (fromUser(block)) {
+      list.push(plain(block, false));
+      at += 1;
+      continue;
+    }
+    let end = at;
+    while (end < blocks.length && !fromUser(blocks[end])) end += 1;
+    const turn = blocks.slice(at, end);
+    const open = working && end === blocks.length;
+    const final = turn[turn.length - 1];
+    const count = turn.reduce((sum, item) => sum + (item.type === 'steps' ? item.steps.length : 0), 0);
+    if (open || final.type !== 'text' || turn.length < 3 || !count) turn.forEach((item, index) => list.push(plain(item, end === blocks.length && index === turn.length - 1)));
+    else {
+      const asked = at > 0 ? startOf(blocks[at - 1]) : startOf(turn[0]);
+      const ended = endOf(final);
+      const steps = counted(count, 'step', 'steps');
+      const inside = turn.slice(0, -1).map(item => plain(item, false));
+      list.push({ type: 'worked', key: `w${turn[0].key}`, entries: inside, line: asked && ended && ended > asked ? `Worked for ${spoken(ended - asked)}, ${steps}` : `Worked through ${steps}` });
+      list.push(plain(final, end === blocks.length));
+    }
+    at = end;
+  }
+  return list;
 }

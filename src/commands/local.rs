@@ -1,5 +1,6 @@
 use std::io;
 use std::sync::Arc;
+use std::time::Duration;
 
 use clap::Subcommand;
 
@@ -7,9 +8,11 @@ use super::agent_kind;
 use super::device::DeviceCommand;
 use super::media::MediaCommand;
 use crate::agent_updates;
+use crate::call;
 use crate::cli::print_json;
 use crate::connectors::{ApiKey, Category};
 use crate::defender;
+use crate::flows::RunState;
 use crate::install;
 use crate::model::{AgentId, AgentKind, DEFAULT_SESSION};
 use crate::pwa::hub::Hub;
@@ -92,6 +95,10 @@ pub enum Local {
     CommitInfo {
         agent: AgentId,
         hash: String,
+    },
+    RunFlow {
+        id: u64,
+        about: String,
     },
     Device(DeviceCommand),
     Media(MediaCommand),
@@ -204,6 +211,32 @@ fn print_commit(info: &worktree::CommitInfo, json: bool) -> io::Result<()> {
     Ok(())
 }
 
+const FLOW_POLL: Duration = Duration::from_millis(500);
+
+fn run_flow(hub: &Arc<Hub>, id: u64, about: &str, json: bool) -> io::Result<()> {
+    let (tx, events) = std::sync::mpsc::channel();
+    hub.join(tx);
+    let run = hub.begin_flow(id, about).map_err(refused)?;
+    let mut told = 0;
+    loop {
+        while events.try_recv().is_ok() {}
+        let current = hub.flow_run(id, run).ok_or_else(|| refused("that run was deleted".into()))?;
+        if !json {
+            for happened in current.log.iter().skip(told) {
+                println!("{}", call::describe_happened(&current, happened));
+            }
+            told = current.log.len();
+        }
+        if !current.active() {
+            if json {
+                print_json(&current)?;
+            }
+            return if current.state == RunState::Done { Ok(()) } else { Err(io::Error::other(call::Reported)) };
+        }
+        std::thread::sleep(FLOW_POLL);
+    }
+}
+
 impl Local {
     pub fn unavailable_on_device(self) -> io::Error {
         let name = match self {
@@ -216,6 +249,7 @@ impl Local {
             | Local::UpdateAgent { .. } => "agents",
             Local::DefenderStatus | Local::DefenderExclude | Local::DefenderSkip => "defender",
             Local::CommitInfo { .. } => "commit",
+            Local::RunFlow { .. } => "waiting for a flow",
             Local::ConnectorCatalog { .. } => "the connector catalog",
             Local::ConnectorLogin { .. } => "signing in to a connector",
             Local::Device(_) => {
@@ -229,6 +263,7 @@ impl Local {
     pub fn run(self, hub: &Arc<Hub>, json: bool) -> io::Result<()> {
         match self {
             Local::ShowSettings => print_settings(hub, json),
+            Local::RunFlow { id, about } => run_flow(hub, id, &about, json),
             Local::SetSetting { key, value } => {
                 let changed = settings::set(hub.launcher().config(), &key, &value).map_err(refused)?;
                 let saved = settings::save(hub, changed).map_err(refused)?;

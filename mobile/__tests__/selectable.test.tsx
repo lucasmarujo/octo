@@ -1,6 +1,6 @@
-import React from 'react';
 import type { ReactElement } from 'react';
-import { Platform, Text, TextInput } from 'react-native';
+import type { StyleProp, TextStyle } from 'react-native';
+import { Platform, StyleSheet, Text, TextInput } from 'react-native';
 
 import { Selectable } from '../src/ui/Selectable';
 
@@ -21,7 +21,8 @@ describe('the text of a chat message', () => {
     jest.replaceProperty(Platform, 'OS', 'ios');
     const shown = show();
     expect(shown.type).toBe(TextInput);
-    expect(shown.props).toMatchObject({ editable: false, multiline: true, scrollEnabled: false, style: STYLE });
+    expect(shown.props).toMatchObject({ editable: false, multiline: true, scrollEnabled: false });
+    expect(StyleSheet.flatten(shown.props.style as StyleProp<TextStyle>)).toEqual({ ...STYLE, paddingTop: 0 });
     const inner = shown.props.children as ReactElement<{ children?: unknown }>;
     expect(inner.type).toBe(Text);
     expect(inner.props.children).toBe('pick a part of this reply');
@@ -35,8 +36,10 @@ describe('the text of a chat message', () => {
   });
 
   it('carries the agent reply, its code blocks and the user message in the chat', () => {
-    const chat = readFileSync(join(__dirname, '../src/screens/device/Chat.tsx'), 'utf8');
-    expect(chat).not.toMatch(/<Text[^>]*selectable/);
-    expect(chat.match(/<Selectable /g)).toHaveLength(3);
+    const said = readFileSync(join(__dirname, '../src/screens/agent/Said.tsx'), 'utf8');
+    const talk = readFileSync(join(__dirname, '../src/screens/agent/Talk.tsx'), 'utf8');
+    for (const source of [said, talk]) expect(source).not.toMatch(/<Text[^>]*selectable/);
+    expect(said).toContain('<Selectable ');
+    expect(talk).toContain('<Selectable ');
   });
 });

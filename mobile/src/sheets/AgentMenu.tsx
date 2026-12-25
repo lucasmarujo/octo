@@ -1,29 +1,29 @@
-import { StyleSheet, Text, View } from 'react-native';
-
 import { followable, following } from '../core/activity';
-import { alive, elapsed, label, status } from '../core/agents';
-import model from '../core/model';
+import { alive, mergeAsk, removeAsk, stopAsk, title } from '../core/agents';
+import { closePage, nav, push, write } from '../core/nav';
 import type { AgentView } from '../core/protocol';
 import { activities } from '../core/runtime';
-import type { DeviceScope } from '../screens/device/context';
-import { useStyles } from '../theme/styles';
-import type { Theme } from '../theme/tokens';
-import { mono } from '../theme/type';
-import { Icon } from '../ui/Icon';
-import { Brand } from '../ui/Brand';
-import { ArmedOption, Group, Option } from '../ui/Option';
-import { closeSheet, openSheet, SheetScroll } from '../ui/Sheet';
+import { useSelect } from '../core/store';
+import { filesShort, muted } from '../core/talk';
+import { tidyPath } from '../core/task';
+import type { HereScope } from '../shell/Here';
+import { AgentMark } from '../ui/AgentMark';
+import { Item, Menu } from '../ui/Menu';
+import { closeSheet, openSheet } from '../ui/Sheet';
 import { toast } from '../ui/Toast';
-import { openPrompt } from './Prompt';
+import { openConfirm } from './Confirm';
 
 const LEAD = 40;
-const LIVE_ACTIVITIES_OFF = 'Live Activities are off for Octo in Settings. Notifications still reach you.';
+const LIVE_ACTIVITIES_OFF = 'Live Activities are off for Octo in the settings of the phone. Alerts still reach you.';
 
-function FollowOption({ scope, agent }: { scope: DeviceScope; agent: AgentView }) {
+function closeAgent(id: number): void {
+  const entry = nav.get().pages.find(item => item.page.name === 'agent' && item.page.agent === id);
+  if (entry) closePage(entry.key);
+}
+
+function FollowItem({ scope, agent, last }: { scope: HereScope; agent: AgentView; last?: boolean }) {
   const { link, workspace } = scope;
-  const s = useStyles(styles);
   const overview = workspace.overview();
-  if (!activities.supported() || !followable(overview, agent)) return null;
   const now = link.now();
   const followed = following(overview, agent.id, now);
   const press = () => {
@@ -38,126 +38,79 @@ function FollowOption({ scope, agent }: { scope: DeviceScope; agent: AgentView }
     }
     workspace.send({ type: 'follow', agent: agent.id });
   };
-  return (
-    <Group>
-      <Option
-        icon={color => <View style={[s.ring, { borderColor: color }]} />}
-        iconTone="accent"
-        text={followed ? 'Stop following on iPhone' : 'Follow on iPhone'}
-        detail={followed ? undefined : 'Lock Screen and Dynamic Island until the task ends'}
-        onPress={press}
-      />
-    </Group>
-  );
+  return <Item icon="phone" last={last} text={followed ? 'Take off the Lock Screen' : 'Show on Lock Screen'} onPress={press} />;
 }
 
-const styles = (t: Theme) =>
-  StyleSheet.create({
-    trail: { flexDirection: 'row', flexShrink: 0 },
-    trailText: mono(12),
-    square: { width: 11, height: 11, borderRadius: 3 },
-    ring: { width: 14, height: 14, borderRadius: 7, borderWidth: 2.5 },
-    green: { color: t.done },
-    red: { color: t.lost },
-  });
+export type ModeItem = {
+  text: string;
+  run: () => void;
+};
 
-function MenuBody({ scope, agent }: { scope: DeviceScope; agent: AgentView }) {
-  const { workspace } = scope;
-  const s = useStyles(styles);
-  const changes = agent.changes && agent.changes.files ? agent.changes : null;
-  const branch = agent.branch;
-  const act = (run: () => void) => () => {
-    run();
-    closeSheet();
-  };
-  return (
-    <SheetScroll>
-      <Group>
-        <Option
-          icon={color => <Icon name="pencil" size={16} color={color} />}
-          text="Rename"
-          chevron
-          onPress={() => openPrompt('Rename', 'new name', agent.name, name => workspace.send({ type: 'rename', agent: agent.id, name }))}
-        />
-        {branch ? (
-          <Option
-            icon={color => <Icon name="diff" size={16} color={color} />}
-            iconTone="link"
-            text="View changes"
-            chevron
-            trail={
-              changes ? (
-                <View style={s.trail}>
-                  <Text style={[s.trailText, s.green]}>{`+${changes.insertions} `}</Text>
-                  <Text style={[s.trailText, s.red]}>{`−${changes.deletions}`}</Text>
-                </View>
-              ) : undefined
-            }
-            onPress={() => {
-              closeSheet();
-              workspace.send({ type: 'diff', agent: agent.id });
-            }}
-          />
-        ) : null}
-        {branch ? (
-          <ArmedOption
-            icon={color => <Icon name="merge" size={16} color={color} />}
-            iconTone="accent"
-            tone="current"
-            text={`Merge ${branch}`}
-            armed="Tap again to merge"
-            action={act(() => workspace.send({ type: 'merge', agent: agent.id }))}
-          />
-        ) : null}
-        {agent.state === 'lost' ? (
-          <Option
-            icon={color => <Icon name="recover" size={16} color={color} />}
-            iconTone="green"
-            text="Recover"
-            detail="start it again where it stopped"
-            onPress={() => {
-              closeSheet();
-              workspace.send({ type: 'recover', session: agent.session });
-            }}
-          />
-        ) : null}
-      </Group>
-      <FollowOption scope={scope} agent={agent} />
-      <Group>
-        {alive(agent) ? (
-          <ArmedOption
-            icon={color => <View style={[s.square, { backgroundColor: color }]} />}
-            text="Stop agent"
-            armed="Tap again to stop"
-            action={act(() => workspace.send({ type: 'stop', agent: agent.id }))}
-          />
-        ) : (
-          <ArmedOption
-            icon={color => <Icon name="trash" size={16} color={color} />}
-            text={`Remove ${agent.name}`}
-            armed="Tap again to remove"
-            action={act(() => {
-              workspace.send({ type: 'remove', agent: agent.id });
-              workspace.leaveAgent();
-            })}
-          />
-        )}
-      </Group>
-    </SheetScroll>
-  );
-}
-
-export function openAgentMenu(scope: DeviceScope): void {
+function Body({ scope, id, mode }: { scope: HereScope; id: number; mode?: ModeItem }) {
   const { link, workspace } = scope;
-  const agent = workspace.findAgent(workspace.store.get().agent);
+  const overview = useSelect(link.store, state => state.overview);
+  const agent = overview?.agents.find(item => item.id === id) || null;
+  if (!agent) return null;
+  const act = (run: () => void) => () => {
+    closeSheet();
+    run();
+  };
+  const shown = activities.supported() && followable(overview, agent);
+  const quiet = muted(overview, id, link.now());
+  return (
+    <Menu>
+      {agent.branch ? <Item icon="file" text="See changes" value={filesShort(agent)} onPress={act(() => push({ name: 'changes', agent: id }))} /> : null}
+      {agent.branch && agent.changes?.files ? <Item icon="merge" text="Merge" onPress={() => openConfirm(mergeAsk(agent), () => workspace.send({ type: 'merge', agent: id }), { stay: 'Not now', kind: 'primary' })} /> : null}
+      {mode ? <Item icon="terminal" text={mode.text} onPress={act(mode.run)} /> : null}
+      {alive(agent) ? null : <Item icon="recover" text="Start it again" detail="It goes on from where it stopped" onPress={act(() => workspace.send({ type: 'restart', agent: id }))} />}
+      {shown ? <FollowItem scope={scope} agent={agent} /> : null}
+      {overview?.mutes ? <Item icon="bell" text={quiet ? 'Alert me again' : 'Stop alerting me about it'} onPress={act(() => workspace.send({ type: quiet ? 'unmute' : 'mute', target: { kind: 'agent', value: id } }))} /> : null}
+      <Item
+        icon="pencil"
+        text="Rename"
+        onPress={act(() =>
+          write({
+            title: 'Rename',
+            initial: agent.name,
+            hint: 'Pick a short name you will remember.',
+            done: name => {
+              if (name !== agent.name) workspace.send({ type: 'rename', agent: id, name });
+            },
+          }),
+        )}
+      />
+      {alive(agent) ? (
+        <Item icon="square" danger text="Stop" onPress={() => openConfirm(stopAsk(agent), () => workspace.send({ type: 'stop', agent: id }), { stay: 'Keep working' })} />
+      ) : (
+        <Item
+          icon="trash"
+          danger
+          text="Remove"
+          onPress={() =>
+            openConfirm(removeAsk(agent), () => {
+              workspace.send({ type: 'remove', agent: id });
+              closeAgent(id);
+            })
+          }
+        />
+      )}
+    </Menu>
+  );
+}
+
+function aboutAgent(agent: AgentView): string {
+  const where = `${title(agent.kind)} in ${tidyPath(agent.cwd)}`;
+  const facts = [where, agent.model, agent.branch, agent.profile?.name].filter(Boolean).join(', ');
+  return [facts, ...(agent.notes || [])].join('\n');
+}
+
+export function openAgentMenu(scope: HereScope, id: number, mode?: ModeItem): void {
+  const agent = scope.workspace.findAgent(id);
   if (!agent) return;
-  const mark = status(agent);
-  const time = elapsed(agent, link.now());
   openSheet({
     title: agent.name,
-    sub: `${label(agent.kind)} · ${mark.word}${time ? ` ${time}` : ''}`,
-    lead: <Brand mood={model.moodOf([agent])} size={LEAD} />,
-    agentHead: true,
-    content: <MenuBody scope={scope} agent={agent} />,
+    text: aboutAgent(agent),
+    lead: <AgentMark kind={agent.kind} state="still" size={LEAD} on="surface" />,
+    content: <Body scope={scope} id={id} mode={mode} />,
   });
 }

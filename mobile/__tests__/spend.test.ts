@@ -1,22 +1,18 @@
 import type { Heard } from '../src/core/link';
-import type { BridgeMsg, PhoneMsg, SpendAgent, SpendCut, SpendModel, SpendMsg, SpendReport, SpendUse } from '../src/core/protocol';
+import type { BridgeMsg, PhoneMsg, SpendCut, SpendModel, SpendMsg, SpendReport, SpendUse } from '../src/core/protocol';
 import {
   activeDays,
-  agentNote,
   bars,
   countOf,
   dayLabel,
   dayModelsLine,
-  deletedAgents,
-  entryText,
   isEmpty,
   modelName,
   money,
   peak,
-  perDay,
+  readMoney,
   PERIODS,
   readSpend,
-  seeAll,
   shown,
   SPEND_WAIT_MS,
   SpendFeed,
@@ -91,13 +87,6 @@ describe('the money of the spend', () => {
     expect(vectors.length).toBeGreaterThan(10);
     vectors.forEach(([micro, shown]) => expect(money(micro)).toBe(shown));
   });
-
-  it('rounds the entry of the overview to whole dollars', () => {
-    expect(entryText(185_900_000)).toBe('Spend · $186 ›');
-    expect(entryText(12_345_000_000)).toBe('Spend · $12,345 ›');
-    expect(entryText(450_000)).toBe('Spend · $0.45 ›');
-    expect(entryText(null)).toBe('Spend ›');
-  });
 });
 
 describe('the tokens of the spend', () => {
@@ -128,10 +117,8 @@ describe('the periods of the spend', () => {
 describe('the totals of a report', () => {
   it('give the average a day, the peak and the dates of the chart', () => {
     const value = report(30);
-    expect(perDay(value)).toBe('$6.20 a day');
     expect(peak(value)).toBe(3 * MICRO);
     expect(dayLabel('2026-11-09')).toBe('Nov 9');
-    expect(perDay(report(1))).toBeNull();
   });
 
   it('divide the average by the days since the first one with use, like the desktop', () => {
@@ -141,7 +128,6 @@ describe('the totals of a report', () => {
       days: [{ day: '2026-11-01', ...quiet }, { day: '2026-11-02', ...quiet }, { day: '2026-11-03', ...use(20) }, { day: '2026-11-04', ...use(20) }],
     });
     expect(activeDays(value)).toBe(2);
-    expect(perDay(value)).toBe('$20.00 a day');
     expect(activeDays(report(3, { days: days([0, 0, 0]).map(day => ({ ...day, ...quiet })) }))).toBe(3);
   });
 
@@ -159,12 +145,6 @@ describe('the totals of a report', () => {
     expect(dayModelsLine(value, '2026-11-01')).toBeNull();
     expect(dayModelsLine(report(1), '2026-11-01')).toBeNull();
     expect(modelName('')).toBe('(unknown)');
-  });
-
-  it('put the project after the kind in the row of an agent', () => {
-    const row: SpendAgent = { id: 1, name: 'a', kind: 'claude', project: 'acme/web', deleted: false, ...use(1) };
-    expect(agentNote(row, 'claude')).toBe('claude · acme/web');
-    expect(agentNote({ ...row, project: undefined }, 'claude')).toBe('claude');
   });
 
   it('draw one bar for each day against the peak, with at least two points for a day that spent', () => {
@@ -191,26 +171,17 @@ describe('the totals of a report', () => {
 
 describe('the lists of a report', () => {
   const model = (name: string, extra: Partial<SpendUse> = {}): SpendModel => ({ model: name, ...use(1, extra) });
-  const agent = (id: number, deleted: boolean): SpendAgent => ({ id, name: `a${id}`, kind: 'claude', deleted, ...use(1) });
 
-  it('show the top four and all of them on demand, counting the ones cut by the desktop', () => {
+  it('show the top three and all of them on demand, counting the ones cut by the desktop', () => {
     const cut: SpendCut<SpendModel> = { rows: ['a', 'b', 'c', 'd', 'e', 'f'].map(name => model(name)), others: { keys: 3, ...use(1) } };
-    expect(shown(cut, false).map(row => row.model)).toEqual(['a', 'b', 'c', 'd']);
+    expect(shown(cut, false).map(row => row.model)).toEqual(['a', 'b', 'c']);
     expect(shown(cut, true)).toHaveLength(6);
     expect(countOf(cut)).toBe(9);
-    expect(seeAll(cut, false)).toBe('see all 9 ›');
-    expect(seeAll(cut, true)).toBe('show less');
-    expect(seeAll({ rows: [model('a')], others: null }, false)).toBeNull();
   });
 
   it('keep a model without a price apart from one that costs nothing', () => {
     const rows = [model('qwen3-coder', { cost: 0, unpriced: true }), model('free', { cost: 0 })];
     expect(rows.map(row => row.unpriced)).toEqual([true, false]);
-  });
-
-  it('count the deleted agents', () => {
-    const value = report(1, { agents: { rows: [agent(1, false), agent(2, true), agent(3, true)], others: null } });
-    expect(deletedAgents(value)).toBe(2);
   });
 });
 
@@ -290,14 +261,11 @@ describe('the feed of the spend', () => {
   });
 });
 
-describe('the spend on the phone', () => {
-  it('has its entry on the plan usage and its screen reached from the device', () => {
-    const { readFileSync } = jest.requireActual<{ readFileSync(path: string, encoding: 'utf8'): string }>('fs');
-    const { join } = jest.requireActual<{ join(...segments: string[]): string }>('path');
-    const rings = readFileSync(join(__dirname, '..', 'src', 'screens', 'device', 'Rings.tsx'), 'utf8');
-    const device = readFileSync(join(__dirname, '..', 'src', 'screens', 'device', 'DeviceScreen.tsx'), 'utf8');
-    expect(rings).toContain('spending.text');
-    expect(device).toContain('spend.capable()');
-    expect(device).toContain('<Spend feed={spend}');
+describe('a daily limit typed on the phone', () => {
+  it('reads dollars with a dot or a comma and refuses the rest', () => {
+    expect(readMoney('2.50')).toBe(2_500_000);
+    expect(readMoney(' $ 3,5 ')).toBe(3_500_000);
+    expect(readMoney('10')).toBe(10_000_000);
+    for (const text of ['0', '', '-2', '1.234', 'a lot']) expect(readMoney(text)).toBeNull();
   });
 });

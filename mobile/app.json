@@ -2,7 +2,7 @@
   "expo": {
     "name": "Octo",
     "slug": "octo",
-    "version": "1.0.6",
+    "version": "1.0.7",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "scheme": "octo",
@@ -43,6 +43,7 @@
       "predictiveBackGestureEnabled": false
     },
     "plugins": [
+      "expo-router",
       [
         "expo-secure-store",
         {
@@ -63,7 +64,9 @@
           "ios": {
             "fonts": [
               "./assets/fonts/Barlow-Regular.ttf",
+              "./assets/fonts/Barlow-Medium.ttf",
               "./assets/fonts/Barlow-SemiBold.ttf",
+              "./assets/fonts/Barlow-Bold.ttf",
               "./assets/fonts/Barlow-ExtraBold.ttf",
               "./assets/fonts/JetBrainsMono-Regular.ttf",
               "./assets/fonts/JetBrainsMono-Bold.ttf"
@@ -79,8 +82,16 @@
                     "weight": 400
                   },
                   {
+                    "path": "./assets/fonts/Barlow-Medium.ttf",
+                    "weight": 500
+                  },
+                  {
                     "path": "./assets/fonts/Barlow-SemiBold.ttf",
                     "weight": 600
+                  },
+                  {
+                    "path": "./assets/fonts/Barlow-Bold.ttf",
+                    "weight": 700
                   },
                   {
                     "path": "./assets/fonts/Barlow-ExtraBold.ttf",

@@ -13,7 +13,7 @@ export function detectAlerts(previous, agents, viewing, now, lastAlerts) {
     states.set(agent.id, agent.state);
     const before = previous.get(agent.id);
     if (!ai(agent) || before === undefined || agent.id === viewing) continue;
-    const finished = agent.state === 'done' && before !== 'done' && !runsAgent(agent);
+    const finished = agent.state === 'done' && before !== 'done' && !runsAgent(agent) && !agent.flow;
     const needsYou = agent.state === 'paused' && before !== 'paused';
     if (!finished && !needsYou) continue;
     const last = lastAlerts.get(agent.id);

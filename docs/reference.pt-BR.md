@@ -21,6 +21,8 @@ celular e configuração.
 - [Modo bypass (`/bypass`)](#modo-bypass-bypass)
 - [Anexar arquivos à tarefa](#anexar-arquivos-à-tarefa)
 - [Skills dos agentes (`/skill`)](#skills-dos-agentes-skill)
+- [Conversar com um agente em chat (UI)](#conversar-com-um-agente-em-chat-ui)
+- [Fluxos](#fluxos)
 - [Linha de comando](#linha-de-comando)
 - [Rodar o Octo em um servidor](#rodar-o-octo-em-um-servidor)
 - [Agentes que iniciam agentes (`octo mcp`)](#agentes-que-iniciam-agentes-octo-mcp)
@@ -357,20 +359,85 @@ Quando o `who` tem uma skill com o mesmo nome, vale a dele; entre os outros agen
 da [tabela](../README.pt-BR.md#agentes-suportados). Uma skill fora do projeto pode fazer o agente pedir permissão antes de ler,
 como qualquer outro arquivo seu.
 
+## Conversar com um agente em chat (UI)
+
+Agentes Claude e Codex têm a chave **UI | CLI** no topo da tela deles no app. CLI é o terminal de sempre. UI mostra o
+mesmo agente vivo como uma conversa: suas mensagens, as respostas, cada ferramenta usada, os arquivos mudados e uma linha
+por subagente. Nada novo é iniciado: o que você digita vai para o mesmo agente, e dá para voltar a qualquer hora.
+
+- Um pedido de permissão vira um cartão com as mesmas opções do terminal. A resposta só vai para o agente se a pergunta
+  na tela dele ainda for aquela.
+- Um menu que a conversa não guarda (`/model`, `/config`…) mostra um aviso com um botão para a CLI.
+- Clique em um subagente para ler a conversa dele, também depois que terminou. É só leitura.
+- Mensagens antigas carregam conforme você rola para cima, uma página por vez.
+- **Mapa**, no painel lateral, desenha o que o turno está fazendo: subagentes, arquivos, testes, commits e a mescla. Só é
+  lido enquanto está aberto.
+
+## Fluxos
+
+Um fluxo é um conjunto de passos que você desenha na aba **Fluxos** do Octo. O próprio Octo roda os passos, na ordem das
+linhas: nenhum agente lidera. Os blocos são:
+
+| Bloco | O que faz |
+|---|---|
+| Agente | inicia um agente do tipo, modelo e permissões que você escolher, com o que fazer |
+| Bot | roda um dos seus bots, com a memória e as permissões dele |
+| Teste | roda um comando na pasta; passa quando o comando termina sem erro |
+| Se / senão | segue uma linha ou a outra: tudo passou, algo falhou, ou gastou mais que um valor |
+| Você | para e espera o seu sim, aqui ou no celular |
+| Mescla | junta a pasta separada na branch em que a pasta principal está |
+
+- Um agente ou bot pode **decidir se passou**: a resposta dele manda o trabalho para a frente ou para trás. Só Claude e
+  Codex julgam.
+- Uma linha que volta sempre tem limite, de 1 a 20 vezes. Quando ele acaba, a execução falha e diz isso.
+- Todo fluxo tem um **limite de gasto** por execução. O Octo confere enquanto os passos trabalham e para os agentes da
+  execução quando ele é atingido, então uma execução pode passar do limite pelo que foi gasto entre duas conferências
+  (cerca de 10 segundos). Um bot do Claude também é lido enquanto trabalha, um do Codex
+  quando o passo dele termina, e os bots de outros agentes não informam quanto gastam, então não contam. Um
+  modelo sem preço conhecido também não conta.
+- Uma mescla roda sozinha: ela espera os passos que estão trabalhando na execução, e eles esperam por ela. Uma pergunta
+  à espera do seu sim em outra linha não segura a mescla; um passo interrompido segura, até você responder.
+- Os agentes de um fluxo em execução não avisam quando cada um termina. Eles ainda avisam quando precisam de você, e o
+  fluxo avisa quando espera, falha ou termina.
+- Os passos trabalham em uma pasta separada (uma worktree do git), a não ser que você escolha a própria pasta. A mescla
+  precisa da separada.
+- Tudo fica em disco. Se o Octo fechar no meio de uma execução, os agentes que continuam vivos voltam a ser seguidos. Um
+  passo que o Octo não consegue seguir fica **Interrompido** e pede para você rodar de novo ou parar. Nenhum passo roda
+  duas vezes sozinho. O mesmo acontece quando você interrompe um agente Claude no meio do passo
+  dele, ou quando o Claude ou o Codex termina sem uma resposta.
+- Comandos de teste só podem ser escritos no computador que os roda, nunca pelo celular ou por outro Octo.
+- Os fluxos ficam em `flows/` dentro da pasta de dados, com as últimas 10 execuções de cada um.
+
+`octo flow show <id> --json` imprime um fluxo; `octo flow add <nome> --file` recebe o mesmo JSON, então dá para copiar um
+fluxo ou guardar em um repositório.
+
 ## Linha de comando
 
 ```text
 octo ls [-s sessão] [--json]    lista agentes com o estado ao vivo
 octo new -k <agente> -C <pasta> [--worktree] <tarefa...>   (claude, codex, kilo, opencode, agy, grok, qwen, kimi, pi, cursor, kiro, terminal)
 octo send <id> <texto...>       digita no agente e aperta enter
+octo agent pr-comments <id>     pede ao agente que trate os comentários de review abertos do pull request, teste e dê push
+octo agent chat <id> [--before <start>]   lê a conversa de um agente Claude ou Codex; `--before` carrega a página antes de um `start`
+octo agent subagents <id> [<subagente>]   lista os subagentes, também os que terminaram, ou lê a conversa de um deles
+octo agent ask <id>             a pergunta na tela dele (o que ele quer fazer e as opções) e o modo de permissão
+octo agent answer <id> <pergunta> --option <tecla>|--text <o que fazer em vez disso>   responde essa pergunta, só se ainda for a mesma
+octo agent interrupt <id>       para o turno, o agente continua rodando · octo agent next-mode <id> muda o modo de permissão de um agente Claude
+octo agent leave <id...>        deixa agentes interrompidos como estão, para nada mais oferecer recuperá-los
 octo wait <id> [--timeout s]    espera o agente terminar o turno, precisar de você ou encerrar
 octo attach <id>                usa o terminal atual direto no agente (ctrl+] solta)
 octo logs <id> [-n linhas]      transcrição gravada do agente
 octo kill <id> · octo rm <id>
-octo recover [-s sessão]        relança agentes interrompidos retomando a conversa
+octo recover [-s sessão]        relança agentes interrompidos retomando a conversa · octo session recover --agents 3,5 só esses
 octo sessions · octo home
 octo trust [-C pasta]           deixa os agentes nas worktrees do repositório rodarem o test do .orkai.json
 octo update                     baixa e instala a build mais nova
+octo flow list|show <id> [--run N]   os fluxos e como foi cada execução, bloco a bloco
+octo flow ready                 os fluxos prontos para começar
+octo flow add <nome> --ready <id>|--file <json> -C <pasta> [--limit USD] [--test <comando>] [--separate on|off] [--daily HH:MM|--weekdays mon,fri --at HH:MM|--every H]
+octo flow edit <id> [flags]     muda só o que for passado · octo flow rm <id> apaga com o histórico
+octo flow run <id> [assunto...] [--wait]   roda enquanto o Octo está aberto; `--wait` roda daqui até o fim
+octo flow stop <id> · octo flow answer <id> <bloco> --yes|--no [--note <texto>]   para a execução · responde um passo que espera você
 octo mcp                        serve o Octo a um agente por MCP (veja abaixo)
 octo serve                      roda o servidor até parar, sem desktop (veja Rodar o Octo em um servidor)
 octo pwa [--tunnel cloudflare|tailscale]   liga o Octo PWA e imprime o QR code

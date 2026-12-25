@@ -1,6 +1,6 @@
 import type { ActivityPhase, LiveActivityModule, RunningActivity } from '../modules/octo-activity';
 import type { Followed } from '../src/core/activity';
-import { agentLink, followable, following, LiveActivities, PENDING_MS, plan, shownOf } from '../src/core/activity';
+import { agentLink, AUTO_MAX, followable, following, LiveActivities, PENDING_MS, plan, shownOf, toFollow } from '../src/core/activity';
 import type { AgentView, Overview } from '../src/core/protocol';
 import { THEMES } from '../src/theme/tokens';
 
@@ -209,6 +209,39 @@ describe('the activities on the phone', () => {
     Object.assign(wire.module, { list: started.module.list });
     await activities.reconcile([device([agent({})], [])], true, NOW + PENDING_MS);
     expect(wire.calls.pop()).toEqual(['end', 'new', 'working', 40, null, false]);
+  });
+});
+
+describe('showing working agents by itself', () => {
+  const none: ReadonlySet<string> = new Set();
+
+  it('offers the newest working agents, up to the room that is left', () => {
+    const agents = [1, 2, 3, 4, 5].map(id => agent({ id, turnStarted: id * 10 }));
+    expect(toFollow([device(agents, [])], [], none, NOW).map(item => item.agent.id)).toEqual([5, 4, 3]);
+    expect(toFollow([device(agents, [])], [running({ agent: 9 })], none, NOW)).toHaveLength(AUTO_MAX - 1);
+    expect(toFollow([device(agents, [])], [7, 8, 9].map(id => running({ agent: id })), none, NOW)).toEqual([]);
+  });
+
+  it('leaves out terminals, agents at rest, the ones already followed, computers away and turns already offered', () => {
+    const offered = (part: Partial<AgentView>, follows: number[] = [], phase: Followed['phase'] = 'live') => toFollow([device([agent(part)], follows, phase)], [], none, NOW).length;
+    expect(offered({})).toBe(1);
+    expect(offered({ kind: 'terminal' })).toBe(0);
+    expect(offered({ state: 'done' })).toBe(0);
+    expect(offered({}, [4])).toBe(0);
+    expect(offered({}, [], 'connecting')).toBe(0);
+    const [first] = toFollow([device([agent({})], [])], [], none, NOW);
+    expect(toFollow([device([agent({})], [])], [], new Set([first.key]), NOW)).toEqual([]);
+    expect(toFollow([device([agent({ turnStarted: 90 })], [])], [], new Set([first.key]), NOW)).toHaveLength(1);
+  });
+
+  it('asks the computer to follow once for each turn', () => {
+    const wire = native();
+    const activities = new LiveActivities(wire.module, jest.fn());
+    const follow = jest.fn();
+    activities.followWorking([device([agent({})], [])], NOW, follow);
+    activities.followWorking([device([agent({})], [])], NOW, follow);
+    expect(follow.mock.calls).toEqual([['pc1', 4]]);
+    expect(wire.calls).toHaveLength(1);
   });
 });
 

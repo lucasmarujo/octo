@@ -1,37 +1,41 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import type { LayoutChangeEvent } from 'react-native';
-import { Animated, BackHandler, PanResponder, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { BackHandler, Keyboard, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { useKeyboardState, useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
+import type { SharedValue } from 'react-native-reanimated';
+import Animated, { interpolate, runOnJS, useAnimatedScrollHandler, useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Store, useStore } from '../core/store';
-import { BASE_MS, EASE_OUT, EASE_SPRING, lasting, SHEET_MS } from '../theme/motion';
-import { FILL, useStyles } from '../theme/styles';
+import { springTo } from '../theme/motion';
+import { useStyles } from '../theme/styles';
 import { useReduced } from '../theme/ThemeContext';
 import type { Theme } from '../theme/tokens';
-import { mono, sans, TIGHT, tracking } from '../theme/type';
-import { Round } from './atoms';
-import { useKeyboard } from './keyboard';
+import { sans, tracking } from '../theme/type';
 
 export type SheetSpec = {
   title: string;
-  sub?: string;
+  text?: string | null;
   lead?: React.ReactNode;
-  tall?: boolean;
-  agentHead?: boolean;
-  content: React.ReactNode;
+  foot?: React.ReactNode;
+  content?: React.ReactNode;
 };
 
 type Shown = SheetSpec & { id: number };
 
-const DRAG_CLOSE = 90;
-const HEIGHT_SHARE = 0.88;
-const SIDE = 14;
+const CLOSE_SHARE = 0.28;
+const CLOSE_SPEED = 700;
+const HEIGHT_SHARE = 0.86;
+const SLOP = 8;
+const REST = 14;
 let opened = 0;
 
 export const sheets = new Store<Shown | null>(null);
 
 export function openSheet(spec: SheetSpec): void {
   opened += 1;
+  Keyboard.dismiss();
   sheets.set({ ...spec, id: opened });
 }
 
@@ -41,67 +45,55 @@ export function closeSheet(): void {
 
 const styles = (t: Theme) =>
   StyleSheet.create({
-    scrim: { ...FILL, backgroundColor: t.scrim },
-    card: {
-      width: '100%',
-      borderTopLeftRadius: 30,
-      borderTopRightRadius: 30,
-      backgroundColor: t.sheet,
-      borderTopWidth: 1,
-      borderColor: t.borderStrong,
-      paddingHorizontal: SIDE,
-      boxShadow: [{ offsetX: 0, offsetY: -20, blurRadius: 60, color: 'rgba(0, 0, 0, 0.4)' }],
-    },
-    grab: { alignItems: 'center', paddingTop: 10, paddingBottom: 6 },
-    grabBar: { width: 38, height: 5, borderRadius: 3, backgroundColor: t.borderStrong },
-    head: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingTop: 4, paddingHorizontal: 4, paddingBottom: 14 },
-    titles: { flex: 1, minWidth: 0, gap: 2 },
-    title: { ...sans(24, 800, 28), ...tracking(24, TIGHT), color: t.text },
-    agentTitle: { ...mono(17, 700, 22), color: t.text },
-    sub: { ...sans(14), color: t.textMuted },
-    agentSub: { ...mono(12), color: t.textMuted },
-    scroll: { flexShrink: 1, flexGrow: 1, minHeight: 0 },
-    scrollContent: { gap: 14 },
-    foot: { paddingTop: 4 },
+    fill: { flex: 1, justifyContent: 'flex-end' },
+    scrim: { ...StyleSheet.absoluteFill, backgroundColor: t.scrim },
+    card: { borderTopLeftRadius: 32, borderTopRightRadius: 32, backgroundColor: t.surface, paddingTop: 10, overflow: 'hidden' },
+    under: { position: 'absolute', left: 0, right: 0, top: '100%', height: 400, backgroundColor: t.surface },
+    grab: { alignSelf: 'center', width: 40, height: 5, borderRadius: 3, backgroundColor: t.borderStrong },
+    head: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 20, paddingTop: 16 },
+    titles: { flex: 1, minWidth: 0, gap: 4 },
+    title: { ...sans(24, 700, 30), ...tracking(24, -0.01), color: t.text },
+    text: { ...sans(16, 400, 22), color: t.textMuted },
+    scroll: { flexGrow: 0, flexShrink: 1 },
+    body: { paddingHorizontal: 20, paddingTop: 16, gap: 16 },
+    foot: { paddingHorizontal: 20, paddingTop: 14, gap: 10 },
   });
 
-export function SheetScroll({ children }: { children: React.ReactNode }) {
-  const s = useStyles(styles);
-  return (
-    <ScrollView style={s.scroll} contentContainerStyle={s.scrollContent} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-      {children}
-    </ScrollView>
-  );
-}
-
-export function SheetFoot({ children }: { children: React.ReactNode }) {
-  const s = useStyles(styles);
-  return <View style={s.foot}>{children}</View>;
-}
-
-export function SheetHost() {
+export function SheetHost({ depth }: { depth: SharedValue<number> }) {
   const spec = useStore(sheets);
   const s = useStyles(styles);
   const reduced = useReduced();
   const insets = useSafeAreaInsets();
   const window = useWindowDimensions();
-  const keyboard = useKeyboard();
+  const { height: keyboard } = useReanimatedKeyboardAnimation();
+  const typing = useKeyboardState(state => (state.isVisible ? state.height : 0));
   const [shown, setShown] = useState<Shown | null>(null);
-  const [height, setHeight] = useState(window.height);
-  const open = useRef(new Animated.Value(0)).current;
-  const drag = useRef(new Animated.Value(0)).current;
+  const height = useSharedValue(window.height);
+  const open = useSharedValue(0);
+  const drag = useSharedValue(0);
+  const scrolled = useSharedValue(0);
+  const held = useSharedValue(0);
+
+  const clear = useCallback(() => {
+    if (!sheets.get()) setShown(null);
+  }, []);
 
   useEffect(() => {
     if (spec) {
       setShown(spec);
-      drag.setValue(0);
-      Animated.timing(open, { toValue: 1, duration: lasting(SHEET_MS, reduced), easing: EASE_SPRING, useNativeDriver: true }).start();
+      scrolled.value = 0;
+      drag.value = springTo(0, 'sheet', reduced);
+      open.value = springTo(1, 'sheet', reduced);
+      depth.value = springTo(1, 'sheet', reduced);
       return;
     }
-    Animated.timing(open, { toValue: 0, duration: lasting(SHEET_MS, reduced), easing: EASE_OUT, useNativeDriver: true }).start(({ finished }) => {
-      if (finished) setShown(null);
+    Keyboard.dismiss();
+    depth.value = springTo(0, 'sheet', reduced);
+    open.value = springTo(0, 'sheet', reduced, finished => {
+      'worklet';
+      if (finished) runOnJS(clear)();
     });
-  }, [spec, open, drag, reduced]);
+  }, [spec, open, drag, depth, scrolled, reduced, clear]);
 
   useEffect(() => {
     if (!spec) return undefined;
@@ -112,56 +104,78 @@ export function SheetHost() {
     return () => back.remove();
   }, [spec]);
 
-  const responder = useMemo(
-    () =>
-      PanResponder.create({
-        onMoveShouldSetPanResponder: (_, gesture) => Math.abs(gesture.dy) > 4 && Math.abs(gesture.dy) > Math.abs(gesture.dx),
-        onPanResponderMove: (_, gesture) => drag.setValue(Math.max(0, gesture.dy)),
-        onPanResponderRelease: (_, gesture) => {
-          if (gesture.dy > DRAG_CLOSE) {
-            closeSheet();
-            return;
-          }
-          Animated.timing(drag, { toValue: 0, duration: lasting(BASE_MS, reduced), easing: EASE_SPRING, useNativeDriver: true }).start();
-        },
-        onPanResponderTerminate: () => drag.setValue(0),
-      }),
-    [drag, reduced],
-  );
+  const native = Gesture.Native();
+  const pan = Gesture.Pan()
+    .activeOffsetY([-SLOP, SLOP])
+    .failOffsetX([-SLOP * 2, SLOP * 2])
+    .simultaneousWithExternalGesture(native)
+    .onStart(event => {
+      held.value = scrolled.value > 0 ? Number.MAX_SAFE_INTEGER : event.translationY;
+    })
+    .onUpdate(event => {
+      if (scrolled.value > 0) {
+        held.value = event.translationY;
+        return;
+      }
+      if (held.value > event.translationY) held.value = event.translationY;
+      drag.value = Math.max(0, event.translationY - held.value);
+      depth.value = Math.max(0, 1 - drag.value / Math.max(1, height.value));
+    })
+    .onEnd(event => {
+      const away = drag.value > height.value * CLOSE_SHARE || (drag.value > SLOP && event.velocityY > CLOSE_SPEED);
+      if (away) {
+        runOnJS(closeSheet)();
+        return;
+      }
+      drag.value = springTo(0, 'sheet', reduced);
+      depth.value = springTo(1, 'sheet', reduced);
+    });
+
+  const onScroll = useAnimatedScrollHandler(event => {
+    scrolled.value = event.contentOffset.y;
+  });
+  const scrim = useAnimatedStyle(() => ({ opacity: interpolate(open.value - drag.value / Math.max(1, height.value), [0, 1], [0, 1], 'clamp') }));
+  const card = useAnimatedStyle(() => ({ transform: [{ translateY: (1 - open.value) * height.value + drag.value + keyboard.value }] }));
 
   if (!shown) return null;
-  const room = window.height - keyboard;
-  const limit = room * HEIGHT_SHARE;
-  const translateY = Animated.add(open.interpolate({ inputRange: [0, 1], outputRange: [height, 0] }), drag);
-  const scrim = open.interpolate({ inputRange: [0, 1], outputRange: [0, 1], extrapolate: 'clamp' });
-  const measure = (event: LayoutChangeEvent) => setHeight(event.nativeEvent.layout.height);
-
+  const room = Math.min(window.height * HEIGHT_SHARE, window.height - typing - insets.top - REST);
+  const measure = (event: LayoutChangeEvent) => {
+    height.value = event.nativeEvent.layout.height;
+  };
   return (
-    <View style={[StyleSheet.absoluteFill, { justifyContent: 'flex-end', paddingBottom: keyboard }]} pointerEvents={spec ? 'auto' : 'none'}>
-      <Animated.View style={[s.scrim, { opacity: scrim }]}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={closeSheet} accessibilityLabel="close" />
+    <View style={StyleSheet.absoluteFill} pointerEvents={spec ? 'auto' : 'none'}>
+      <Animated.View style={[s.scrim, scrim]}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={closeSheet} accessibilityLabel="close" accessibilityRole="button" />
       </Animated.View>
-      <Animated.View
-        onLayout={measure}
-        accessibilityViewIsModal
-        style={[s.card, { maxHeight: limit, paddingBottom: (keyboard ? 0 : insets.bottom) + SIDE, transform: [{ translateY }] }, shown.tall && { height: limit }]}>
-        <View {...responder.panHandlers}>
-          <View style={s.grab}>
-            <View style={s.grabBar} />
-          </View>
-          <View style={s.head}>
-            {shown.lead}
-            <View style={s.titles}>
-              <Text style={shown.agentHead ? s.agentTitle : s.title}>{shown.title}</Text>
-              {shown.sub ? <Text style={shown.agentHead ? s.agentSub : s.sub}>{shown.sub}</Text> : null}
+      <View style={s.fill} pointerEvents="box-none">
+        <GestureDetector gesture={pan}>
+          <Animated.View style={card} onLayout={measure} accessibilityViewIsModal>
+            <View style={[s.card, { maxHeight: room, paddingBottom: insets.bottom + REST }]}>
+              <View style={s.grab} />
+              <View key={shown.id} style={{ flexShrink: 1 }}>
+                <View style={s.head}>
+                  {shown.lead}
+                  <View style={s.titles}>
+                    <Text style={s.title} accessibilityRole="header">
+                      {shown.title}
+                    </Text>
+                    {shown.text ? <Text style={s.text}>{shown.text}</Text> : null}
+                  </View>
+                </View>
+                {shown.content ? (
+                  <GestureDetector gesture={native}>
+                    <Animated.ScrollView style={s.scroll} contentContainerStyle={s.body} onScroll={onScroll} scrollEventThrottle={16} bounces={false} overScrollMode="never" keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+                      {shown.content}
+                    </Animated.ScrollView>
+                  </GestureDetector>
+                ) : null}
+                {shown.foot ? <View style={s.foot}>{shown.foot}</View> : null}
+              </View>
             </View>
-            <Round icon="close" label="close" small onPress={closeSheet} />
-          </View>
-        </View>
-        <View key={shown.id} style={{ flexShrink: 1, flexGrow: shown.tall ? 1 : 0, minHeight: 0 }}>
-          {shown.content}
-        </View>
-      </Animated.View>
+            <View style={s.under} />
+          </Animated.View>
+        </GestureDetector>
+      </View>
     </View>
   );
 }

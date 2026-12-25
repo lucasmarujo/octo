@@ -1,13 +1,13 @@
 import { AppState } from 'react-native';
 
-import type { TextTone } from './agents';
+import type { Ask } from './agents';
 import { atLeast } from './chat';
 import type { DeviceLink } from './link';
 import type { MascotMood } from './mascot';
 import { colorOf } from './mascot';
 import { canSayGroup, groupSayMessage, readGroup, readGroupChat, readGroups } from './groups';
 import { label } from './agents';
-import type { AgentKind, BotAutonomy, BotDraftBody, BotMessage, BotRun, BotRunTrigger, BotSchedule, BotView, BridgeMsg, GroupMessage, GroupView, PhoneMsg, TelegramMsg, Template, TemplateCategory, Tone } from './protocol';
+import type { AgentKind, BotDraftBody, BotMessage, BotRun, BotRunTrigger, BotSchedule, BotTriggers, BotView, BridgeMsg, GroupMessage, GroupView, PhoneMsg, TelegramMsg, Template, TemplateCategory, Tone } from './protocol';
 import { money } from './spend';
 import { Store } from './store';
 
@@ -42,9 +42,8 @@ export type TelegramView = Omit<TelegramMsg, 'type'>;
 export type TelegramChange = { enabled?: boolean; defaultBot?: number };
 
 export type RunLine = {
-  mark: string;
   text: string;
-  tone: TextTone;
+  tone: 'accent' | 'done' | 'waiting' | 'lost' | 'muted';
 };
 
 type Source = Pick<DeviceLink, 'send' | 'listen' | 'version'>;
@@ -55,7 +54,8 @@ const MINUTE_MS = 60 * SECOND_MS;
 const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
 const MINUTES_PER_HOUR = 60;
-const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const SHORT_DAY = 3;
 const WORK_WEEK = [1, 2, 3, 4, 5];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const DAYS_IN_WEEK = 7;
@@ -74,8 +74,6 @@ export const MAX_SAY_CHARS = 8000;
 
 const INITIAL: BotsState = { screen: null, status: 'loading', bots: null, selected: null, detail: null, chat: null, sending: false, groups: null, selectedGroup: null, groupDetail: null, groupChat: null, telegram: null, templates: null, draft: null, drafting: false, draftProblem: false, installing: null };
 
-export const DESCRIBE_NOTE = 'Each draft uses one call to the chosen agent.';
-export const INSTALL_NOTE = 'Created turned off. Turn it on from your bots list.';
 export const MAX_SENTENCE = 1000;
 export const ALL_TEMPLATES = 'all';
 export const DRAFT_WAIT_MS = 90000;
@@ -128,18 +126,8 @@ export function filterTemplates(templates: Template[], category: TemplateCategor
   return category === ALL_TEMPLATES ? templates : templates.filter(template => template.category === category);
 }
 
-function autonomyLine(autonomy: BotAutonomy): string {
-  return autonomy === 'askBefore' ? 'asks first' : autonomy === 'fullAccess' ? 'full access' : 'own folder';
-}
-
-export function templateLine(template: Pick<Template, 'schedule' | 'autonomy'>): string {
-  const when = template.schedule ? scheduleText(template.schedule) : 'manual';
-  return `${when} · ${autonomyLine(template.autonomy)}`;
-}
-
-export function draftLine(draft: Pick<BotDraftBody, 'triggers' | 'autonomy' | 'connectors'>): string {
-  const line = `${triggerText(draft)} · ${autonomyLine(draft.autonomy)}`;
-  return draft.connectors && draft.connectors.length ? `${line} · uses ${draft.connectors.join(', ')}` : line;
+export function templateLine(template: Pick<Template, 'schedule'>): string {
+  return template.schedule ? scheduleText(template.schedule) : 'Only when you ask';
 }
 
 export function afterSaveMessages(id: number, install: Pick<Install, 'avatarSeed' | 'avatarColor'>): PhoneMsg[] {
@@ -150,7 +138,7 @@ export function sayMessage(id: number, text: string): PhoneMsg {
   return { type: 'botSay', id, text: text.trim() };
 }
 
-const TRIGGER_NAMES: Record<BotRunTrigger, string> = { manual: 'Manual', schedule: 'Schedule', webhook: 'Webhook', telegram: 'Telegram' };
+const TRIGGER_NAMES: Record<BotRunTrigger, string> = { manual: 'you asked', schedule: 'on time', webhook: 'by its web link', telegram: 'by Telegram' };
 
 export function startedBy(run: Pick<BotRun, 'trigger'>): string | null {
   return run.trigger && Object.prototype.hasOwnProperty.call(TRIGGER_NAMES, run.trigger) ? TRIGGER_NAMES[run.trigger] : null;
@@ -160,14 +148,8 @@ export function webhookOffMessage(id: number): PhoneMsg {
   return { type: 'setBotWebhook', id, action: 'off' };
 }
 
-export function webhookLine(bot: Pick<BotView, 'webhook'>): { on: boolean; url: string | null; text: string } {
-  if (!bot.webhook) return { on: false, url: null, text: 'Off. Turn it on from Octo on the computer.' };
-  const url = bot.webhook.url || null;
-  return { on: true, url, text: url ? 'On' : 'On, but remote access is off on the computer' };
-}
-
 export function checkLine(bot: Pick<BotView, 'check'>): string | null {
-  return bot.check ? `${bot.check.command} · stops after ${bot.check.timeoutSecs}s` : null;
+  return bot.check ? bot.check.command : null;
 }
 
 export function readTelegram(message: BridgeMsg): TelegramView | null {
@@ -176,12 +158,11 @@ export function readTelegram(message: BridgeMsg): TelegramView | null {
   return { ...view, contacts: Array.isArray(view.contacts) ? view.contacts : [] };
 }
 
-export function telegramLine(view: TelegramView | null): { text: string; tone: TextTone } {
-  if (!view) return { text: 'Reading Telegram…', tone: 'faint' };
-  if (!view.configured) return { text: 'Not set up. Add the bot token in Octo on the computer.', tone: 'muted' };
+export function telegramLine(view: TelegramView | null): RunLine {
+  if (!view || !view.configured) return { text: 'Set it up on the computer', tone: 'muted' };
   const handle = view.username ? `@${view.username}` : 'Telegram';
-  if (view.problem) return { text: `${handle}: ${view.problem}`, tone: 'yellow' };
-  return { text: `${handle} · ${view.enabled ? 'on' : 'off'}`, tone: view.enabled ? 'green' : 'muted' };
+  if (view.problem) return { text: view.problem, tone: 'waiting' };
+  return { text: view.enabled ? handle : 'Off', tone: 'muted' };
 }
 
 export function telegramChange(change: TelegramChange): PhoneMsg {
@@ -231,17 +212,6 @@ export function needsApproval(bots: BotView[] | null): BotView[] {
   return (bots || []).filter(bot => bot.waiting !== null && bot.waiting !== undefined);
 }
 
-export function spentTotal(bots: BotView[]): number {
-  return bots.reduce((total, bot) => total + (bot.spentToday || 0), 0);
-}
-
-export function entryLine(bots: BotView[] | null): string {
-  if (!bots) return 'Agents that work on their own';
-  const needs = needsApproval(bots).length;
-  if (needs) return `${needs} ${needs === 1 ? 'needs' : 'need'} approval`;
-  return bots.length ? `${bots.length} ${bots.length === 1 ? 'bot' : 'bots'}` : 'No bots yet';
-}
-
 export function durationText(ms: number | null | undefined): string {
   const total = Math.max(0, Math.round((ms || 0) / SECOND_MS));
   if (total < 60) return `${total}s`;
@@ -256,10 +226,11 @@ export function costText(run: Pick<BotRun, 'cost' | 'unpriced'>): string {
 }
 
 function clock(minutes: number): string {
-  return `${String(Math.floor(minutes / MINUTES_PER_HOUR)).padStart(2, '0')}:${String(minutes % MINUTES_PER_HOUR).padStart(2, '0')}`;
+  return `${Math.floor(minutes / MINUTES_PER_HOUR)}:${String(minutes % MINUTES_PER_HOUR).padStart(2, '0')}`;
 }
 
-function clockOf(date: Date): string {
+function clockOf(at: number): string {
+  const date = new Date(at);
   return clock(date.getHours() * MINUTES_PER_HOUR + date.getMinutes());
 }
 
@@ -272,81 +243,158 @@ function daysAway(at: number, now: number): number {
   return Math.round((startOfDay(at) - startOfDay(now)) / DAY_MS);
 }
 
-export function whenText(at: number, now: number): string {
+function dayText(at: number, now: number): string {
   const date = new Date(at);
   const away = daysAway(at, now);
-  if (away === 0) return `Today ${clockOf(date)}`;
-  if (away === -1) return `Yesterday ${clockOf(date)}`;
-  if (away < 0 && away > -DAYS_IN_WEEK) return `${WEEKDAYS[date.getDay()]} ${clockOf(date)}`;
+  if (away === 0) return 'today';
+  if (away === 1) return 'tomorrow';
+  if (away === -1) return 'yesterday';
+  if (Math.abs(away) < DAYS_IN_WEEK) return WEEKDAYS[date.getDay()];
   return `${MONTHS[date.getMonth()]} ${date.getDate()}`;
 }
 
+function raised(text: string): string {
+  return text[0].toUpperCase() + text.slice(1);
+}
+
+export function whenText(at: number, now: number): string {
+  return `${raised(dayText(at, now))}, ${clockOf(at)}`;
+}
+
+export function isWorkWeek(days: number[]): boolean {
+  return days.length === WORK_WEEK.length && WORK_WEEK.every(day => days.includes(day));
+}
+
 function scheduleText(schedule: BotSchedule): string {
-  if (schedule.kind === 'daily') return `daily ${clock(schedule.at)}`;
-  if (schedule.kind === 'every') return `every ${schedule.hours}h`;
+  if (schedule.kind === 'daily') return `Every day, ${clock(schedule.at)}`;
+  if (schedule.kind === 'every') return schedule.hours === 1 ? 'Every hour' : `Every ${schedule.hours} hours`;
+  if (isWorkWeek(schedule.days)) return `Weekdays, ${clock(schedule.at)}`;
   const days = [...schedule.days].sort((a, b) => a - b);
-  const work = days.length === WORK_WEEK.length && days.every((day, at) => day === WORK_WEEK[at]);
-  return `${work ? 'weekdays' : days.map(day => WEEKDAYS[day]).join(', ')} ${clock(schedule.at)}`;
+  return `${days.map(day => (days.length > 1 ? WEEKDAYS[day].slice(0, SHORT_DAY) : WEEKDAYS[day])).join(', ')}, ${clock(schedule.at)}`;
 }
 
 export function triggerText(bot: Pick<BotView, 'triggers'>): string {
   const [first, ...more] = bot.triggers.schedules;
-  if (!first) return 'manual only';
-  return more.length ? `${scheduleText(first)} +${more.length}` : scheduleText(first);
+  if (!first) return 'Only when you ask';
+  return more.length ? `${scheduleText(first)} and ${more.length} more` : scheduleText(first);
 }
 
 export function nextText(bot: BotView, now: number): string | null {
-  if (typeof bot.nextDue !== 'number' || !bot.triggers.schedules.length) return null;
-  return daysAway(bot.nextDue, now) === 0 ? `next ${clockOf(new Date(bot.nextDue))}` : `next ${WEEKDAYS[new Date(bot.nextDue).getDay()]}`;
+  if (typeof bot.nextDue !== 'number' || !bot.triggers.schedules.length || !bot.enabled) return null;
+  return `Next: ${dayText(bot.nextDue, now)}, ${clockOf(bot.nextDue)}`;
 }
 
-export function scheduleLine(bot: BotView, now: number): string {
-  const next = nextText(bot, now);
-  return next ? `${triggerText(bot)} · ${next}` : triggerText(bot);
+export function restsText(bot: BotView, now: number): string {
+  if (bot.running) return 'Working now';
+  if (typeof bot.nextDue === 'number' && bot.enabled && bot.triggers.schedules.length) return `Rests until ${daysAway(bot.nextDue, now) === 0 ? clockOf(bot.nextDue) : dayText(bot.nextDue, now)}`;
+  return 'Works when you ask';
 }
 
 export function runLine(run: BotRun): RunLine {
   const first = run.summary.split('\n')[0].trim();
   switch (run.result) {
     case 'running':
-      return { mark: '…', text: 'Running', tone: 'link' };
+      return { text: 'Working now', tone: 'accent' };
     case 'done':
     case 'passed':
-      return { mark: '✓', text: first || run.note || 'Done', tone: 'green' };
+      return { text: first || run.note || 'Done', tone: 'done' };
     case 'failed':
     case 'testsFailed':
-      return { mark: '×', text: run.note ? `Failed: ${run.note}` : 'Failed', tone: 'red' };
+      return { text: run.note || first || 'Could not finish', tone: 'lost' };
     case 'skippedCap':
-      return { mark: '!', text: 'Skipped: over the daily cap', tone: 'yellow' };
+      return { text: 'Did not run, over the limit of the day', tone: 'waiting' };
     case 'skippedRunning':
-      return { mark: '!', text: 'Skipped: still running', tone: 'yellow' };
+      return { text: 'Did not run, still busy', tone: 'waiting' };
     case 'skippedCheck':
-      return { mark: '!', text: 'Skipped: nothing new', tone: 'yellow' };
+      return { text: 'Did not run, nothing new', tone: 'muted' };
   }
 }
 
 export function botLine(bot: BotView, now: number): RunLine {
-  if (bot.waiting !== null && bot.waiting !== undefined) return { mark: '‖', text: 'Waiting for your approval', tone: 'yellow' };
-  if (bot.running) return { mark: '…', text: 'Running', tone: 'link' };
-  if (typeof bot.pausedUntil === 'number' && bot.pausedUntil > now) return { mark: '!', text: bot.dailyCap ? `Paused: over the ${money(bot.dailyCap)} daily cap` : 'Paused', tone: 'yellow' };
-  if (!bot.enabled) return { mark: '!', text: 'Paused', tone: 'muted' };
-  return bot.last ? runLine(bot.last) : { mark: '', text: 'Has not run yet', tone: 'faint' };
+  if (bot.waiting !== null && bot.waiting !== undefined) return { text: 'Needs your OK', tone: 'waiting' };
+  if (bot.running) return { text: 'Working now', tone: 'accent' };
+  if (typeof bot.pausedUntil === 'number' && bot.pausedUntil > now) return { text: bot.dailyCap ? `Rests, over ${money(bot.dailyCap)} today` : 'Rests for now', tone: 'waiting' };
+  if (!bot.enabled) return { text: 'Off', tone: 'muted' };
+  if (failedRun(bot.last)) return { text: 'Could not finish last time', tone: 'lost' };
+  return { text: nextText(bot, now) || triggerText(bot), tone: 'muted' };
 }
 
-export function runCounts(history: BotRun[]): { runs: number; done: number; failed: number } {
+export function capLine(bot: BotView): string {
+  return bot.dailyCap ? `${money(bot.spentToday)} of ${money(bot.dailyCap)} used today` : 'No limit';
+}
+
+export function spentLine(bot: BotView): string {
+  return typeof bot.spentMonth === 'number' ? `${money(bot.spentMonth)}${bot.unpricedMonth ? ' or more' : ''} this month` : `${money(bot.spentToday)} today`;
+}
+
+export function editable(bot: BotView): boolean {
+  return bot.memory !== undefined && bot.missed !== undefined && Array.isArray(bot.connectors);
+}
+
+export function draftOf(bot: BotView): BotDraftBody {
   return {
-    runs: history.length,
-    done: history.filter(run => run.result === 'done' || run.result === 'passed').length,
-    failed: history.filter(failedRun).length,
+    name: bot.name,
+    instructions: bot.instructions,
+    agent: bot.agent,
+    model: bot.model ?? null,
+    effort: bot.effort ?? null,
+    folder: bot.folder,
+    memory: bot.memory,
+    autonomy: bot.autonomy,
+    triggers: bot.triggers,
+    connectors: bot.connectors,
+    dailyCap: bot.dailyCap ?? null,
+    missed: bot.missed,
+    check: bot.check ?? null,
   };
 }
 
-export function capLine(bot: BotView): string | null {
-  return bot.dailyCap ? `${money(bot.spentToday)} of ${money(bot.dailyCap)} today` : null;
+export type Rhythm = 'daily' | 'weekdays' | 'hourly' | 'asked' | 'own';
+
+export type Timing = {
+  rhythm: Rhythm;
+  at: number;
+};
+
+export const DEFAULT_AT = 9 * MINUTES_PER_HOUR;
+const DAY_MINUTES = 24 * MINUTES_PER_HOUR;
+
+export function timingOf(triggers: BotTriggers): Timing {
+  const [first, ...more] = triggers.schedules;
+  if (!first) return { rhythm: 'asked', at: DEFAULT_AT };
+  if (more.length) return { rhythm: 'own', at: DEFAULT_AT };
+  if (first.kind === 'daily') return { rhythm: 'daily', at: first.at };
+  if (first.kind === 'every') return { rhythm: first.hours === 1 ? 'hourly' : 'own', at: DEFAULT_AT };
+  return { rhythm: isWorkWeek(first.days) ? 'weekdays' : 'own', at: first.at };
 }
 
-export function autonomyText(bot: BotView): string {
-  return { folderOnly: 'Folder only', askBefore: 'Ask before acting', fullAccess: 'Full access' }[bot.effectiveAutonomy];
+export function triggersFor({ rhythm, at }: Timing, current: BotTriggers): BotTriggers {
+  if (rhythm === 'own') return current;
+  if (rhythm === 'asked') return { manual: true, schedules: [] };
+  const schedule: BotSchedule = rhythm === 'daily' ? { kind: 'daily', at } : rhythm === 'weekdays' ? { kind: 'weekdays', days: WORK_WEEK, at } : { kind: 'every', hours: 1 };
+  return { manual: current.manual, schedules: [schedule] };
+}
+
+export function clockText(at: number): string {
+  return clock(at);
+}
+
+export function readClock(text: string): number | null {
+  const found = /^\s*(\d{1,2})(?:[:.h](\d{2}))?\s*(am|pm)?\s*$/i.exec(text);
+  if (!found) return null;
+  const hour = Number(found[1]);
+  const half = found[3]?.toLowerCase();
+  if (half && (hour < 1 || hour > 12)) return null;
+  const at = (half ? (hour % 12) + (half === 'pm' ? 12 : 0) : hour) * MINUTES_PER_HOUR + Number(found[2] || 0);
+  return at < DAY_MINUTES && Number(found[2] || 0) < MINUTES_PER_HOUR ? at : null;
+}
+
+export function removeBotAsk(bot: BotView): Ask {
+  return { title: `Remove ${bot.name}?`, text: 'It stops working and goes away with everything it did.', action: 'Remove' };
+}
+
+export function autonomyText(bot: Pick<BotView, 'effectiveAutonomy'>): string {
+  return { folderOnly: 'Works only inside its folder', askBefore: 'Asks you before it acts', fullAccess: 'Does everything without asking' }[bot.effectiveAutonomy];
 }
 
 export function thinkingIn(messages: BotMessage[] | null): boolean {
@@ -442,6 +490,18 @@ export class BotsFeed {
     this.refresher = setTimeout(() => this.request(), BOTS_REFRESH_MS);
   }
 
+  update(id: number, bot: BotDraftBody): void {
+    this.link.send({ type: 'updateBot', id, bot });
+    this.clearRefresher();
+    this.refresher = setTimeout(() => this.request(), BOTS_REFRESH_MS);
+  }
+
+  remove(id: number): void {
+    this.link.send({ type: 'deleteBot', id });
+    this.clearRefresher();
+    this.refresher = setTimeout(() => this.request(), BOTS_REFRESH_MS);
+  }
+
   turnWebhookOff(id: number): void {
     this.link.send(webhookOffMessage(id));
     this.clearRefresher();
@@ -468,11 +528,12 @@ export class BotsFeed {
     this.startDraftWait();
   }
 
-  saveDraft(): void {
+  saveDraft(folder?: string): void {
     const { draft, bots } = this.store.get();
     if (!draft) return;
+    const body = folder ? { ...draft.draft, folder } : draft.draft;
     const seed = Array.from({ length: SEED_LENGTH }, () => SEED_CHARS[Math.floor(Math.random() * SEED_CHARS.length)]).join('');
-    this.save(draft.draft, seed, null, bots);
+    this.save(body, seed, null, bots);
     this.store.patch({ draft: null });
   }
 

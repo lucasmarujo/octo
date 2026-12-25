@@ -25,7 +25,7 @@ use crate::store::Store;
 use crate::util::{lock, now_ms};
 
 pub const COMMAND: &str = "__pwa";
-pub const VERSION: u32 = 49;
+pub const VERSION: u32 = 50;
 pub const DEFAULT_PORT: u16 = 7470;
 pub const STALE_AFTER_MS: u64 = 15_000;
 pub const LINK_KEY: &str = "k";
@@ -623,7 +623,8 @@ mod tests {
             (saved, false),
             "a saved tunnel is reused, so its link never changes and the phones are not told it moved"
         );
-        let notified = crate::pwa::protocol::Push { token: "ExponentPushToken[abc]".into(), device: "d1".into() };
+        let notified =
+            crate::pwa::protocol::Push { token: "ExponentPushToken[abc]".into(), device: "d1".into(), alerts: None };
         push::register(&home, Some("c1"), Some(&notified));
         assert_eq!(push::phones(&home).len(), 1);
         forget_phones(&home).unwrap();

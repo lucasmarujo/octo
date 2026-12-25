@@ -160,6 +160,8 @@ pub struct Asking {
     pub chat: bool,
     pub session: String,
     pub asked: Vec<Asked>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
 }
 
 impl Asking {
@@ -1048,6 +1050,7 @@ pub struct DaySpend {
 }
 
 pub type SpentToday = HashMap<u64, DaySpend>;
+pub type SpentMonth = HashMap<u64, DaySpend>;
 
 type LedgerStamp = (Option<SystemTime>, u64);
 type DayCounts = HashMap<u64, HashMap<String, Counts>>;
@@ -1055,6 +1058,32 @@ type DayCounts = HashMap<u64, HashMap<String, Counts>>;
 type DayLedger = (LedgerStamp, String, DayCounts);
 
 static DAY_LEDGERS: OnceLock<Mutex<HashMap<PathBuf, DayLedger>>> = OnceLock::new();
+static EARLIER_DAYS: OnceLock<Mutex<HashMap<PathBuf, (String, DayCounts)>>> = OnceLock::new();
+
+fn count_line(counts: &mut DayCounts, line: &spend::Line) {
+    let Some(bot) = line.bot.as_deref().and_then(|bot| bot.parse::<u64>().ok()) else { return };
+    counts.entry(bot).or_default().entry(line.model.clone()).or_default().add(&line.counts);
+}
+
+fn earlier_days(home: &Home, (year, month, day): (i64, u32, u32)) -> DayCounts {
+    if day <= 1 {
+        return DayCounts::new();
+    }
+    let key = home.spend_dir();
+    let yesterday = format!("{year:04}-{month:02}-{:02}", day - 1);
+    let cache = EARLIER_DAYS.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Some((cached, counts)) = lock(cache).get(&key)
+        && *cached == yesterday
+    {
+        return counts.clone();
+    }
+    let mut counts = DayCounts::new();
+    if spend::read(home, &format!("{year:04}-{month:02}-01"), &yesterday, |line| count_line(&mut counts, line)).is_ok()
+    {
+        lock(cache).insert(key, (yesterday, counts.clone()));
+    }
+    counts
+}
 
 fn day_counts(home: &Home, today: &str) -> DayCounts {
     let key = home.spend_dir();
@@ -1067,27 +1096,35 @@ fn day_counts(home: &Home, today: &str) -> DayCounts {
         return counts.clone();
     }
     let mut counts: DayCounts = HashMap::new();
-    let _ = spend::read_day(home, today, |line| {
-        let Some(bot) = line.bot.as_deref().and_then(|bot| bot.parse::<u64>().ok()) else { return };
-        counts.entry(bot).or_default().entry(line.model.clone()).or_default().add(&line.counts);
-    });
+    let _ = spend::read_day(home, today, |line| count_line(&mut counts, line));
     lock(cache).insert(key, (stamp, today.to_string(), counts.clone()));
     counts
 }
 
 pub fn spent_today(home: &Home, ids: &[u64], now: u64, offset: Offset) -> SpentToday {
-    let mut spent: SpentToday = HashMap::new();
     if ids.is_empty() {
-        return spent;
+        return SpentToday::new();
     }
     let (year, month, day) = civil_date_from_ms(now.saturating_add_signed(offset(now)));
     let today = format!("{year:04}-{month:02}-{day:02}");
+    priced(home, ids, &[day_counts(home, &today)])
+}
+
+pub fn spent_this_month(home: &Home, ids: &[u64], now: u64, offset: Offset) -> SpentMonth {
+    if ids.is_empty() {
+        return SpentMonth::new();
+    }
+    let (year, month, day) = civil_date_from_ms(now.saturating_add_signed(offset(now)));
+    let today = format!("{year:04}-{month:02}-{day:02}");
+    priced(home, ids, &[earlier_days(home, (year, month, day)), day_counts(home, &today)])
+}
+
+fn priced(home: &Home, ids: &[u64], ledgers: &[DayCounts]) -> HashMap<u64, DaySpend> {
     let prices = Prices::load(home);
-    let counts = day_counts(home, &today);
+    let mut spent: HashMap<u64, DaySpend> = HashMap::new();
     for id in ids {
-        let Some(models) = counts.get(id) else { continue };
-        let total = spent.entry(*id).or_default();
-        for (model, tokens) in models {
+        for (model, tokens) in ledgers.iter().filter_map(|counts| counts.get(id)).flatten() {
+            let total = spent.entry(*id).or_default();
             match prices.cost(model, tokens) {
                 Some(cost) => total.cost = total.cost.saturating_add(cost.total()),
                 None => total.unpriced |= tokens != &Counts::default(),
@@ -1369,7 +1406,7 @@ mod tests {
         let plain = bots.add(&draft("Plain"), NOON, &utc).unwrap();
         bots.claim_now(plain, NOON, &HashMap::new()).unwrap();
         assert!(bots.settle(NOON + routines::START_LIMIT_MS + 1, &HashMap::new()).is_empty(), "a turn takes minutes");
-        let asking = Asking { at: NOON, chat: false, session: "s".into(), asked: Vec::new() };
+        let asking = Asking { at: NOON, chat: false, session: "s".into(), asked: Vec::new(), folder: None };
         bots.set_asking(plain, Some(asking)).unwrap();
         assert!(bots.settle(NOON + botrun::STALE_AFTER_MS + 1, &HashMap::new()).is_empty(), "it waits for the user");
         bots.set_asking(plain, None).unwrap();

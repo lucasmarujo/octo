@@ -351,6 +351,7 @@ mod tests {
             tokens: Default::default(),
             profile: None,
             access: None,
+            left: false,
         }
     }
 

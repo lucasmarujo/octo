@@ -1,8 +1,9 @@
 import { AppState } from 'react-native';
 
+import type { Ask } from './agents';
 import { atLeast } from './chat';
 import type { DeviceLink } from './link';
-import type { BridgeMsg, CatalogEntry, ConnectionView, PhoneMsg } from './protocol';
+import type { BotView, BridgeMsg, CatalogEntry, ConnectionView, PhoneMsg } from './protocol';
 import { Store } from './store';
 
 export type ConnectorsStatus = 'loading' | 'ready' | 'error';
@@ -89,6 +90,15 @@ export function entryLine(connections: ConnectionView[] | null): string {
   const waiting = needsLogin(connections).length;
   const working = `${workingCount(connections)} working`;
   return waiting ? `${working} · ${waiting} needs login` : working;
+}
+
+export function usersOf(id: string, bots: BotView[] | null): number | null {
+  if (!bots || (bots.length && !bots.some(bot => Array.isArray(bot.connectors)))) return null;
+  return bots.filter(bot => bot.connectors?.includes(id)).length;
+}
+
+export function disconnectAsk(connection: Pick<ConnectionView, 'name'>): Ask {
+  return { title: `Disconnect ${connection.name}?`, text: 'Bots stop using it and its saved login is removed from your computer.', action: 'Disconnect' };
 }
 
 export function hostOf(url: string): string {

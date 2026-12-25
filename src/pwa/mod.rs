@@ -2,6 +2,7 @@ pub mod actions;
 pub mod assets;
 pub mod bridge;
 pub mod cloudflared;
+pub mod conversation;
 pub mod crypto;
 pub mod follow;
 pub mod hook;

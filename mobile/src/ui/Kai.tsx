@@ -4,7 +4,7 @@ import { Animated, View } from 'react-native';
 
 import type { Mood } from '../core/model';
 import { steps } from '../theme/motion';
-import { useReduced } from '../theme/ThemeContext';
+import { useMoving } from './active';
 
 type Strip = {
   source: ImageSourcePropType;
@@ -28,18 +28,18 @@ type Props = {
 };
 
 export function Kai({ mood, size, style }: Props) {
-  const reduced = useReduced();
+  const moving = useMoving();
   const progress = useRef(new Animated.Value(0)).current;
   const strip = STRIPS[mood];
 
   useEffect(() => {
     progress.setValue(0);
-    if (reduced) return undefined;
+    if (!moving) return undefined;
     const pass = Animated.timing(progress, { toValue: 1, duration: strip.ms, easing: steps(strip.frames), useNativeDriver: true });
     const motion = strip.loop ? Animated.loop(pass) : pass;
     motion.start();
     return () => motion.stop();
-  }, [progress, reduced, strip]);
+  }, [progress, moving, strip]);
 
   const translateX = progress.interpolate({ inputRange: [0, 1], outputRange: [0, -size * (strip.frames - 1)] });
   return (

@@ -5,6 +5,7 @@ import { attentionOf, Links, STALE_AFTER_MS } from '../src/core/links';
 import type { AgentView, Overview } from '../src/core/protocol';
 import { OUTDATED, REPLACED, UNPAIRED } from '../src/core/protocol';
 import { latestMoves, movedTarget, push, pushTarget, shown } from '../src/core/push';
+import { changeSettings, settings } from '../src/core/settings';
 
 jest.mock('../src/core/storage', () => ({ load: jest.fn(async () => null), save: jest.fn(async () => {}) }));
 
@@ -277,6 +278,12 @@ describe('what deserves the attention of the user', () => {
     ]);
     expect(attentionOf('home', null, after)).toEqual([]);
   });
+
+  it('stays quiet when a step of a flow finishes, but not when it needs an answer', () => {
+    const at = (state: AgentView['state']) => ({ agents: [{ id: 1, state, kind: 'claude', flow: 7 } as AgentView] }) as Overview;
+    expect(attentionOf('home', at('working'), at('done'))).toEqual([]);
+    expect(attentionOf('home', at('working'), at('paused')).map(item => item.kind)).toEqual(['needs']);
+  });
 });
 
 describe('the notifications of the phone', () => {
@@ -296,11 +303,14 @@ describe('the notifications of the phone', () => {
     push.set({ known: true, token: 'ExponentPushToken[abc]' });
     expect(pushes()).toEqual([
       ['home', undefined],
-      ['home', { token: 'ExponentPushToken[abc]', device: 'home' }],
+      ['home', { token: 'ExponentPushToken[abc]', device: 'home', alerts: settings.get().alerts }],
     ]);
     devices.set([...devices.get(), { id: 'work', url: 'https://work', key: KEY, name: 'work', addedAt: 0, prefs: { who: null, worktree: false, bypass: false } }]);
     ready();
-    expect(pushes().filter(([device]) => device === 'work')).toEqual([['work', { token: 'ExponentPushToken[abc]', device: 'work' }]]);
+    expect(pushes().filter(([device]) => device === 'work')).toEqual([['work', { token: 'ExponentPushToken[abc]', device: 'work', alerts: settings.get().alerts }]]);
+    const alerts = { ...settings.get().alerts, finished: false };
+    changeSettings({ alerts });
+    expect(pushes().at(-1)?.[1].alerts).toEqual(alerts);
     links.shut();
     devices.set([]);
   });

@@ -18,6 +18,7 @@ export type Device = {
   name: string;
   addedAt: number;
   prefs: DevicePrefs;
+  seenAt?: number;
 };
 
 export type Paired = {
@@ -56,6 +57,7 @@ export function readDevices(saved: unknown): Device[] {
     name: typeof entry.name === 'string' && entry.name ? entry.name : hostOf(entry.url),
     addedAt: Number(entry.addedAt) || 0,
     prefs: { ...PREFS, ...(entry.prefs || {}) },
+    ...(Number(entry.seenAt) ? { seenAt: Number(entry.seenAt) } : {}),
   }));
 }
 
@@ -102,12 +104,12 @@ export function forgetDevice(id: string): void {
   keep(devices.get().filter(device => device.id !== id));
 }
 
-export function changeDevice(id: string, part: Partial<Pick<Device, 'name' | 'prefs' | 'url'>>): void {
+export function changeDevice(id: string, part: Partial<Pick<Device, 'name' | 'prefs' | 'url' | 'seenAt'>>): void {
   const list = devices.get();
   const known = list.find(device => device.id === id);
   if (!known) return;
   const next = { ...known, ...part, url: part.url || known.url };
-  if (next.name === known.name && next.prefs === known.prefs && next.url === known.url) return;
+  if (next.name === known.name && next.prefs === known.prefs && next.url === known.url && next.seenAt === known.seenAt) return;
   keep(list.map(device => (device.id === id ? next : device)));
 }
 

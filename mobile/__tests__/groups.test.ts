@@ -1,11 +1,11 @@
 import { BotsFeed } from '../src/core/bots';
 import {
+  mentionParts,
+  teamLine,
   canSayGroup,
   groupFace,
-  groupLine,
   groupSayMessage,
   insertMention,
-  membersOf,
   mentionOptions,
   mentionQuery,
   messageMood,
@@ -84,10 +84,17 @@ describe('the groups of the list', () => {
     expect(visibleGroups(null)).toEqual([]);
   });
 
-  it('describes the members and the lead', () => {
-    expect(groupLine(group(), members)).toBe('2 bots · lead Ann');
-    expect(groupLine(group({ members: [1], lead: null }), members)).toBe('1 bot');
-    expect(membersOf(group({ members: [2, 9, 1] }), members).map(item => item.id)).toEqual([2, 1]);
+  it('names the members, or says the team is at work', () => {
+    const members = [bot(1, 'Ann'), bot(2, 'Bob')];
+    expect(teamLine(group({ members: [1, 2], working: [] }), members)).toBe('Ann and Bob');
+    expect(teamLine(group({ members: [1], working: [] }), members)).toBe('Ann');
+    expect(teamLine(group({ members: [], working: [] }), members)).toBe('No one in it yet');
+    expect(teamLine(group({ working: [2] }), members)).toBe('Working now');
+  });
+
+  it('finds the names said in a message, the longest first', () => {
+    expect(mentionParts('@Ann Lee and @ann, ask @everyone', ['Ann', 'Ann Lee']).filter(part => part.mention).map(part => part.text)).toEqual(['@Ann Lee', '@ann', '@everyone']);
+    expect(mentionParts('me@ann.dev', ['Bob'])).toEqual([{ text: 'me@ann.dev', mention: false }]);
   });
 
   it('reads the replies of the bridge and builds what the phone says', () => {

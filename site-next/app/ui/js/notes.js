@@ -7,8 +7,8 @@ const SEEN_KEY = 'octo.notesSeen';
 
 export const NOTES = [
   {
-    version: '0.2.80',
-    date: '2026-12-23',
+    version: '0.2.81',
+    date: '2026-12-25',
     en: [
       'The mouse side buttons step back and forward through the overview, the pages and the agents you opened, skipping any that were closed.',
       'The short messages can sit at the bottom of the window instead of the top, so they stop covering the buttons up there. Settings › Appearance › Toast position.',
@@ -16,6 +16,26 @@ export const NOTES = [
     'pt-BR': [
       'Os botões laterais do mouse voltam e avançam pela visão geral, pelas páginas e pelos agentes que você abriu, pulando os que foram fechados.',
       'As mensagens curtas podem ficar embaixo da janela em vez de em cima, para não cobrir os botões de lá. Configurações › Aparência › Posição dos avisos.',
+    ],
+  },
+  {
+    version: '0.2.80',
+    date: '2026-12-24',
+    en: [
+      'Claude and Codex agents open as a chat or as the terminal: flip between UI and CLI at any time, it is the same live agent.',
+      'Permission requests show as a card in the chat, and older messages load as you scroll up.',
+      'Subagents sit in a row above the chat, one tap away from their own conversation, even after they finish.',
+      'The Map tab draws what an agent is doing: its subagents, the files it read and changed, and the merge.',
+      'Flows: draw the steps and Octo runs them, with agents, bots, tests, conditions, your approval and the merge.',
+      'Flows go back when a test fails, stop at your loop and spending limits, run on a schedule and pick up after a restart.',
+    ],
+    'pt-BR': [
+      'Agentes Claude e Codex abrem como conversa ou como terminal: troque entre UI e CLI quando quiser, é o mesmo agente vivo.',
+      'Pedidos de permissão aparecem como um cartão na conversa, e mensagens antigas carregam ao rolar para cima.',
+      'Os subagentes ficam em uma linha acima da conversa, a um toque da conversa de cada um, mesmo depois de terminarem.',
+      'A aba Mapa desenha o que o agente está fazendo: os subagentes, os arquivos que leu e mudou, e o merge.',
+      'Fluxos: desenhe os passos e o Octo executa, com agentes, bots, testes, condições, a sua aprovação e o merge.',
+      'Os fluxos voltam quando um teste falha, param nos seus limites de voltas e de gasto, rodam com horário marcado e continuam depois de reiniciar.',
     ],
   },
   {

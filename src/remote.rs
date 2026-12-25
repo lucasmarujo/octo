@@ -196,7 +196,7 @@ enum Heard {
 struct Shared {
     status: Status,
     welcome: Option<Vec<u8>>,
-    state: Option<Vec<u8>>,
+    state: Option<(Vec<u8>, Instant)>,
     usage: Option<Vec<u8>>,
     window: Option<Box<dyn Outbox + Send>>,
 }
@@ -240,7 +240,7 @@ impl Shared {
                 self.status.agents = agents.len();
                 self.status.working = agents.iter().filter(|agent| agent.starting || agent.state == WORKING).count();
                 self.status.waiting = agents.iter().filter(|agent| !agent.starting && agent.state == PAUSED).count();
-                self.state = Some(plain.to_vec());
+                self.state = Some((plain.to_vec(), Instant::now()));
             }
             Heard::Usage => self.usage = Some(plain.to_vec()),
             Heard::Other => {}
@@ -250,10 +250,18 @@ impl Shared {
 
     fn replay(&mut self) {
         self.announce();
-        for kept in [self.welcome.clone(), self.state.clone(), self.usage.clone()].into_iter().flatten() {
+        let state = self.state.as_ref().map(|(state, heard)| aged(state, heard.elapsed()));
+        for kept in [self.welcome.clone(), state, self.usage.clone()].into_iter().flatten() {
             self.show(&kept);
         }
     }
+}
+
+fn aged(state: &[u8], since: Duration) -> Vec<u8> {
+    let mut message = serde_json::from_slice::<serde_json::Value>(state).unwrap_or_default();
+    let Some(now) = message.get("now").and_then(serde_json::Value::as_u64) else { return state.to_vec() };
+    message["now"] = now.saturating_add(u64::try_from(since.as_millis()).unwrap_or(u64::MAX)).into();
+    serde_json::to_vec(&message).unwrap_or_else(|_| state.to_vec())
 }
 
 pub type Target = (Address, Secret);
@@ -734,6 +742,14 @@ pub(crate) mod tests {
         assert!(parse_link(&format!("http://127.0.0.1:7470/#k={key}")).is_some());
         assert!(parse_link(&format!("http://localhost:7470/#k={key}")).is_some());
         assert!(parse_link(&format!("http://[::1]:7470/#k={key}")).is_some());
+    }
+
+    #[test]
+    fn a_state_shown_again_later_tells_the_time_it_is_now() {
+        let kept = br#"{"type":"state","now":1000,"agents":[]}"#;
+        let shown: serde_json::Value = serde_json::from_slice(&aged(kept, Duration::from_secs(60))).unwrap();
+        assert_eq!(shown, serde_json::json!({ "type": "state", "now": 61_000, "agents": [] }));
+        assert_eq!(aged(b"not json", Duration::ZERO), b"not json");
     }
 
     #[test]

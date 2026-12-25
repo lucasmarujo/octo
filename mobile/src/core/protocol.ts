@@ -1,4 +1,5 @@
 import { wire } from './pairing';
+import type { AlertPrefs } from './settings';
 
 export const { UNPAIRED, OUTDATED, REPLACED } = wire;
 
@@ -8,11 +9,39 @@ export type TestState = 'running' | 'passed' | 'failed' | 'untrusted';
 export type Tone = 'info' | 'success' | 'warn' | 'error';
 export type Run = [text: string, fg: number, bg: number, flags: number];
 
+export type SubagentState = 'working' | 'done' | 'stopped';
+
 export type SubagentView = {
+  id?: string;
+  call?: string;
+  state?: SubagentState;
   role: string;
   description: string;
   activity: string;
+  result?: string;
   startedAt: number;
+  endedAt?: number | null;
+};
+
+export type AskRole = 'allow' | 'always' | 'deny' | 'write' | 'other';
+
+export type AskChoice = {
+  key: string;
+  label: string;
+  description?: string;
+  role: AskRole;
+};
+
+export type AskView = {
+  id: string;
+  question: string;
+  context: string[];
+  options: AskChoice[];
+  tool?: string | null;
+  detail?: string;
+  body?: string[];
+  insertions: number;
+  deletions: number;
 };
 
 export type ChangeCount = {
@@ -53,6 +82,8 @@ export type AgentView = {
   queue?: QueuedView[];
   race?: number | null;
   profile?: ProfileLink | null;
+  left?: boolean;
+  flow?: number;
 };
 
 export type ProfileLink = {
@@ -96,6 +127,21 @@ export type Overview = {
   follows?: FollowView[];
   mutes?: MuteRule[];
   quiet?: AlertKind[];
+  flows?: FlowSummary[];
+};
+
+export type FlowRunState = 'running' | 'done' | 'failed' | 'stopped';
+
+export type FlowSummary = {
+  id: number;
+  name: string;
+  run: { id: number; state: FlowRunState; asking?: number | null; interrupted?: boolean } | null;
+};
+
+export type FlowBlock = {
+  id: number;
+  name: string;
+  question?: string;
 };
 
 export type AlertKind = 'requests' | 'finished' | 'failures';
@@ -171,6 +217,7 @@ export type Dir = {
   name: string;
   path: string;
   git: boolean;
+  folders?: number;
 };
 
 export type FolderHit = Dir & {
@@ -183,11 +230,16 @@ export type Preview = {
   lines: Run[][];
 };
 
+export type PatchLine = {
+  at: number;
+  text: string;
+};
+
 export type ChatItem =
-  | { kind: 'user'; text: string }
-  | { kind: 'text'; text: string }
-  | { kind: 'step'; id: string; tool: string; detail: string; body: string[] }
-  | { kind: 'result'; id: string; failed: boolean; summary: string; body: string[] };
+  | { kind: 'user'; text: string; at?: number }
+  | { kind: 'text'; text: string; at?: number }
+  | { kind: 'step'; id: string; tool: string; detail: string; body: string[]; at?: number }
+  | { kind: 'result'; id: string; failed: boolean; summary: string; body: string[]; patch?: PatchLine[]; at?: number };
 
 export type Mode = 'observe' | 'moderate' | 'bypass';
 export type DecisionStatus = 'deciding' | 'needsYou';
@@ -337,6 +389,12 @@ export type BotView = {
   instructions: string;
   agent: AgentKind;
   model?: string | null;
+  effort?: string | null;
+  memory?: boolean;
+  missed?: string;
+  connectors?: string[];
+  spentMonth?: number | null;
+  unpricedMonth?: boolean;
   folder: string;
   autonomy: BotAutonomy;
   effectiveAutonomy: BotAutonomy;
@@ -354,6 +412,8 @@ export type BotView = {
   lastRun?: number | null;
   running: boolean;
   waiting?: number | null;
+  asking?: string | null;
+  askedAt?: number | null;
   last?: BotRun | null;
   history: BotRun[];
 };
@@ -410,7 +470,12 @@ export type FoldersMsg = { type: 'folders'; seq: number; path: string; parent: s
 export type FolderSearchMsg = { type: 'folderSearch'; seq: number; root: string; query: string; hits: FolderHit[]; truncated: boolean };
 export type DiffMsg = { type: 'diff'; agent: number; branch: string; text: string; truncated: boolean };
 export type PeekMsg = { type: 'peek'; previews: Preview[] };
-export type ChatMsg = { type: 'chat'; agent: number; session: string | null; next: number; reset: boolean; items: ChatItem[] };
+export type ChatMsg = { type: 'chat'; agent: number; session: string | null; start?: number; next: number; reset: boolean; items: ChatItem[] };
+export type ChatBeforeMsg = { type: 'chatBefore'; agent: number; session: string; subagent?: string | null; before: number; start: number; items: ChatItem[] };
+export type SubagentsMsg = { type: 'subagents'; agent: number; subagents: SubagentView[] };
+export type SubagentChatMsg = { type: 'subagentChat'; agent: number; subagent: string; start: number; next: number; reset: boolean; steps: number; items: ChatItem[] };
+export type AskMsg = { type: 'ask'; agent: number; ask: AskView | null; menu: boolean };
+export type FlowMsg = { type: 'flow'; flow: { id: number; name: string; blocks: FlowBlock[] } };
 export type OrchestratorMsg = { type: 'orchestrator' } & OrchestratorView;
 export type OrchestratorInstructionsMsg = { type: 'orchestratorInstructions'; project: string | null; text: string; path: string };
 export type OrchestratorActivityMsg = { type: 'orchestratorActivity'; items: ActivityEntry[]; next: number | null };
@@ -455,7 +520,11 @@ export type ConnectorLoginMsg = { type: 'connectorLogin'; id: string; url: strin
 export type ConnectorTestMsg = { type: 'connectorTest'; id: string; tools: number };
 export type AttachedMsg = { type: 'attached'; seq: number; path: string | null; problem: string | null };
 
+export type FolderMadeMsg = { type: 'folderMade'; seq: number; path: string; problem: string | null };
+export type ProfileDraft = { name: string; agent: AgentKind; model?: string | null; effort?: string | null; instructions?: string };
+
 export type BridgeMsg =
+  | FolderMadeMsg
   | Welcome
   | StateMsg
   | UsageMsg
@@ -467,6 +536,11 @@ export type BridgeMsg =
   | DiffMsg
   | PeekMsg
   | ChatMsg
+  | ChatBeforeMsg
+  | SubagentsMsg
+  | SubagentChatMsg
+  | AskMsg
+  | FlowMsg
   | OrchestratorMsg
   | OrchestratorInstructionsMsg
   | OrchestratorActivityMsg
@@ -484,7 +558,7 @@ export type BridgeMsg =
   | TelegramMsg
   | AttachedMsg;
 
-export type PushTo = { token: string; device: string };
+export type PushTo = { token: string; device: string; alerts?: AlertPrefs };
 
 export type DeviceMsg = { type: 'device'; model: string | null; osVersion: string | null; standalone: boolean; client: string | null; push?: PushTo | null };
 
@@ -529,13 +603,26 @@ export type PhoneMsg =
   | { type: 'quiet'; kind: AlertKind; quiet: boolean }
   | StartMsg
   | { type: 'session'; name: string }
-  | { type: 'recover'; session: string }
+  | { type: 'recover'; session: string; agents?: number[] }
+  | { type: 'leaveLost'; agents: number[] }
+  | { type: 'flow'; id: number }
+  | { type: 'answerFlow'; id: number; block: number; allow: boolean; note: string }
+  | { type: 'restart'; agent: number }
   | { type: 'folders'; path: string; seq: number }
+  | { type: 'makeFolder'; parent: string; name: string; seq: number }
+  | { type: 'saveProfile'; profile: ProfileDraft }
+  | { type: 'deleteProfile'; id: number }
   | { type: 'folderSearch'; root: string; query: string; seq: number }
   | { type: 'diff'; agent: number }
   | { type: 'merge'; agent: number }
   | { type: 'peek'; agents: number[]; rows: number }
   | { type: 'chat'; agent: number; session: string | null; from: number }
+  | { type: 'chatBefore'; agent: number; session: string; subagent?: string; before: number }
+  | { type: 'subagents'; agent: number }
+  | { type: 'subagentChat'; agent: number; subagent: string; from: number }
+  | { type: 'ask'; agent: number }
+  | { type: 'answerAsk'; agent: number; ask: string; option?: string; text?: string }
+  | { type: 'interrupt'; agent: number }
   | AttachMsg
   | { type: 'spend'; days: number }
   | { type: 'orchestrator' }
@@ -551,6 +638,8 @@ export type PhoneMsg =
   | { type: 'draftFromTemplate'; template: string; folder: string; agent: AgentKind }
   | { type: 'draftFromSentence'; sentence: string; folder: string; agent: AgentKind }
   | { type: 'saveBot'; bot: BotDraftBody; off?: boolean }
+  | { type: 'updateBot'; id: number; bot: BotDraftBody }
+  | { type: 'deleteBot'; id: number }
   | { type: 'setBotAvatar'; id: number; seed?: string | null; color?: string | null }
   | { type: 'bot'; id: number }
   | { type: 'runBot' | 'pauseBot' | 'resumeBot' | 'approveBot' | 'denyBot' | 'botChatClear'; id: number }

@@ -36,6 +36,13 @@ const mascot: Mascot = require('../../../desktop/ui/js/mascot.js');
 export const { SILHOUETTES, COLORS, FACES, mascotSvg, mascotPlayer, candidates, silhouetteOf, colorOf } = mascot;
 
 const FRAME_MS = 33;
+const SMALL_FRAME_MS = 66;
+const SMALL = 72;
+const BARE_ATTRIBUTES = / data-[a-z]+(?=[ />])/g;
+
+export function readable(xml: string): string {
+  return xml.replace(BARE_ATTRIBUTES, '');
+}
 
 export type Playback = {
   setMood(mood: MascotMood): void;
@@ -58,7 +65,7 @@ export function playMascot(bot: MascotBot, mood: MascotMood, size: number, onFra
   };
   const play = () => {
     if (timer || still || stopped || !active) return;
-    timer = setInterval(() => onFrame(player.markup(elapsed(), size)), FRAME_MS);
+    timer = setInterval(() => onFrame(readable(player.markup(elapsed(), size))), size < SMALL ? SMALL_FRAME_MS : FRAME_MS);
   };
   const hold = (reduced: boolean) => {
     still = reduced;

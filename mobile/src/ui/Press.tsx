@@ -1,8 +1,11 @@
-import React, { useRef, useState } from 'react';
-import type { GestureResponderEvent, StyleProp, ViewStyle } from 'react-native';
-import { Animated, Pressable } from 'react-native';
+import React from 'react';
+import type { GestureResponderEvent, Insets, StyleProp, ViewStyle } from 'react-native';
+import { Pressable } from 'react-native';
+import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 
-import { EASE_OUT, EASE_SPRING, FAST_MS, PRESS_MS } from '../theme/motion';
+import type { Buzz } from '../core/haptics';
+import { buzz } from '../core/haptics';
+import { PRESSED_OPACITY, PRESSED_SCALE, SOFT_SCALE, springTo } from '../theme/motion';
 import { useReduced } from '../theme/ThemeContext';
 import { playPulse, PulseContext } from './Icon';
 
@@ -10,45 +13,56 @@ type Props = {
   onPress?: (event: GestureResponderEvent) => void;
   onLongPress?: () => void;
   style?: StyleProp<ViewStyle>;
-  held?: StyleProp<ViewStyle>;
   label?: string;
-  role?: 'button' | 'tab' | 'switch';
+  hint?: string;
+  role?: 'button' | 'tab' | 'switch' | 'radio' | 'link';
   selected?: boolean;
+  expanded?: boolean;
   disabled?: boolean;
+  soft?: boolean;
+  feel?: Buzz | null;
+  slop?: number | Insets;
   children?: React.ReactNode;
 };
 
-const PRESSED_SCALE = 0.97;
-const PRESSED_FILTER = [{ brightness: 0.88 }];
 const Touchable = Animated.createAnimatedComponent(Pressable);
 
-export function Press({ onPress, onLongPress, style, held, label, role = 'button', selected, disabled, children }: Props) {
-  const scale = useRef(new Animated.Value(1)).current;
-  const pulse = useRef(new Animated.Value(1)).current;
+export function Press({ onPress, onLongPress, style, label, hint, role = 'button', selected, expanded, disabled, soft = false, feel = 'tap', slop, children }: Props) {
+  const down = useSharedValue(0);
+  const pulse = useSharedValue(1);
   const reduced = useReduced();
-  const [down, setDown] = useState(false);
+  const small = soft ? SOFT_SCALE : PRESSED_SCALE;
 
   const pressIn = () => {
-    setDown(true);
     playPulse(pulse, reduced);
-    Animated.timing(scale, { toValue: PRESSED_SCALE, duration: PRESS_MS, easing: EASE_OUT, useNativeDriver: true }).start();
+    down.value = springTo(1, 'press', reduced);
   };
   const pressOut = () => {
-    setDown(false);
-    Animated.timing(scale, { toValue: 1, duration: FAST_MS, easing: EASE_SPRING, useNativeDriver: true }).start();
+    down.value = springTo(0, 'press', reduced);
   };
+  const press = (event: GestureResponderEvent) => {
+    if (feel) buzz(feel);
+    onPress?.(event);
+  };
+  const motion = useAnimatedStyle(() => ({
+    opacity: 1 - (1 - PRESSED_OPACITY) * down.value,
+    transform: [{ scale: reduced ? 1 : 1 - (1 - small) * down.value }],
+  }));
+  const state = role === 'switch' ? { checked: Boolean(selected), disabled } : { selected, disabled, expanded };
 
   return (
     <Touchable
-      onPress={onPress}
+      onPress={onPress ? press : undefined}
       onLongPress={onLongPress}
       onPressIn={pressIn}
       onPressOut={pressOut}
       disabled={disabled}
+      hitSlop={slop}
       accessibilityRole={role}
       accessibilityLabel={label}
-      accessibilityState={{ selected, disabled }}
-      style={[style, down && { filter: PRESSED_FILTER }, down && held, { transform: [{ scale }] }]}>
+      accessibilityHint={hint}
+      accessibilityState={state}
+      style={[style, motion]}>
       <PulseContext.Provider value={pulse}>{children}</PulseContext.Provider>
     </Touchable>
   );

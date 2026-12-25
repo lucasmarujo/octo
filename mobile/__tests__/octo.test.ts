@@ -1,19 +1,18 @@
 import {
+  dayTitle,
+  hourOf,
+  logDays,
+  logLine,
+  rememberText,
   ACTIVITY_MAX,
-  activityNote,
   activityPage,
   activityRequest,
   answerMessage,
   bypassAsk,
-  byWord,
   canSaveInstructions,
-  CHAT_CARDS,
-  chatCards,
   chatMessage,
   chatRows,
   clearChatMessage,
-  decisionItems,
-  decisionMeta,
   deciding,
   enableBypassConfirm,
   enabledMessage,
@@ -31,25 +30,19 @@ import {
   instructionsTooLong,
   mergeActivity,
   modeMessage,
-  moreCards,
   needsBypassConfirm,
   needsCount,
   needsYou,
   octoCapable,
   octoMood,
-  outcomeMark,
   projectBypassConfirm,
   projectModeMessage,
   projectRows,
   readView,
-  RECENT_MS,
-  sameRow,
   saveInstructionsMessage,
   saysText,
   secondaryChoices,
-  segments,
   settled,
-  shortAge,
   startChoice,
   suggestionAnswer,
   suggestionText,
@@ -184,9 +177,9 @@ describe('the orchestrator on the phone', () => {
     expect(needsCount({ ...busy, enabled: false })).toBe(0);
     expect(needsCount({ ...busy, online: false })).toBe(0);
     expect(needsCount(null)).toBe(0);
-    expect(entryLine(busy)).toEqual({ text: 'moderate · 2 need you', needs: 2 });
-    expect(entryLine(view({ decisions: [decision(1)], mode: 'bypass' }))).toEqual({ text: 'bypass · 1 needs you', needs: 1 });
-    expect(entryLine(view({ handledToday: 14 }))).toEqual({ text: 'moderate · 14 handled today', needs: 0 });
+    expect(entryLine(busy)).toEqual({ text: 'answer the easy ones · 2 need you', needs: 2 });
+    expect(entryLine(view({ decisions: [decision(1)], mode: 'bypass' }))).toEqual({ text: 'answer everything · 1 needs you', needs: 1 });
+    expect(entryLine(view({ handledToday: 14 }))).toEqual({ text: 'answer the easy ones · 14 handled today', needs: 0 });
     expect(entryLine(view({ enabled: false }))).toEqual({ text: 'Off · let it answer your agents', needs: 0 });
     expect(entryLine(view({ online: false, decisions: [decision(1)] }))).toEqual({ text: 'Open Octo on the computer', needs: 0 });
     expect(entryLine(null)).toEqual({ text: 'Asking the computer…', needs: 0 });
@@ -267,25 +260,10 @@ describe('the projects Octo looks after', () => {
     expect(says.get('quiet/one')).toBe('Nothing asked yet');
   });
 
-  it('draw the state of their agents as shares of one bar, and count them by column', () => {
+  it('count their agents by column', () => {
     expect(fleetCounts(agents)).toEqual({ total: 9, working: 5, needs: 1, done: 1, idle: 2 });
-    expect(segments({ total: 4, working: 2, needs: 1, done: 0, idle: 1 })).toEqual([
-      { column: 'working', share: 0.5 },
-      { column: 'needs', share: 0.25 },
-      { column: 'idle', share: 0.25 },
-    ]);
-    expect(segments({ total: 0, working: 0, needs: 0, done: 0, idle: 0 })).toEqual([]);
   });
 
-  it('are the same row until something shown in it changes', () => {
-    const [first] = projectRows(agents, current);
-    const [again] = projectRows(agents, current);
-    expect(again).not.toBe(first);
-    expect(sameRow(first, again)).toBe(true);
-    expect(sameRow(first, { ...again, handled: 32 })).toBe(false);
-    expect(sameRow(first, { ...again, says: { kind: 'needs', text: 'Another' } })).toBe(false);
-    expect(sameRow(first, { ...again, counts: { ...again.counts, working: 2 } })).toBe(false);
-  });
 });
 
 describe('the engines Octo thinks with', () => {
@@ -305,37 +283,13 @@ describe('the engines Octo thinks with', () => {
 });
 
 describe('the decisions waiting in Octo', () => {
-  it('list what needs the user, what Octo is judging and what it handled in the last ten minutes, with keys that never repeat', () => {
-    const current = view({ decisions: [decision(1), decision(2, { status: 'deciding' }), decision(3)], handled: [handled(5, { at: NOW - 1000 }), handled(4, { at: NOW - RECENT_MS + 1 }), handled(3, { at: NOW - RECENT_MS })] });
-    const items = decisionItems(current, NOW);
-    expect(items.map(item => item.key)).toEqual(['head:needs', 'needs:1', 'needs:3', 'head:deciding', 'deciding:2', 'head:handled', 'handled:5', 'handled:4']);
-    expect(items[0]).toEqual({ type: 'head', key: 'head:needs', text: 'Needs you', count: 2 });
-    expect(items[5]).toMatchObject({ text: 'Handled in the last 10 minutes', count: 2 });
-    expect(new Set(items.map(item => item.key)).size).toBe(items.length);
-    expect(decisionItems(view(), NOW)).toEqual([{ type: 'empty', key: 'empty' }]);
-    expect(decisionItems(view({ decisions: [decision(2, { status: 'deciding' })] }), NOW).map(item => item.type)).toEqual(['empty', 'head', 'deciding']);
-  });
-
-  it('show at most three cards inside the chat, and how many more wait in Decisions', () => {
-    const many = view({ decisions: [1, 2, 3, 4, 5].map(id => decision(id)).concat(decision(6, { status: 'deciding' })) });
-    expect(chatCards(many).map(entry => entry.id)).toEqual([1, 2, 3]);
-    expect(chatCards(many)).toHaveLength(CHAT_CARDS);
-    expect(moreCards(many)).toBe(2);
-    expect(moreCards(view({ decisions: [decision(1)] }))).toBe(0);
-  });
-
-  it('describe a decision by its project and agent, and its suggestion by what would be sent', () => {
-    expect(decisionMeta(decision(1, { tag: 'irreversible' }))).toBe('acme/web · claude');
-    expect(decisionMeta(decision(1, { project: '', kind: 'codex' }))).toBe('codex');
+  it('describe its suggestion by what would be sent', () => {
     expect(suggestionText(ANSWER)).toBe('No. Keep the table.');
     expect(suggestionText(PRESS)).toBe('Approve the plan');
     expect(suggestionText({ ...PRESS, summary: '' })).toBe('1 Enter');
     expect(suggestionText(null)).toBe('');
   });
 
-  it('age in one short unit', () => {
-    expect([0, 12_000, 4 * 60_000 + 12_000, 3 * 3_600_000, -5].map(shortAge)).toEqual(['0s', '12s', '4m', '3h', '0s']);
-  });
 });
 
 describe('what the phone tells Octo', () => {
@@ -419,8 +373,8 @@ describe('what the phone tells Octo', () => {
     expect(enableBypassConfirm(view({ enabled: false, mode: 'bypass' }))).toBe(true);
     expect(enableBypassConfirm(view({ enabled: true, mode: 'bypass' }))).toBe(false);
     expect(enableBypassConfirm(view({ enabled: false, mode: 'moderate' }))).toBe(false);
-    expect(bypassAsk(null)).toEqual({ title: 'Switch Octo to Bypass?', text: 'Octo will answer every question and allow everything on its own, with no block list and no limits. Nothing waits for you.', action: 'Use Bypass' });
-    expect(bypassAsk('acme/web').title).toBe('Run acme/web in Bypass?');
+    expect(bypassAsk(null)).toEqual({ title: 'Answer everything?', text: 'Octo will answer every question and allow everything by itself, with no limits. Nothing waits for you.', action: 'Yes, answer everything' });
+    expect(bypassAsk('acme/web').title).toBe('Answer everything in acme/web?');
   });
 });
 
@@ -449,14 +403,25 @@ describe('the activity of Octo', () => {
     expect(ACTIVITY_MAX).toBeGreaterThanOrEqual(500);
   });
 
-  it('marks how each question ended and who settled it', () => {
-    expect(outcomeMark(handled(1))).toEqual({ text: '✓', tone: 'green' });
-    expect(outcomeMark(handled(1, { outcome: 'denied' }))).toEqual({ text: '✕', tone: 'red' });
-    expect(outcomeMark(handled(1, { outcome: 'escalated' }))).toEqual({ text: '‖', tone: 'yellow' });
-    expect(outcomeMark(handled(1, { outcome: 'failed' }))).toEqual({ text: '!', tone: 'red' });
-    expect([handled(1, { by: 'octo' }), handled(1, { by: 'rule' }), handled(1, { by: 'you' })].map(byWord)).toEqual(['judgment', 'rule', 'you']);
-    expect(activityNote(handled(1, { mode: 'bypass', by: 'octo' }))).toBe('studio/game · bypass · judgment');
-    expect(activityNote(handled(1, { project: '' }))).toBe('moderate · rule');
+});
+
+describe('the days of Octo', () => {
+  const now = new Date(2026, 11, 9, 12, 0).getTime();
+
+  it('groups the log by day, in the order it came', () => {
+    const days = logDays([handled(3, { at: now }), handled(2, { at: now - 86_400_000 }), handled(1, { at: now - 86_400_000 })], now);
+    expect(days.map(day => [day.title, day.entries.length])).toEqual([['Today', 1], ['Yesterday', 2]]);
+    expect(dayTitle(new Date(2026, 10, 20).getTime(), now)).toBe('November 20');
+    expect(hourOf(new Date(2026, 11, 9, 9, 5).getTime())).toBe('9:05');
+  });
+
+  it('says what was done and who settled it', () => {
+    expect(logLine(handled(1, { summary: 'Allowed npm test', name: 'web', by: 'rule', outcome: 'answered' }))).toEqual({ title: 'Allowed npm test', text: 'web, by your rules' });
+    expect(logLine(handled(1, { name: 'web', outcome: 'escalated' }))).toEqual({ title: 'Left one for you', text: 'web' });
+  });
+
+  it('writes the rule of an answer to repeat', () => {
+    expect(rememberText(' Run it? ', ' Yes ')).toBe('When an agent asks "Run it?", answer: Yes');
   });
 });
 

@@ -1,9 +1,10 @@
 import React, { createContext, useContext, useMemo } from 'react';
 import { useColorScheme } from 'react-native';
 
+import { calm } from '../core/calm';
 import { DEFAULT_THEME, resolveTheme } from '../core/model';
 import { settings } from '../core/settings';
-import { useSelect } from '../core/store';
+import { useSelect, useStore } from '../core/store';
 import type { Theme } from './tokens';
 import { THEMES, tinted } from './tokens';
 
@@ -22,5 +23,6 @@ export function useTheme(): Theme {
 }
 
 export function useReduced(): boolean {
-  return useSelect(settings, state => state.reduced);
+  const chosen = useSelect(settings, state => state.reduced);
+  return useStore(calm) || chosen;
 }

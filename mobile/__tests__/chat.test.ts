@@ -1,11 +1,10 @@
 import type { Block } from '../src/core/chat';
-import { chatCapable, COLUMN_CHAR_PX, COLUMN_PADDING_PX, columnWidths, fold, lineKind, MAX_BLOCKS, MAX_COLUMN_PX, MAX_TABLE_ROWS, MIN_COLUMN_PX, pieces, running, spans, stepNote, stepTitle, unjoined } from '../src/core/chat';
+import { chatCapable, COLUMN_CHAR_PX, COLUMN_PADDING_PX, columnWidths, entries, fold, lineKind, MAX_BLOCKS, MAX_COLUMN_PX, MAX_TABLE_ROWS, MIN_COLUMN_PX, pieces, running, spans, stepNote, stepTitle, unjoined } from '../src/core/chat';
 import type { DevicePrefs } from '../src/core/devices';
 import type { Identity, Transport } from '../src/core/link';
 import { DeviceLink } from '../src/core/link';
 import type { AgentView, BridgeMsg, ChatItem, PhoneMsg } from '../src/core/protocol';
 import { CHAT_EVERY_MS, Workspace } from '../src/core/workspace';
-import { hiddenBy, overlap } from '../src/ui/keyboard';
 
 const IDENTITY: Identity = { agent: 'Octo/1.0.0', device: { type: 'device', model: 'Pixel 9', osVersion: '16', standalone: true, client: 'phone-1' } };
 const PREFS: DevicePrefs = { who: null, worktree: false, bypass: false };
@@ -53,6 +52,14 @@ describe('the conversation of an agent', () => {
     expect(second).toMatchObject({ steps: [{ id: 't2', outcome: null }, { id: 't3', outcome: null }] });
   });
 
+  it('says an interruption in one quiet line, which closes the turn like a message does', () => {
+    const cut: ChatItem = { kind: 'user', text: '[Request interrupted by user for tool use]' };
+    const blocks = fold([], [ASKED, READ, READ_DONE, cut, SAID]);
+    expect(blocks.map(block => block.type)).toEqual(['user', 'steps', 'interrupted', 'text']);
+    expect(entries(blocks, false).map(entry => entry.type)).toEqual(['user', 'steps', 'interrupted', 'text']);
+    expect(fold([], [{ kind: 'user', text: 'Why [Request interrupted by user]?' }])[0].type).toBe('user');
+  });
+
   it('settles a step when its result comes in a later page, without touching the page before', () => {
     const before = fold([], [ASKED, EDIT, RUN]);
     const after = fold(before, [{ kind: 'result', id: 't2', failed: false, summary: 'updated', body: [] }, { kind: 'result', id: 't3', failed: true, summary: 'error: test failed', body: ['error: test failed'] }, SAID]);
@@ -77,7 +84,7 @@ describe('the conversation of an agent', () => {
   });
 
   it('keeps the two dashes of a flag apart, which the font of the app would join into one', () => {
-    expect(unjoined('cargo test --test holder_e2e')).toBe('cargo test -\u2060-test holder_e2e');
+    expect(unjoined('cargo test --test holder_e2e')).toBe('cargo test -\u200a-test holder_e2e');
     expect(unjoined('ls -la')).toBe('ls -la');
   });
 
@@ -230,28 +237,16 @@ describe('asking the computer for the conversation', () => {
     workspace.dispose();
   });
 
-  it('opens on the conversation, shows the raw terminal on demand and interrupts with escape', () => {
+  it('interrupts an older computer with escape and a newer one by name', () => {
     const { workspace, sent } = setup('0.2.36');
     workspace.openAgent(7);
-    expect(workspace.store.get().raw).toBe(false);
-    workspace.showRaw(true);
-    expect(workspace.store.get().raw).toBe(true);
     workspace.interrupt();
     expect(sent[sent.length - 1]).toEqual({ type: 'keys', data: '\x1b' });
-    workspace.openAgent(7);
-    expect(workspace.store.get().raw).toBe(false);
     workspace.dispose();
-  });
-});
-
-describe('the room the keyboard takes', () => {
-  it('is what really sits over the app, whatever the system reports as its height', () => {
-    expect(overlap(844, 508)).toBe(336);
-    expect(overlap(844, 844)).toBe(0);
-    expect(overlap(844, 0)).toBe(0);
-    expect(hiddenBy({ height: 291, top: 508 }, 844, 34, 'ios')).toBe(336);
-    expect(hiddenBy({ height: 290, top: 0 }, 844, 48, 'android')).toBe(338);
-    expect(hiddenBy({ height: 290, top: 470 }, 844, 48, 'android')).toBe(374);
-    expect(hiddenBy(null, 844, 48, 'android')).toBe(0);
+    const newer = setup('0.2.80');
+    newer.workspace.openAgent(7);
+    newer.workspace.interrupt();
+    expect(newer.sent[newer.sent.length - 1]).toEqual({ type: 'interrupt', agent: 7 });
+    newer.workspace.dispose();
   });
 });

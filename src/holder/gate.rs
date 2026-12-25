@@ -144,7 +144,7 @@ fn finished(state: TestState, command: String, started: u64, code: Option<i32>) 
     TestReport { state, command, started_at_ms: started, finished_at_ms: Some(now_ms()), code }
 }
 
-fn spawn(command: &str, dir: &Path, log: &Path) -> io::Result<Child> {
+pub(crate) fn spawn(command: &str, dir: &Path, log: &Path) -> io::Result<Child> {
     let out = File::create(log)?;
     let err = out.try_clone()?;
     let mut cmd = shell_command(command);
@@ -169,7 +169,7 @@ pub(crate) fn shell_command(command: &str) -> Command {
     cmd
 }
 
-fn kill(pid: u32) {
+pub(crate) fn kill(pid: u32) {
     #[cfg(unix)]
     if let Ok(pid) = libc::pid_t::try_from(pid) {
         unsafe {
