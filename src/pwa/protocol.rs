@@ -32,6 +32,7 @@ use crate::templates::Template;
 use crate::tokens::{Breakdown, TokenView};
 use crate::trash;
 use crate::views::SavedView;
+use crate::worktree::RefKind;
 
 pub const VERSION: u32 = 2;
 
@@ -432,6 +433,8 @@ pub enum PhoneMsg {
     },
     Details {
         agent: AgentId,
+        #[serde(default)]
+        graph: bool,
     },
     Chat {
         agent: AgentId,
@@ -1363,6 +1366,26 @@ pub struct Details {
     pub test: Option<TestView>,
     #[serde(default)]
     pub commits: Option<Vec<CommitView>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub graph: Option<Vec<GraphCommitView>>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct GraphCommitView {
+    pub hash: String,
+    pub parents: Vec<String>,
+    pub subject: String,
+    pub author: String,
+    pub at: u64,
+    pub refs: Vec<RefView>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct RefView {
+    pub kind: RefKind,
+    pub name: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -1811,7 +1834,8 @@ mod tests {
             (r#"{"type":"profile","id":2}"#, PhoneMsg::Profile { id: 2 }),
             (r#"{"type":"scroll","lines":-3}"#, PhoneMsg::Scroll { lines: -3 }),
             (r#"{"type":"peek","agents":[2,5],"rows":6}"#, PhoneMsg::Peek { agents: vec![2, 5], rows: 6 }),
-            (r#"{"type":"details","agent":4}"#, PhoneMsg::Details { agent: 4 }),
+            (r#"{"type":"details","agent":4}"#, PhoneMsg::Details { agent: 4, graph: false }),
+            (r#"{"type":"details","agent":4,"graph":true}"#, PhoneMsg::Details { agent: 4, graph: true }),
             (
                 r#"{"type":"race","session":"s","cwd":"/w","race":"cc,codex fix"}"#,
                 PhoneMsg::Race {

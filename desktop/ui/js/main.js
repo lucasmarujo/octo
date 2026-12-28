@@ -160,7 +160,7 @@ function peek() {
 function askDetails() {
   if (!watching() || (state.detailsAt && Date.now() - state.detailsAt < PEEK_STALE_MS)) return;
   state.detailsAt = Date.now();
-  send({ type: 'details', agent: state.active });
+  send({ type: 'details', agent: state.active, graph: true });
 }
 
 function onDetails(details) {

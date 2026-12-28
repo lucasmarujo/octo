@@ -1109,7 +1109,7 @@ fn the_details_of_an_agent_and_its_restart_come_from_the_core() {
     let id = start_terminal(&fx, "details");
     let mut phone = Phone::pair(fx.port, &fx.secret);
     phone.overview_where(|overview| agent(overview, id).is_some_and(running));
-    phone.send(&PhoneMsg::Details { agent: id });
+    phone.send(&PhoneMsg::Details { agent: id, graph: true });
     let details = phone.until(|message| match message {
         BridgeMsg::Details(details) => Some(details),
         _ => None,
@@ -1361,7 +1361,7 @@ fn git_output(dir: &Path, args: &[&str]) -> String {
 }
 
 fn details_of(phone: &mut Phone, id: AgentId) -> Details {
-    phone.send(&PhoneMsg::Details { agent: id });
+    phone.send(&PhoneMsg::Details { agent: id, graph: true });
     phone.until(|message| match message {
         BridgeMsg::Details(details) if details.agent == id => Some(details),
         _ => None,
@@ -1390,6 +1390,9 @@ fn an_agent_outside_a_worktree_shows_diffs_and_commits_what_is_pending_in_its_fo
     assert_eq!(commits[0].hash, git_output(&repo, &["rev-parse", "--short", "HEAD"]));
     assert_eq!(commits[0].author, "orkai test");
     assert!(!commits[0].on_branch);
+    let graph = clean.graph.expect("and the graph of its branches");
+    assert_eq!((graph.len(), &graph[0].hash, graph[0].parents.len()), (1, &commits[0].hash, 0));
+    assert_eq!(graph[0].refs[0].name, git_output(&repo, &["branch", "--show-current"]));
 
     std::fs::write(repo.join("cart.js"), "one\ntwo\n").unwrap();
     std::fs::write(repo.join("tax.js"), "tax\n").unwrap();

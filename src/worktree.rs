@@ -10,7 +10,7 @@ use crate::launch;
 use crate::model::{AgentId, AgentRecord, Worktree};
 use crate::paths::{Home, create_private_dir, normalize_for_compare};
 use crate::project;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 pub const BRANCH_PREFIX: &str = "octo/";
 const LEGACY_BRANCH_PREFIX: &str = "orkai/";
@@ -19,6 +19,8 @@ pub const MAX_COUNTED_BYTES: u64 = 1024 * 1024;
 pub const MAX_DIFF_BYTES: usize = 4 * 1024 * 1024;
 pub const CHANGES_EVERY_MS: u64 = 10_000;
 pub const MAX_LOG_COMMITS: usize = 20;
+pub const MAX_GRAPH_COMMITS: usize = 60;
+pub const MAX_COMMIT_REFS: usize = 12;
 pub const MAX_COMMIT_FILES: usize = 50;
 const HEAD_REF_PREFIX: &str = "ref: refs/heads/";
 const GITDIR_PREFIX: &str = "gitdir:";
@@ -31,6 +33,7 @@ const AZURE_HOST: &str = "dev.azure.com";
 const AZURE_SSH_VERSION: &str = "v3/";
 const AZURE_REPO_SEGMENT: &str = "_git";
 const LOG_FORMAT: &str = "--format=%H%x1f%h%x1f%an%x1f%ct%x1f%s";
+const GRAPH_FORMAT: &str = "--format=%h%x1f%p%x1f%an%x1f%ct%x1f%D%x1f%s";
 const LOG_FIELD: char = '\u{1f}';
 const MS_PER_SECOND: u64 = 1000;
 const BRANCH_SLUG_MAX: usize = 40;
@@ -93,6 +96,31 @@ pub struct Commit {
     pub at_ms: u64,
     pub subject: String,
     pub on_branch: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(rename_all = "camelCase")]
+pub enum RefKind {
+    Head,
+    Branch,
+    Remote,
+    Tag,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CommitRef {
+    pub kind: RefKind,
+    pub name: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GraphCommit {
+    pub hash: String,
+    pub parents: Vec<String>,
+    pub author: String,
+    pub at_ms: u64,
+    pub refs: Vec<CommitRef>,
+    pub subject: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -406,6 +434,47 @@ fn parse_commit(record: &str, on_branch: &HashSet<String>) -> Option<Commit> {
         subject: subject.to_string(),
         on_branch: on_branch.contains(full),
     })
+}
+
+pub fn graph(dir: &Path) -> io::Result<Vec<GraphCommit>> {
+    let limit = format!("--max-count={MAX_GRAPH_COMMITS}");
+    let listed = run(
+        dir,
+        &["log", &limit, "-z", "--decorate=full", GRAPH_FORMAT, "--branches", "--remotes", "--tags", HEAD, "--"],
+    )?;
+    Ok(listed.split('\0').filter_map(parse_graph_commit).collect())
+}
+
+fn parse_graph_commit(record: &str) -> Option<GraphCommit> {
+    let mut fields = record.trim_start_matches('\n').splitn(6, LOG_FIELD);
+    let (hash, parents, author, at, refs, subject) =
+        (fields.next()?, fields.next()?, fields.next()?, fields.next()?, fields.next()?, fields.next()?);
+    let mut refs: Vec<CommitRef> = refs.split(", ").filter_map(parse_ref).collect();
+    refs.sort_by_key(|named| named.kind);
+    refs.truncate(MAX_COMMIT_REFS);
+    Some(GraphCommit {
+        hash: hash.to_string(),
+        parents: parents.split_whitespace().map(str::to_string).collect(),
+        author: author.to_string(),
+        at_ms: at.parse::<u64>().ok()?.saturating_mul(MS_PER_SECOND),
+        refs,
+        subject: subject.to_string(),
+    })
+}
+
+fn parse_ref(decoration: &str) -> Option<CommitRef> {
+    let (kind, name) = if let Some(name) = decoration.strip_prefix("HEAD -> refs/heads/") {
+        (RefKind::Head, name)
+    } else if decoration == HEAD {
+        (RefKind::Head, HEAD)
+    } else if let Some(name) = decoration.strip_prefix("tag: refs/tags/") {
+        (RefKind::Tag, name)
+    } else if let Some(name) = decoration.strip_prefix("refs/heads/") {
+        (RefKind::Branch, name)
+    } else {
+        (RefKind::Remote, decoration.strip_prefix("refs/remotes/").filter(|name| !name.ends_with("/HEAD"))?)
+    };
+    Some(CommitRef { kind, name: name.to_string() })
 }
 
 fn is_commit_hash(text: &str) -> bool {
@@ -1249,6 +1318,49 @@ mod tests {
 
     fn file(status: char, path: &str, renamed_from: Option<&str>) -> CommitFile {
         CommitFile { status, path: path.into(), renamed_from: renamed_from.map(str::to_string) }
+    }
+
+    #[test]
+    fn the_graph_shows_every_branch_with_its_parents_merges_and_names() {
+        let r = repo();
+        git_in(&r.repo, &["checkout", "-q", "-b", "feature/cart"]);
+        git_in(&r.repo, &["commit", "-q", "--allow-empty", "-m", "cart: one | two, three"]);
+        git_in(&r.repo, &["checkout", "-q", "main"]);
+        git_in(&r.repo, &["merge", "-q", "--no-ff", "--no-edit", "feature/cart"]);
+        git_in(&r.repo, &["tag", "v1"]);
+        git_in(&r.repo, &["checkout", "-q", "-b", "elsewhere"]);
+        git_in(&r.repo, &["commit", "-q", "--allow-empty", "-m", "not merged"]);
+        git_in(&r.repo, &["update-ref", "refs/remotes/origin/main", "main"]);
+        git_in(&r.repo, &["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"]);
+        git_in(&r.repo, &["checkout", "-q", "main"]);
+
+        let commits = graph(&r.repo.join("app")).unwrap();
+        assert_eq!(commits.len(), 4, "a branch that is not checked out is there too");
+        let find = |subject: &str| commits.iter().find(|commit| commit.subject.starts_with(subject)).unwrap();
+        let (init, cart, merge, away) = (find("init"), find("cart"), find("Merge"), find("not merged"));
+        assert_eq!(init.parents, Vec::<String>::new());
+        assert_eq!(cart.subject, "cart: one | two, three");
+        assert_eq!(cart.parents, std::slice::from_ref(&init.hash));
+        assert_eq!(merge.parents, [init.hash.clone(), cart.hash.clone()], "a merge has both sides");
+        assert_eq!(away.parents, std::slice::from_ref(&merge.hash));
+        let named = |kind, name: &str| CommitRef { kind, name: name.into() };
+        assert_eq!(cart.refs, [named(RefKind::Branch, "feature/cart")]);
+        assert_eq!(
+            merge.refs,
+            [named(RefKind::Head, "main"), named(RefKind::Remote, "origin/main"), named(RefKind::Tag, "v1")],
+            "the branch in use comes first and origin/HEAD, which only repeats origin/main, is left out"
+        );
+
+        git_in(&r.repo, &["checkout", "-q", "--detach"]);
+        let detached = graph(&r.repo).unwrap();
+        assert!(detached.iter().any(|commit| commit.refs.contains(&named(RefKind::Head, "HEAD"))));
+        many_empty_commits_on_main(&r.repo, MAX_GRAPH_COMMITS);
+        assert_eq!(graph(&r.repo).unwrap().len(), MAX_GRAPH_COMMITS, "only the latest commits are read");
+    }
+
+    fn many_empty_commits_on_main(repo: &Path, count: usize) {
+        git_in(repo, &["checkout", "-q", "main"]);
+        many_empty_commits(repo, count);
     }
 
     #[test]

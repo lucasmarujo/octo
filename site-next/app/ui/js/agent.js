@@ -1,8 +1,9 @@
 import { activeDevice } from './device.js';
-import { $, floating, h, svg } from './dom.js';
+import { $, floating, h, storage, svg } from './dom.js';
 import { ask, confirm } from './dialogs.js';
 import { CLI, DETAILS, MAP, UI, agentMode, agentPanel, chatCapable, conversationsCapable } from './agentmode.js';
 import { SPINNER, alive, compactCount, duration, freshTokens, glyph, kindColor, label, plural, shortModel } from './format.js';
+import { graphRows, lanesOf, rowSvg } from './commitgraph.js';
 import { hubText, t } from './i18n.js';
 import { ICON_BRANCH } from './icons.js';
 import { agents, now, state } from './state.js';
@@ -13,10 +14,16 @@ const ATTENTION = ['paused', 'done'];
 const TEST_SOURCE = '.orkai.json';
 const COMMIT_TIP_GAP = 10;
 const COMMIT_TIP_MARGIN = 8;
+const GRAPH_KEY = 'octo.commits';
+const GRAPH = 'graph';
+const BRANCH = 'branch';
+const GRAPH_ROWS = 20;
+const GRAPH_REFS = 2;
 
 export const restarts = new Set();
 const commitInfo = new Map();
 const linkedCommits = new Set();
+const wholeGraphs = new Set();
 let tipFor = null;
 
 export function nextAttention(skip) {
@@ -236,7 +243,8 @@ function commitTip(commit, loaded) {
     h('span', { class: 'commit-hash' }, commit.hash),
     h('span', { class: 'tip-meta' }, `${commit.author} · ${t('{time} ago', { time: duration(now() - commit.at) })}`),
   );
-  const subject = h('div', { class: 'tip-subject' }, commit.subject);
+  const names = commit.refs && commit.refs.length ? h('div', { class: 'tip-refs' }, ...commit.refs.map(refChip)) : null;
+  const subject = h('div', { class: 'tip-subject' }, commit.subject, names);
   if (!loaded) return [head, subject, h('div', { class: 'tip-note' }, t('Reading the files…'))];
   if (loaded.error) return [head, subject, h('div', { class: 'tip-note' }, t('Could not read this commit.'))];
   if (loaded.away) return [head, subject];
@@ -295,11 +303,70 @@ function openCommit(agent, commit) {
   });
 }
 
-function commitsSection(agent, commits) {
+function refChip(named) {
+  return h('span', { class: `commit-ref ref-${named.kind}` }, h('span', {}, named.name));
+}
+
+function refChips(refs) {
+  const shown = refs.slice(0, GRAPH_REFS).map(refChip);
+  return refs.length > GRAPH_REFS ? [...shown, h('span', { class: 'commit-ref' }, `+${refs.length - GRAPH_REFS}`)] : shown;
+}
+
+function repaintDetails(agent) {
+  hideCommitTip();
+  const [, body] = panelParts();
+  const info = state.details && state.details.agent === agent.id ? state.details : null;
+  body.replaceChildren(...details(agent, info));
+}
+
+function graphSection(agent, info) {
+  const pick = choices('commit-view', [[GRAPH, t('Graph')], [BRANCH, t('This branch')]], storage.get(GRAPH_KEY) === BRANCH ? BRANCH : GRAPH, (value) => {
+    storage.set(GRAPH_KEY, value);
+    repaintDetails(agent);
+  });
+  if (storage.get(GRAPH_KEY) === BRANCH) return commitsSection(agent, info.commits || [], pick);
+  const rows = graphRows(info.graph);
+  const count = wholeGraphs.has(agent.id) ? rows.length : GRAPH_ROWS;
+  const shown = rows.slice(0, count);
+  const lanes = lanesOf(shown);
+  return section(
+    t('Commits'),
+    pick,
+    h('div', { class: 'commits graph' }, ...shown.map((row, index) => {
+      const commit = info.graph[index];
+      const head = commit.refs.some((named) => named.kind === 'head');
+      return h(
+        'div',
+        {
+          class: ['commit', head ? 'on-branch' : '', linkedCommits.has(commitKey(agent, commit)) ? 'linked' : ''].filter(Boolean).join(' '),
+          dataset: { commit: commit.hash },
+          onmouseenter: () => showCommitTip(agent, commit),
+          onmouseleave: hideCommitTip,
+          onclick: () => openCommit(agent, commit),
+        },
+        h('span', { class: 'commit-lanes' }, svg(rowSvg(row, lanes, head))),
+        h('span', { class: 'commit-subject' }, commit.subject),
+        ...refChips(commit.refs),
+        h('span', { class: 'commit-time' }, duration(now() - commit.at)),
+      );
+    })),
+    rows.length > count
+      ? h('button', {
+        class: 'link-button small', type: 'button',
+        onclick: () => {
+          wholeGraphs.add(agent.id);
+          repaintDetails(agent);
+        },
+      }, t('{count} older commits', { count: rows.length - count }))
+      : null,
+  );
+}
+
+function commitsSection(agent, commits, pick = null) {
   const own = commits.filter((commit) => commit.onBranch).length;
   return section(
     t('Commits'),
-    agent.branch && own ? t('{count} on this branch', { count: own }) : null,
+    pick || (agent.branch && own ? t('{count} on this branch', { count: own }) : null),
     h('div', { class: 'commits' }, ...commits.map((commit) => {
       const classes = ['commit', commit.onBranch ? 'on-branch' : '', linkedCommits.has(commitKey(agent, commit)) ? 'linked' : ''];
       return h(
@@ -348,7 +415,8 @@ function testSection(agent, test) {
 function details(agent, info) {
   const parts = [subagentsSection(info ? info.subagents : [])];
   if (agent.branch || (info && info.changes)) parts.push(changesSection(agent, info));
-  if (info && info.commits) parts.push(commitsSection(agent, info.commits));
+  if (info && info.graph) parts.push(graphSection(agent, info));
+  else if (info && info.commits) parts.push(commitsSection(agent, info.commits));
   if (info && info.test) parts.push(testSection(agent, info.test));
   return parts;
 }

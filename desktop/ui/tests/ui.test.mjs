@@ -1429,7 +1429,7 @@ test('an agent outside a worktree shows what is pending in its folder and commit
 
 test('the agent panel lists the latest commits under its changes, like git log, marking the ones of its branch', () => {
   const source = readFileSync(join(REPO, 'desktop/ui/js/agent.js'), 'utf8');
-  assert.match(source, /parts\.push\(changesSection\(agent, info\)\);\n\s*if \(info && info\.commits\) parts\.push\(commitsSection\(agent, info\.commits\)\);/, 'right under the changes, for a worktree or a plain folder');
+  assert.match(source, /parts\.push\(changesSection\(agent, info\)\);\n\s*if \(info && info\.graph\) parts\.push\(graphSection\(agent, info\)\);\n\s*else if \(info && info\.commits\) parts\.push\(commitsSection\(agent, info\.commits\)\);/, 'right under the changes, and a device with an older Octo still lists them');
   const section = source.slice(source.indexOf('function commitsSection'), source.indexOf('\n}\n', source.indexOf('function commitsSection')));
   assert.match(section, /commits\.map\(\(commit\) =>/, 'in the order the core reads them, newest first');
   assert.match(section, /commit\.onBranch \? 'on-branch' : ''/);
@@ -1439,6 +1439,49 @@ test('the agent panel lists the latest commits under its changes, like git log, 
   assert.match(css, /\.commit\.on-branch \.commit-hash \{ color: var\(--color-accent\); \}/);
   assert.match(css, /\.commit-subject \{[^}]*text-overflow: ellipsis;/);
   assert.match(rust('src/worktree.rs'), /pub const MAX_LOG_COMMITS: usize = \d+;/, 'the core reads a bounded log');
+});
+
+test('the commit graph gives each branch a lane, opens one at a merge and joins them where they started', async () => {
+  const { graphRows, lanesOf, rowSvg, MAX_LANES, LANE_WIDTH } = await import('../js/commitgraph.js');
+  const commit = (hash, ...parents) => ({ hash, parents });
+  const line = graphRows([commit('c', 'b'), commit('b', 'a'), commit('a')]);
+  assert.deepEqual(line.map((row) => [row.column, row.width, row.color]), [[0, 1, 0], [0, 1, 0], [0, 1, 0]]);
+  assert.deepEqual(line[0].links, [{ kind: 'out', from: 0, to: 0, color: 0 }], 'nothing above the newest commit');
+  assert.deepEqual(line[2].links, [{ kind: 'in', from: 0, to: 0, color: 0 }], 'nothing below the first one');
+
+  const merged = graphRows([commit('m', 'b', 'f'), commit('f', 'a'), commit('b', 'a'), commit('a')]);
+  assert.ok(merged[0].merge);
+  assert.deepEqual(merged[0].links, [{ kind: 'out', from: 0, to: 0, color: 0 }, { kind: 'out', from: 0, to: 1, color: 1 }], 'a merge opens a lane for its other side');
+  assert.deepEqual(merged.map((row) => row.column), [0, 1, 0, 0]);
+  assert.deepEqual(merged[3].links, [{ kind: 'in', from: 0, to: 0, color: 0 }, { kind: 'in', from: 1, to: 0, color: 1 }], 'both sides meet where the branch started');
+  assert.equal(lanesOf(merged), 2);
+
+  const tips = graphRows([commit('x', 'a'), commit('y', 'a'), commit('a', 'z')]);
+  assert.equal(tips[1].column, 1, 'a branch nobody merged has its own lane');
+  assert.deepEqual(tips[2].links.filter((link) => link.kind === 'out'), [{ kind: 'out', from: 0, to: 0, color: 0 }], 'and only one goes on');
+  const known = graphRows([commit('p', 'q'), commit('m', 'b', 'q'), commit('q'), commit('b')]);
+  assert.deepEqual(known[1].links.at(-1), { kind: 'out', from: 1, to: 0, color: 0 }, 'a merge of a branch already drawn joins its lane');
+  assert.deepEqual(graphRows([]), []);
+
+  const wide = graphRows(Array.from({ length: 30 }, (_, index) => commit(`t${index}`, `u${index}`)));
+  assert.match(rowSvg(wide[29], lanesOf(wide), false), new RegExp(`^<svg width="${MAX_LANES * LANE_WIDTH}"`), 'many branches never push the text out of the panel');
+  assert.match(rowSvg(merged[0], 2, true), /<circle class="lane-0 merge head"/);
+});
+
+test('the panel asks for the graph, shows the names on it and can go back to the commits of the branch', async () => {
+  const { PT } = await import('../js/i18n.js');
+  assert.match(rust('desktop/ui/js/main.js'), /send\(\{ type: 'details', agent: state\.active, graph: true \}\);/);
+  const source = rust('desktop/ui/js/agent.js');
+  const section = source.slice(source.indexOf('function graphSection'), source.indexOf('\n}\n', source.indexOf('function graphSection')));
+  assert.match(section, /\[\[GRAPH, t\('Graph'\)\], \[BRANCH, t\('This branch'\)\]\]/);
+  assert.match(section, /\.\.\.refChips\(commit\.refs\)/);
+  assert.match(section, /rows\.slice\(0, count\)/, 'a long history starts short');
+  assert.match(section, /onmouseenter: \(\) => showCommitTip\(agent, commit\),\n\s*onmouseleave: hideCommitTip,\n\s*onclick: \(\) => openCommit\(agent, commit\),/, 'the same files on hover and web page on click');
+  assert.match(rust('src/worktree.rs'), /pub const MAX_GRAPH_COMMITS: usize = \d+;/, 'the core reads a bounded graph');
+  for (const text of ['Graph', 'This branch', '{count} older commits']) assert.ok(PT[text], text);
+  const css = rust('desktop/ui/styles.css');
+  assert.match(css, /\.commits\.graph \{ gap: 0; \}/, 'the lines are never cut between two rows');
+  for (let lane = 0; lane < 6; lane += 1) assert.ok(css.includes(`.lane-${lane} {`), `lane ${lane}`);
 });
 
 test('hovering a commit shows its files like VS Code and a click opens it on the web once it is on the remote', () => {
@@ -3838,6 +3881,9 @@ test('the expanded island keeps only compact usage rings beside its title', () =
     botBadge: (bots) => (bots.waiting.length ? badge : null),
     usageRings: (entries) => entries.length ? ring : null,
     systemMeters: () => meters,
+    view: { voice: {} },
+    voiceStart: () => 'mic',
+    voiceCommand() {},
   });
   const entry = { kind: 'codex', windows: [] };
   const children = activityHead({}, 'idle', 0, [entry], null, { waiting: [{ id: 1 }] });
@@ -3847,6 +3893,7 @@ test('the expanded island keeps only compact usage rings beside its title', () =
   assert.equal(title.children[0], meters, 'the CPU and the memory right after the name');
   assert.equal(title.children[1], ring);
   assert.deepEqual(children[2].children, [badge], 'a waiting bot shows beside the counts');
+  assert.equal(children[3], 'mic', 'the open island starts a dictation from its head');
   assert.doesNotMatch(page, /usageCard|island-usage-cards/);
   assert.equal(activityHead({}, 'idle', 0, [], null, { waiting: [] })[1].children[1], null);
   const css = readFileSync(join(REPO, 'desktop/ui/styles.css'), 'utf8');
@@ -3947,10 +3994,11 @@ test('the island is a page of its own that only asks the core for what the core 
   const core = rust('desktop/src/island.rs');
   const handlers = rust('desktop/src/link.rs').match(/generate_handler!\[([\s\S]*?)\]/)[1];
   const invoked = [...new Set([...page.matchAll(/invoke\('(\w+)'/g)].map(([, name]) => name))].sort();
-  assert.deepEqual(invoked, ['island_attach', 'island_bots', 'island_drag', 'island_layout', 'island_notch', 'island_open', 'island_shape', 'media_action', 'media_select', 'media_status']);
+  assert.deepEqual(invoked, ['island_attach', 'island_bots', 'island_drag', 'island_layout', 'island_notch', 'island_open', 'island_shape', 'media_action', 'media_select', 'media_status', 'transcribe_command', 'transcribe_status']);
   const media = rust('desktop/src/media.rs');
+  const modules = { media: [media, 'media'], transcribe: [rust('desktop/src/transcribe.rs'), 'transcribe'], island: [core, 'island'] };
   for (const name of invoked) {
-    const [file, module] = name.startsWith('media_') ? [media, 'media'] : [core, 'island'];
+    const [file, module] = modules[name.split('_')[0]];
     assert.match(file, new RegExp(`pub fn ${name}\\(`), name);
     assert.ok(handlers.includes(`${module}::${name}`), `${name} is registered`);
   }
@@ -3999,7 +4047,7 @@ test('the island still attaches and fits when its initial layout request fails',
   const calls = [];
   let layout;
   const context = {
-    applyStatic() {}, applyTheme() {}, onStorage() {}, render() {}, open() {}, initDrag() {}, fit() {}, tickTimes() {}, tickMedia() {}, onMessage() {}, onMedia() {},
+    applyStatic() {}, applyTheme() {}, onStorage() {}, render() {}, open() {}, initDrag() {}, fit() {}, tickTimes() {}, tickMedia() {}, onMessage() {}, onMedia() {}, askVoice() {},
     askBots: () => calls.push('bots'),
     watchSystemUsage: () => calls.push('system'),
     MutationObserver: class { observe() {} },
@@ -4019,7 +4067,7 @@ test('the island still attaches and fits when its initial layout request fails',
       calls.push(command);
       if (command !== 'island_attach') throw new Error('IPC unavailable');
     },
-    HOVER_EVENT: 'island-hover', LAYOUT_EVENT: 'island-layout', MEDIA_EVENT: 'island-media', TICK_MS: 1000, BOTS_REFRESH_MS: 30_000,
+    HOVER_EVENT: 'island-hover', LAYOUT_EVENT: 'island-layout', MEDIA_EVENT: 'island-media', VOICE_EVENT: 'transcribe', TICK_MS: 1000, BOTS_REFRESH_MS: 30_000,
     primaryNotch: null,
   };
   await runInNewContext(page.slice(page.indexOf('async function start()')), context);
@@ -5606,14 +5654,22 @@ test('removing an agent or a session sends it to the trash, with an undo, and th
 });
 
 test('the transcription choices match the Rust library and carry Portuguese', async () => {
-  const { ENGINES, MODELS, COMPUTES, LANGS, DEFAULT_MODEL, modelsFor, shortcutLabel, tokenOf, chordOf, keycaps } = await import('../js/transcribe.js');
+  const { ENGINES, MODELS, COMPUTES, LANGS, DEFAULT_MODEL, DEFAULT_WHISPER_MODEL, defaultModelFor, langsFor, modelName, modelsFor, shortcutLabel, tokenOf, chordOf, keycaps } = await import('../js/transcribe.js');
   const lib = rust('src/transcribe.rs');
   const models = /pub const MODELS: \[&str; \d+\] = \[([^\]]+)\]/.exec(lib)[1].replaceAll('"', '').split(',').map((piece) => piece.trim());
   assert.deepEqual(MODELS['faster-whisper'], models, 'Faster Whisper offers the core model list');
   assert.ok(MODELS['whisper-cpp'].length > 0, 'whisper.cpp has its own model list');
   assert.equal(DEFAULT_MODEL, /pub const DEFAULT_MODEL: &str = "([^"]+)"/.exec(lib)[1], 'the default model matches the core');
-  for (const engine of ENGINES) assert.ok(modelsFor(engine[0]).length > 0, engine[0]);
-  assert.deepEqual(ENGINES.map((entry) => entry[0]), ['faster-whisper', 'whisper-cpp']);
+  assert.deepEqual(MODELS['cohere-transcribe'], [/pub const COHERE_MODELS: \[&str; 1\] = \["([^"]+)"\]/.exec(lib)[1]], 'Cohere offers the core model list');
+  assert.equal(DEFAULT_WHISPER_MODEL, /pub const DEFAULT_WHISPER_MODEL: &str = "([^"]+)"/.exec(lib)[1]);
+  for (const engine of ENGINES) assert.ok(modelsFor(engine[0]).includes(defaultModelFor(engine[0])), engine[0]);
+  assert.deepEqual(ENGINES.map((entry) => entry[0]), ['cohere-transcribe', 'faster-whisper', 'whisper-cpp'], 'the default engine comes first');
+  assert.equal(modelName(DEFAULT_MODEL), 'Cohere Transcribe 2 Nano');
+  assert.equal(modelName('base'), 'base');
+  const cohere = langsFor('cohere-transcribe').map(([code]) => code);
+  assert.equal(cohere.length, 14, 'every language the Cohere model knows');
+  assert.ok(cohere.includes('pt') && !cohere.includes('ru') && !cohere.includes('hi'), 'and none it does not');
+  assert.equal(langsFor('faster-whisper'), LANGS);
   for (const engine of ENGINES) assert.ok(lib.includes(`"${engine[0]}"`), engine[0]);
   assert.deepEqual(COMPUTES.map((entry) => entry[0]), ['auto', 'gpu', 'cpu']);
   for (const compute of COMPUTES) assert.ok(lib.includes(`"${compute[0]}"`), compute[0]);
@@ -5677,6 +5733,78 @@ test('the dictation pill bars follow the latest microphone levels', async () => 
   assert.equal(heights.length, BARS);
   assert.ok(heights.every((height) => height > 0), 'silence still shows the bars');
   assert.equal(barHeights([1])[BARS - 1], 1, 'a full level fills the bar');
+});
+
+test('dictation on the island follows the sidecar: a microphone while on, the voice while speaking, nothing when off', async () => {
+  const { SILENT, dictating, voiceAfter, voiceAt } = await import('../js/islandvoice.js');
+  const { BARS } = await import('../js/transcribe.js');
+  let voice = SILENT;
+  const send = (message) => { voice = voiceAfter(voice, message); };
+  assert.equal(voice.phase, 'stopped');
+  send({ level: 0.9 });
+  assert.deepEqual(voice.levels, [], 'a level with dictation off changes nothing');
+  send({ status: 'loading' });
+  assert.ok(!dictating(voice));
+  send({ status: 'ready' });
+  send({ status: 'listening', latched: false });
+  assert.ok(dictating(voice));
+  for (let count = 0; count < BARS + 3; count += 1) send({ level: 0.5 });
+  assert.equal(voice.levels.length, BARS);
+  send({ status: 'listening', latched: true });
+  assert.ok(voice.latched);
+  assert.equal(voice.levels.length, BARS, 'the lock does not flatten the bars');
+  send({ status: 'transcribing' });
+  assert.deepEqual([dictating(voice), voice.latched, voice.levels], [true, false, []]);
+  send({ text: 'hello' });
+  assert.equal(voice.phase, 'transcribing', 'the ready that follows ends it');
+  send({ error: 'no microphone' });
+  assert.equal(voice.phase, 'ready');
+  send({ status: 'stopped' });
+  send({ error: 'could not load' });
+  assert.equal(voice.phase, 'stopped', 'an error with dictation off never shows the microphone');
+  assert.equal(voiceAt(voice, 'dreaming'), voice);
+});
+
+test('while dictating the island is a pill whose buttons can be clicked, and it does not open under the mouse', async () => {
+  const { islandShape, pillMode } = await import('../js/islandview.js');
+  const [pill, panel] = [{ width: 260, height: 36 }, { width: 400, height: 331 }];
+  const held = islandShape(pill, panel, null, false, { edge: 'top', offset: 320 }, { width: 640, height: 480 }, true);
+  assert.deepEqual(held.expanded, held.collapsed, 'the rest of the screen stays clickable');
+  assert.equal(pillMode({ playback: 'playing' }, [{ id: 1 }], true), 'voice', 'the voice comes before the music and the bots');
+  const page = rust('desktop/ui/js/island.js');
+  const view = { voice: { phase: 'ready', latched: false, levels: [] }, hover: false, held: false, open: false };
+  const { dictating, paintBars, voiceSignature } = await import('../js/islandvoice.js');
+  const setOpen = (on) => { view.open = on; };
+  const context = { view, dictating, paintBars, voiceSignature, setOpen, render() {}, $: () => ({ querySelectorAll: () => [] }) };
+  const { setVoice, setHover } = runInNewContext(`${page.slice(page.indexOf('function setVoice('), page.indexOf('function cancelVoice('))}
+${page.slice(page.indexOf('function setHover('), page.indexOf('function askBots('))}
+({ setVoice, setHover });`, context);
+  const phase = (name) => setVoice({ phase: name, latched: false, levels: [] });
+  setHover(true);
+  assert.ok(view.open);
+  phase('listening');
+  assert.ok(!view.open, 'a dictation started from the open island folds it');
+  setHover(true);
+  assert.ok(!view.open);
+  phase('ready');
+  assert.ok(view.held && !view.open, 'sending with the mouse on the pill does not throw the panel open');
+  setHover(false);
+  setHover(true);
+  assert.ok(view.open, 'coming back opens it as always');
+  setHover(false);
+  phase('listening');
+  phase('ready');
+  setHover(true);
+  assert.ok(view.open, 'a dictation without the mouse leaves nothing held');
+});
+
+test('the pill window only opens where there is no island, and Settings offers the one that exists', () => {
+  assert.match(rust('desktop/src/transcribe.rs'), /dictate::show\(app, wanted && config\.transcribe_pill && !island::SUPPORTED\)/);
+  assert.match(rust('desktop/src/link.rs'), /transcribe::upgrade_settings\(app\.handle\(\)\);\n\s*island::on_launch/, 'the island opens on the first launch after the pill is gone');
+  assert.match(rust('desktop/ui/js/settings.js'), /current\.islandAvailable\n\s*\? row\(\n\s*t\('Island on the screen'\)[\s\S]*?: row\(\n\s*t\('Pill on the screen'\)/);
+  const css = rust('desktop/ui/styles.css');
+  assert.match(css, /\.island-voice \.pill-mark \{[^}]*animation: pill-spin 1s linear infinite;/, 'the same spin as the pill');
+  assert.match(css, /\.island-mic\[data-state="loading"\] svg \{ animation: pill-breathe/, 'the same breathing as the pill');
 });
 
 test('the dictation pill is dragged by Octo and every command it calls exists', () => {
@@ -5754,10 +5882,10 @@ test('every icon of the interface comes from the animated set of lucide and noth
   for (const line of icons.split('\n').filter((entry) => /^export const ICON_/.test(entry) && !/ICON_OCTO =/.test(entry))) assert.match(line, /= lucide(Static)?\(/, line.slice(0, 40));
   const offenders = [];
   for (const file of readdirSync(join(REPO, 'desktop/ui/js'))) {
-    if (file === 'icons.js' || file === 'pair.js' || file === 'usageview.js' || file === 'mascot.js' || file === 'connectoricons.js' || file === 'agentmap.js' || file === 'flowdraw.js') continue;
+    if (file === 'icons.js' || file === 'pair.js' || file === 'usageview.js' || file === 'mascot.js' || file === 'connectoricons.js' || file === 'agentmap.js' || file === 'flowdraw.js' || file === 'commitgraph.js') continue;
     if (/<svg/.test(readFileSync(join(REPO, 'desktop/ui/js', file), 'utf8'))) offenders.push(file);
   }
-  assert.deepEqual(offenders, [], 'only the QR code, the usage rings, the bot mascots and the lines between blocks are drawn outside the set');
+  assert.deepEqual(offenders, [], 'only the QR code, the usage rings, the bot mascots, the commit graph and the lines between blocks are drawn outside the set');
   assert.ok(existsSync(join(REPO, 'desktop/ui/vendor/lucide-animated/LICENSE')), 'the icon set keeps its MIT notice');
   assert.match(readFileSync(join(REPO, 'desktop/ui/vendor/lucide-animated/LICENSE'), 'utf8'), /Copyright \(c\) 2024-2026 pqoqubbw/);
   for (const page of ['index.html', 'island.html']) assert.match(readFileSync(join(REPO, 'desktop/ui', page), 'utf8'), /<link rel="stylesheet" href="icons\.css">/, page);

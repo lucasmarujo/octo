@@ -650,11 +650,27 @@ export function statusReply(state) {
   };
 }
 
+function graphOf(agent) {
+  const own = agent.branch || 'fix/checkout';
+  const ref = (kind, name) => ({ kind, name });
+  const row = (hash, parents, subject, minutes, refs = []) => ({ hash, parents, subject, author: 'Octo', at: Date.now() - minutes * 60 * SECOND, refs });
+  return [
+    row('a91f3c2', ['5d20e7b'], `Work on ${agent.name}`, 6, [ref('head', own)]),
+    row('c07be14', ['e3b8a90', '71fd6c8'], 'Merge branch feature/search', 38, [ref('branch', 'main'), ref('remote', 'origin/main')]),
+    row('71fd6c8', ['2ac94d1'], 'Search: rank exact names first', 52, [ref('branch', 'feature/search')]),
+    row('5d20e7b', ['e3b8a90'], 'Start from the failing test', 64),
+    row('2ac94d1', ['90be5f7'], 'Search: index the titles', 95),
+    row('e3b8a90', ['90be5f7'], 'Cache the session lookup', 130),
+    row('90be5f7', ['14c6d03'], 'Release 1.4', 260, [ref('tag', 'v1.4')]),
+    row('14c6d03', [], 'Split the api client', 410),
+  ];
+}
+
 function detailsOf(state, id) {
   const agent = state.agents.find((entry) => entry.id === id);
   if (!agent) return [];
   const test = agent.test ? { state: agent.test, command: 'npm test', startedAt: agent.stateSince - 40 * SECOND, finishedAt: agent.stateSince, code: 0 } : null;
-  return [{ type: 'details', agent: id, subagents: agent.subagents, changes: agent.branch ? FILES[agent.name] || [] : null, overlaps: [], test, commits: null }];
+  return [{ type: 'details', agent: id, subagents: agent.subagents, changes: agent.branch ? FILES[agent.name] || [] : null, overlaps: [], test, commits: null, graph: graphOf(agent) }];
 }
 
 function foldersOf(message) {
@@ -939,7 +955,7 @@ export function createHub({ now = Date.now, later = setTimeout, version = FALLBA
     media_status: () => null,
     media_select: nothing,
     media_action: nothing,
-    transcribe_status: () => ({ available: true, installed: false, running: false }),
+    transcribe_status: () => ({ available: true, installed: false, running: false, phase: 'stopped' }),
     transcribe_install: nothing,
     transcribe_mics: () => [],
     transcribe_set_enabled: nothing,

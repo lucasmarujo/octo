@@ -118,6 +118,9 @@ export const PT = {
   files: 'arquivos',
   'No changes on the branch yet.': 'Nenhuma mudança na branch ainda.',
   Commits: 'Commits',
+  Graph: 'Gráfico',
+  'This branch': 'Esta branch',
+  '{count} older commits': '{count} commits mais antigos',
   '{count} on this branch': '{count} nesta branch',
   'Reading the files…': 'Lendo os arquivos…',
   'Could not read this commit.': 'Não foi possível ler este commit.',
@@ -453,8 +456,8 @@ export const PT = {
   'Dictate with your microphone. The model runs on your machine, in a separate process, and types where your cursor is. Free.':
     'Dite com o seu microfone. O modelo roda na sua máquina, num processo separado, e digita onde o cursor está. De graça.',
   'Transcription engine': 'Motor de transcrição',
-  'Faster Whisper is the default and uses the graphics card on NVIDIA. whisper.cpp runs on the processor on any machine.':
-    'O Faster Whisper é o padrão e usa a placa de vídeo nas NVIDIA. O whisper.cpp roda no processador em qualquer máquina.',
+  'Cohere Transcribe is the default: accurate, and fast on any graphics card or on the processor. Faster Whisper uses NVIDIA cards, and whisper.cpp the processor.':
+    'Cohere Transcribe é o padrão: preciso, e rápido em qualquer placa de vídeo ou no processador. Faster Whisper usa placas NVIDIA, e whisper.cpp o processador.',
   Installed: 'Instalado',
   'Install the engine': 'Instalar o motor',
   'Downloads a private Python and the chosen engine the first time. Switching engines may download again.':
@@ -489,6 +492,10 @@ export const PT = {
   'Every transcription you have made, newest first. Stays on this computer.':
     'Todas as transcrições que você fez, as mais novas primeiro. Ficam neste computador.',
   'Clear history': 'Limpar histórico',
+  'The island shows a microphone while transcription is on, and your voice while you dictate.':
+    'A ilha mostra um microfone enquanto a transcrição está ligada, e a sua voz enquanto você dita.',
+  'Transcription is on': 'A transcrição está ligada',
+  Dictate: 'Ditar',
   'Pill on the screen': 'Pílula na tela',
   'A small bar that shows dictation and stays on top. Drag it anywhere; double-click it to start or stop.':
     'Uma barrinha que mostra o ditado e fica por cima de tudo. Arraste para onde quiser; dê um duplo-clique para começar ou parar.',

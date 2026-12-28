@@ -10,8 +10,6 @@ use orkai::paths::{HOME_ENV, Home};
 use orkai::util::now_ms;
 
 const WM_CLOSE: u32 = 0x0010;
-const PILL_MAX_WIDTH: i32 = 200;
-const MAIN_MIN_WIDTH: i32 = 600;
 const TITLE: &str = "Octo";
 const TIMEOUT: Duration = Duration::from_secs(60);
 const CLOSES_WITHIN: Duration = Duration::from_secs(15);
@@ -70,15 +68,16 @@ impl Octo {
         search.windows
     }
 
-    fn window(&self, what: &str, wanted: impl Fn(i32) -> bool) -> isize {
+    fn main_beside_the_island(&self) -> isize {
         let deadline = Instant::now() + TIMEOUT;
         while Instant::now() < deadline {
-            if let Some((window, _)) = self.windows().into_iter().find(|(_, width)| wanted(*width)) {
-                return window;
+            let windows = self.windows();
+            if windows.len() == 2 {
+                return windows.into_iter().max_by_key(|(_, width)| *width).unwrap().0;
             }
             std::thread::sleep(POLL);
         }
-        panic!("{what} never showed up: {:?}", self.windows());
+        panic!("the main window and the island never showed up together: {:?}", self.windows());
     }
 }
 
@@ -90,7 +89,7 @@ impl Drop for Octo {
     }
 }
 
-fn octo_with_the_dictation_pill() -> Octo {
+fn octo_with_dictation_on_the_island() -> Octo {
     let dir = std::env::temp_dir().join(format!("octo-close-{}-{}", std::process::id(), now_ms()));
     let home = Home::at(dir.join("home"));
     home.ensure().unwrap();
@@ -110,10 +109,9 @@ fn octo_with_the_dictation_pill() -> Octo {
 
 #[test]
 #[ignore = "opens the real window of the app"]
-fn closing_the_window_ends_octo_even_with_the_dictation_pill_on_the_screen() {
-    let mut octo = octo_with_the_dictation_pill();
-    octo.window("the dictation pill", |width| width < PILL_MAX_WIDTH);
-    let main = octo.window("the main window", |width| width > MAIN_MIN_WIDTH);
+fn closing_the_window_ends_octo_even_with_dictation_on_the_island() {
+    let mut octo = octo_with_dictation_on_the_island();
+    let main = octo.main_beside_the_island();
     assert_ne!(unsafe { PostMessageW(main, WM_CLOSE, 0, 0) }, 0);
     let deadline = Instant::now() + CLOSES_WITHIN;
     while Instant::now() < deadline {

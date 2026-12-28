@@ -219,7 +219,11 @@ pub enum AgentCommand {
     #[command(about = "Show the last test run of an agent")]
     Tests { id: AgentId },
     #[command(about = "Show an agent's details: changes, commits, overlaps, subagents")]
-    Details { id: AgentId },
+    Details {
+        id: AgentId,
+        #[arg(long, help = "Add the commit graph of every branch: parents, merges, branch and tag names")]
+        graph: bool,
+    },
     #[command(about = "Show an agent's conversation")]
     Chat {
         id: AgentId,
@@ -346,7 +350,7 @@ impl AgentCommand {
                 summary: summary.unwrap_or_default(),
             },
             AgentCommand::Tests { id } => PhoneMsg::Tests { agent: id },
-            AgentCommand::Details { id } => PhoneMsg::Details { agent: id },
+            AgentCommand::Details { id, graph } => PhoneMsg::Details { agent: id, graph },
             AgentCommand::Chat { id, session: Some(session), before: Some(before), .. } => {
                 PhoneMsg::ChatBefore { agent: id, session, subagent: None, before }
             }

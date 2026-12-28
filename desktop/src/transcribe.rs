@@ -7,12 +7,13 @@ use std::time::{Duration, Instant};
 
 use orkai::config::Config;
 use orkai::paths::Home;
-use orkai::transcribe::Engine;
+use orkai::transcribe::{DEFAULT_MODEL, DEFAULT_WHISPER_MODEL, Engine};
 use orkai::util::lock;
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Emitter, Manager, State};
 
+use crate::island;
 use crate::link::Link;
 use crate::settings::{self, Settings};
 
@@ -29,12 +30,24 @@ const MAX_HISTORY: usize = 200;
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Phase {
+    Loading,
+    Ready,
+    Listening,
+    Transcribing,
+    #[default]
+    Stopped,
+}
+
 #[derive(Serialize, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct TranscribeStatus {
     pub available: bool,
     pub installed: bool,
     pub running: bool,
+    pub phase: Phase,
 }
 
 #[derive(Serialize, Debug, Clone)]
@@ -60,6 +73,7 @@ pub struct Entry {
 #[derive(Default)]
 pub struct Transcribe {
     running: Mutex<Option<Running>>,
+    phase: Mutex<Phase>,
     meter: Mutex<Option<Meter>>,
 }
 
@@ -149,6 +163,7 @@ fn standalone_python() -> Result<(&'static str, &'static str), String> {
 fn pip_packages(engine: Engine) -> Vec<&'static str> {
     let mut packages = vec!["sounddevice", "numpy", "pynput"];
     match engine {
+        Engine::CohereTranscribe => packages.extend(["transcribe-cpp==0.6.0", "huggingface_hub"]),
         Engine::FasterWhisper => packages.push("faster-whisper"),
         Engine::WhisperCpp => packages.push("pywhispercpp"),
     }
@@ -252,7 +267,7 @@ fn args_of(config: &Config) -> Vec<String> {
         "--engine".into(),
         config.transcribe_engine.label().into(),
         "--model".into(),
-        config.transcribe_model.clone(),
+        config.transcribe_engine.model_or_default(&config.transcribe_model).into(),
         "--compute".into(),
         config.transcribe_compute.label().into(),
         "--language".into(),
@@ -284,6 +299,10 @@ fn read_history(home: &Home) -> Vec<Entry> {
     entries
 }
 
+fn phase_of(message: &serde_json::Value) -> Option<Phase> {
+    message.get("status").and_then(|status| Phase::deserialize(status).ok())
+}
+
 fn spawn(app: &AppHandle, home: &Home, config: &Config) -> Result<Running, String> {
     let args = args_of(config);
     std::fs::write(sidecar_file(home), SIDECAR)
@@ -311,9 +330,13 @@ fn spawn(app: &AppHandle, home: &Home, config: &Config) -> Result<Running, Strin
                 if let Some(text) = message.get("text").and_then(|value| value.as_str()) {
                     append_history(&home, text);
                 }
+                if let Some(phase) = phase_of(&message) {
+                    *lock(&app.state::<Transcribe>().phase) = phase;
+                }
                 let _ = app.emit(EVENT, &message);
             }
-            let _ = app.emit(EVENT, serde_json::json!({ "status": "stopped" }));
+            *lock(&app.state::<Transcribe>().phase) = Phase::Stopped;
+            let _ = app.emit(EVENT, serde_json::json!({ "status": Phase::Stopped }));
         })
         .map_err(|err| err.to_string())?;
     Ok(Running { child, stdin, args })
@@ -373,7 +396,7 @@ fn apply_now(app: &AppHandle) {
     let config = hub.launcher().config().clone();
     let home = hub.store().home().clone();
     let wanted = config.transcribe_enabled && installed(&home, config.transcribe_engine);
-    crate::dictate::show(app, wanted && config.transcribe_pill);
+    crate::dictate::show(app, wanted && config.transcribe_pill && !island::SUPPORTED);
     let state = app.state::<Transcribe>();
     let mut running = lock(&state.running);
     if !wanted {
@@ -392,6 +415,34 @@ fn apply_now(app: &AppHandle) {
     }
 }
 
+fn upgraded(config: &Config, has_island: bool, any_installed: bool) -> Option<Config> {
+    let mut next = config.clone();
+    if has_island && config.transcribe_pill {
+        next.island |= config.transcribe_enabled;
+        next.transcribe_pill = false;
+    }
+    let untouched = config.transcribe_engine == Engine::FasterWhisper
+        && config.transcribe_model == DEFAULT_WHISPER_MODEL
+        && !config.transcribe_enabled;
+    if untouched && !any_installed {
+        next.transcribe_engine = Engine::default();
+        next.transcribe_model = DEFAULT_MODEL.to_string();
+    }
+    (next != *config).then_some(next)
+}
+
+pub fn upgrade_settings(app: &AppHandle) {
+    let link = app.state::<Link>();
+    let home = link.hub().store().home().clone();
+    let any_installed = Engine::ALL.into_iter().any(|engine| installed(&home, engine));
+    let config = link.hub().launcher().config().clone();
+    if let Some(next) = upgraded(&config, island::SUPPORTED, any_installed)
+        && let Err(err) = settings::save(link.hub(), next)
+    {
+        eprintln!("octo: could not upgrade the transcription settings: {err}");
+    }
+}
+
 pub fn on_launch(app: &AppHandle) {
     apply(app);
 }
@@ -407,8 +458,10 @@ fn send_command(app: &AppHandle, command: &str) -> Result<(), String> {
 pub fn transcribe_status(app: AppHandle, link: State<'_, Link>) -> TranscribeStatus {
     let home = link.hub().store().home().clone();
     let engine = link.hub().launcher().config().transcribe_engine;
-    let running = lock(&app.state::<Transcribe>().running).is_some();
-    TranscribeStatus { available: AVAILABLE, installed: installed(&home, engine), running }
+    let state = app.state::<Transcribe>();
+    let running = lock(&state.running).is_some();
+    let phase = *lock(&state.phase);
+    TranscribeStatus { available: AVAILABLE, installed: installed(&home, engine), running, phase }
 }
 
 #[tauri::command(async)]
@@ -514,7 +567,7 @@ pub fn transcribe_clear_history(link: State<'_, Link>) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use orkai::transcribe::{Compute, DEFAULT_MODEL, DEFAULT_SHORTCUT};
+    use orkai::transcribe::{Compute, DEFAULT_SHORTCUT};
 
     use super::*;
 
@@ -524,6 +577,9 @@ mod tests {
         assert!(faster.contains(&"faster-whisper"));
         assert!(faster.contains(&"sounddevice") && faster.contains(&"pynput") && faster.contains(&"numpy"));
         assert!(!faster.contains(&"pywhispercpp"));
+        let cohere = pip_packages(Engine::CohereTranscribe);
+        assert!(cohere.contains(&"transcribe-cpp==0.6.0") && cohere.contains(&"huggingface_hub"));
+        assert!(cohere.contains(&"sounddevice") && !cohere.contains(&"faster-whisper"));
         let cpp = pip_packages(Engine::WhisperCpp);
         assert!(cpp.contains(&"pywhispercpp"));
         assert!(!cpp.contains(&"faster-whisper"));
@@ -548,6 +604,62 @@ mod tests {
         assert_eq!(value_of("--language").as_deref(), Some("pt"));
         assert_eq!(value_of("--device").as_deref(), Some("USB Mic"));
         assert_eq!(value_of("--shortcut").as_deref(), Some(DEFAULT_SHORTCUT));
+    }
+
+    #[test]
+    fn an_engine_changed_on_its_own_starts_with_a_model_it_has() {
+        let config = Config {
+            transcribe_engine: Engine::CohereTranscribe,
+            transcribe_model: DEFAULT_WHISPER_MODEL.into(),
+            ..Config::default()
+        };
+        let args = args_of(&config);
+        let model = args.windows(2).find(|pair| pair[0] == "--model").map(|pair| pair[1].clone());
+        assert_eq!(model.as_deref(), Some(DEFAULT_MODEL));
+    }
+
+    #[test]
+    fn whoever_had_the_pill_gets_the_island_once_and_keeps_the_engine_in_use() {
+        let old = Config {
+            transcribe_enabled: true,
+            transcribe_pill: true,
+            transcribe_engine: Engine::FasterWhisper,
+            transcribe_model: DEFAULT_WHISPER_MODEL.into(),
+            island: false,
+            ..Config::default()
+        };
+        let next = upgraded(&old, true, true).unwrap();
+        assert!(next.island && !next.transcribe_pill);
+        assert_eq!(next.transcribe_engine, Engine::FasterWhisper, "an engine in use is never switched");
+        assert_eq!(upgraded(&next, true, true), None, "it happens once");
+        assert_eq!(upgraded(&Config { island: false, ..next }, true, true), None, "an island turned off stays off");
+        assert_eq!(upgraded(&old, false, true), None, "with no island the pill stays");
+        let off = upgraded(&Config { transcribe_enabled: false, ..old }, true, true).unwrap();
+        assert!(!off.island, "with dictation off the island does not appear");
+    }
+
+    #[test]
+    fn whoever_never_installed_an_engine_moves_to_the_default_one() {
+        let old = Config {
+            transcribe_engine: Engine::FasterWhisper,
+            transcribe_model: DEFAULT_WHISPER_MODEL.into(),
+            ..Config::default()
+        };
+        let next = upgraded(&old, true, false).unwrap();
+        assert_eq!((next.transcribe_engine, next.transcribe_model.as_str()), (Engine::CohereTranscribe, DEFAULT_MODEL));
+        assert_eq!(upgraded(&old, true, true), None);
+        assert_eq!(upgraded(&Config { transcribe_model: "medium".into(), ..old }, true, false), None, "a choice stays");
+        assert_eq!(upgraded(&Config::default(), true, false), None);
+    }
+
+    #[test]
+    fn the_phase_follows_the_status_lines_of_the_sidecar_and_ignores_the_rest() {
+        let phase = |line: &str| phase_of(&serde_json::from_str(line).unwrap());
+        assert_eq!(phase(r#"{"status":"loading"}"#), Some(Phase::Loading));
+        assert_eq!(phase(r#"{"status":"listening","latched":true}"#), Some(Phase::Listening));
+        assert_eq!(phase(r#"{"status":"dreaming"}"#), None);
+        assert_eq!(phase(r#"{"level":0.4}"#), None);
+        assert_eq!(serde_json::to_value(Phase::Stopped).unwrap(), "stopped");
     }
 
     #[test]
@@ -880,6 +992,93 @@ assert sidecar.system_clipboard("darwin")._paste == ["pbpaste"]
 print("ok")
 "#;
 
+    const COHERE_CHECK: &str = r#"
+import importlib.util, sys, types
+spec = importlib.util.spec_from_file_location("sidecar", sys.argv[1])
+sidecar = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(sidecar)
+sidecar.log = lambda *parts: None
+
+class TranscribeError(RuntimeError):
+    pass
+class OutputTruncated(TranscribeError):
+    partial_result = None
+
+class Device:
+    def __init__(self, kind):
+        self.device_type = kind
+
+runs, fail = [], set()
+class Session:
+    def __init__(self, place):
+        self.place = place
+    def run(self, audio, language, transcript_style):
+        runs.append((self.place, language, transcript_style))
+        if self.place in fail:
+            raise TranscribeError("lost")
+        return types.SimpleNamespace(text=" hello ")
+class Model:
+    capabilities = types.SimpleNamespace(languages=("en", "pt"))
+    def __init__(self, path, backend=None, device=None):
+        assert path == "/models/nano.gguf"
+        self.place = backend or device.device_type
+        self.closed = False
+    def session(self):
+        return Session(self.place)
+    def close(self):
+        self.closed = True
+
+cards = []
+cpp = types.ModuleType("transcribe_cpp")
+cpp.Model, cpp.TranscribeError, cpp.OutputTruncated = Model, TranscribeError, OutputTruncated
+cpp.backends = lambda: cards
+hub = types.ModuleType("huggingface_hub")
+asked = []
+def download(repo, name, revision):
+    asked.append((repo, name, revision))
+    return "/models/nano.gguf"
+hub.hf_hub_download = download
+sys.modules["transcribe_cpp"], sys.modules["huggingface_hub"] = cpp, hub
+sidecar.CohereTranscribe._warm_up = lambda self: self._run([0.0] * 400, None)
+
+NAME = "cohere-transcribe-2.0-nano"
+def engine(compute, *kinds):
+    cards[:] = [Device(kind) for kind in kinds]
+    runs.clear()
+    return sidecar.build_engine("cohere-transcribe", NAME, compute)
+
+speech = [0.1] * 16000
+made = engine("auto", "cpu", "igpu", "gpu")
+assert runs == [("gpu", None, "clean")], "the dedicated card is proved before Octo says ready"
+assert len(asked[-1][2]) == 40, "the model file is pinned to one revision"
+assert made.transcribe(speech, ["pt"]) == "hello" and runs[-1] == ("gpu", "pt", "clean")
+made.transcribe(speech, ["pt", "en"])
+assert runs[-1][1] is None, "two languages are detected"
+made.transcribe(speech, ["ru"])
+assert runs[-1][1] is None, "a language the model does not know is never forced"
+count = len(runs)
+assert made.transcribe([0.1] * 100, ["pt"]) == "" and len(runs) == count, "a blip is not sent to the model"
+fail.add("gpu")
+assert made.transcribe(speech, ["pt"]) == "hello" and runs[-1][0] == "cpu", "a card lost midway falls back"
+
+assert engine("auto", "gpu", "cpu").transcribe(speech, []) == "hello" and runs[-1][0] == "cpu"
+try:
+    engine("gpu", "gpu")
+    raise SystemExit("a chosen card that fails must say so")
+except TranscribeError:
+    pass
+fail.clear()
+assert engine("auto", "igpu", "cpu")._on_card, "a built-in card is used when it is the only one"
+assert not engine("cpu", "gpu")._on_card and runs == [], "the processor needs no warm-up"
+assert not engine("auto", "cpu")._on_card
+try:
+    engine("gpu", "cpu")
+    raise SystemExit("no card must say so")
+except RuntimeError as error:
+    assert "graphics card" in str(error)
+print("ok")
+"#;
+
     fn system_python() -> Option<&'static str> {
         let candidates: &[&'static str] = if cfg!(windows) { &["python", "py"] } else { &["python3", "python"] };
         candidates
@@ -903,6 +1102,11 @@ print("ok")
         std::fs::remove_dir_all(&base).ok();
         assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
         assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "ok");
+    }
+
+    #[test]
+    fn cohere_uses_the_best_card_falls_back_to_the_processor_and_never_forces_an_unknown_language() {
+        check_sidecar("cohere", COHERE_CHECK);
     }
 
     #[test]

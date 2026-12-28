@@ -6,6 +6,7 @@ import { applyStatic, language, languageStale, t } from './i18n.js';
 import { focusNote, focusScope, outsideFocus } from './focus.js';
 import { ICON_ARROW_UP_RIGHT, ICON_EYE, providerIcon } from './icons.js';
 import { miniPlayer, player, sourceList, sourcePicker, tickPlayer, trackPill } from './islandplayer.js';
+import { SILENT, dictating, paintBars, voiceAfter, voiceAt, voiceCluster, voiceMic, voiceSignature, voiceStart } from './islandvoice.js';
 import { REMIND_AFTER_MS, botPlace, heldByBots, islandAgents, islandBots, islandCounts, islandGroups, islandShape, mediaArt, pendingCount, pillMode, selectedSource, trackKey } from './islandview.js';
 import { planChip, planWarning, warnPercent } from './handoff.js';
 import { glyph as kai, moodOf } from './kai.js';
@@ -21,6 +22,7 @@ const TICK_MS = 1000;
 const HOVER_EVENT = 'island-hover';
 const LAYOUT_EVENT = 'island-layout';
 const MEDIA_EVENT = 'island-media';
+const VOICE_EVENT = 'transcribe';
 const PAUSED_MARK = '‖';
 const DONE_MARK = '✓';
 const IDLE_MARK = '●';
@@ -35,6 +37,7 @@ const MINUTES_PER_HOUR = 60;
 const view = {
   overview: null, usage: [], skew: 0, frame: 0, open: false, notch: null, layout: null, shape: '', spinning: 0,
   bots: [], media: null, art: { key: '', art: null }, panel: 'activity', zone: 'activity', request: null, snoozed: new Map(), agentsSignature: '', botsTimer: 0,
+  voice: SILENT, hover: false, held: false,
 };
 let primaryNotch;
 
@@ -110,13 +113,32 @@ function signalPill(calling) {
   ];
 }
 
+function voicePill(mood, entries) {
+  return [
+    h('span', { class: 'island-leading' }, h('span', { class: 'island-mark' }, brand(mood)), systemMeters(), usageRings(entries)),
+    view.notch ? h('span', { class: 'island-gap' }) : null,
+    voiceCluster(view.voice, { cancel: cancelVoice, send: () => voiceCommand('stop') }),
+  ];
+}
+
+function renderVoicePill(mood, look, entries) {
+  const host = $('island-pill');
+  if (host.dataset.mode === 'voice' && host.querySelector('button:active')) return;
+  paint(host, JSON.stringify(['voice', mood, look, entries, voiceSignature(view.voice)]), () => voicePill(mood, entries).filter(Boolean));
+  host.dataset.mode = 'voice';
+}
+
 function renderPill(counts, mood, look, entries, focus, bots, playing) {
-  const mode = pillMode(playing, bots.calling);
+  const mode = pillMode(playing, bots.calling, dictating(view.voice));
+  if (mode === 'voice') {
+    renderVoicePill(mood, look, entries);
+    return;
+  }
   const signal = mode === 'signal' ? [bots.calling.map((bot) => [bot.id, bot.name, bot.avatarSeed, bot.avatarColor]), waitedFor(requestOf(bots.calling[0]))] : null;
   const track = mode === 'music' ? [trackKey(playing), view.art.art ? view.art.key : ''] : null;
   const badge = bots.waiting.map((bot) => [bot.id, bot.avatarSeed, bot.avatarColor]);
-  paint($('island-pill'), JSON.stringify([counts, mood, look, entries, focus && focus.title, mode, signal, track, badge]), () => {
-    if (mode === 'signal') return signalPill(bots.calling).filter(Boolean);
+  paint($('island-pill'), JSON.stringify([counts, mood, look, entries, focus && focus.title, mode, signal, track, badge, voiceSignature(view.voice)]), () => {
+    if (mode === 'signal') return [...signalPill(bots.calling), voiceMic(view.voice)].filter(Boolean);
     return [
       h('span', { class: 'island-leading' },
         h('span', { class: 'island-mark' }, brand(mood)),
@@ -124,7 +146,7 @@ function renderPill(counts, mood, look, entries, focus, bots, playing) {
         usageRings(entries),
       ),
       view.notch ? h('span', { class: 'island-gap' }) : null,
-      h('span', { class: 'island-chips' }, [focusPill(focus), ...chips(counts), botBadge(bots), mode === 'music' ? trackPill(playing, view.art.art) : null].filter(Boolean)),
+      h('span', { class: 'island-chips' }, [focusPill(focus), ...chips(counts), botBadge(bots), mode === 'music' ? trackPill(playing, view.art.art) : null, voiceMic(view.voice)].filter(Boolean)),
     ].filter(Boolean);
   });
   $('island-pill').dataset.mode = mode;
@@ -150,11 +172,12 @@ function activityHead(counts, mood, projects, entries, focus, bots) {
     home(mood, counts, projects),
     h('span', { class: 'island-title-line' }, systemMeters(), usageRings(entries)),
     h('span', { class: 'island-chips' }, [focusPill(focus), ...chips(counts), botBadge(bots)].filter(Boolean)),
-  ];
+    voiceStart(view.voice, () => voiceCommand('start')),
+  ].filter(Boolean);
 }
 
 function musicHead(counts, mood, projects, pending, playing) {
-  return [home(mood, counts, projects), pendingBadge(pending), h('span', { class: 'grow' }), playing ? sourcePicker(playing, () => setPanel('sources')) : null].filter(Boolean);
+  return [home(mood, counts, projects), pendingBadge(pending), h('span', { class: 'grow' }), playing ? sourcePicker(playing, () => setPanel('sources')) : null, voiceStart(view.voice, () => voiceCommand('start'))].filter(Boolean);
 }
 
 function sourcesHead() {
@@ -177,7 +200,7 @@ function requestHead(request) {
 
 function renderHead(counts, mood, look, projects, entries, focus, bots, playing, pending) {
   const request = view.panel === 'request' ? bots.waiting.find((bot) => bot.id === view.request) : null;
-  const signature = JSON.stringify([view.panel, counts, mood, look, projects, entries, focus && focus.title, bots.waiting.map((bot) => [bot.id, bot.name]), playing && [playing.id, playing.app, playing.browser], pending, request && waitedFor(requestOf(request))]);
+  const signature = JSON.stringify([view.panel, counts, mood, look, projects, entries, focus && focus.title, bots.waiting.map((bot) => [bot.id, bot.name]), playing && [playing.id, playing.app, playing.browser], pending, request && waitedFor(requestOf(request)), voiceSignature(view.voice)]);
   paint($('island-head'), signature, () => {
     if (view.panel === 'music') return musicHead(counts, mood, projects, pending, playing);
     if (view.panel === 'sources') return sourcesHead();
@@ -332,7 +355,7 @@ function fit() {
   const shape = islandShape(
     { width: pill.offsetWidth, height: pill.offsetHeight },
     { width: panel.offsetWidth, height: panel.offsetHeight },
-    view.notch, view.open, view.layout, { width: window.innerWidth, height: window.innerHeight },
+    view.notch, view.open, view.layout, { width: window.innerWidth, height: window.innerHeight }, view.held,
   );
   const { x, y, width, height } = shape.shown;
   Object.assign(island.style, { left: `${x}px`, top: `${y}px`, width: `${width}px`, height: `${height}px` });
@@ -377,6 +400,7 @@ function render() {
   settlePanel(bots, playing);
   $('island').dataset.mood = mood;
   $('island').toggleAttribute('data-calling', bots.calling.length > 0);
+  $('island').toggleAttribute('data-voice', dictating(view.voice));
   const focus = focusInfo(scope, agents);
   renderPill(counts, mood, look, usage, focus, bots, playing);
   renderHead(counts, mood, look, layout.projects, usage, focus, bots, playing, pendingCount(agents, view.bots));
@@ -434,6 +458,40 @@ function pick(id) {
     onMedia(status);
     setPanel('music');
   }).catch(() => {});
+}
+
+function voiceCommand(action) {
+  invoke('transcribe_command', { action }).catch(() => {});
+}
+
+function setVoice(voice) {
+  const repaint = JSON.stringify(voiceSignature(voice)) !== JSON.stringify(voiceSignature(view.voice));
+  view.voice = voice;
+  if (!repaint) {
+    paintBars($('island-pill'), voice.levels);
+    return;
+  }
+  view.held = dictating(voice) || (view.held && view.hover);
+  if (view.held && view.open) setOpen(false);
+  else render();
+}
+
+function cancelVoice() {
+  voiceCommand('cancel');
+  setVoice(voiceAt(view.voice, 'ready'));
+}
+
+function askVoice() {
+  const before = view.voice;
+  invoke('transcribe_status').then((status) => {
+    if (view.voice === before) setVoice(voiceAt(before, status.phase));
+  }).catch(() => {});
+}
+
+function setHover(on) {
+  view.hover = on;
+  if (!on) view.held = dictating(view.voice);
+  setOpen(on && !view.held);
 }
 
 function askBots() {
@@ -559,8 +617,9 @@ async function start() {
     document.documentElement.style.setProperty('--notch-height', `${primaryNotch.height}px`);
   }
   await window.__TAURI__.event.listen(LAYOUT_EVENT, (event) => setLayout(event.payload));
-  await window.__TAURI__.event.listen(HOVER_EVENT, (event) => setOpen(Boolean(event.payload)));
+  await window.__TAURI__.event.listen(HOVER_EVENT, (event) => setHover(Boolean(event.payload)));
   await window.__TAURI__.event.listen(MEDIA_EVENT, (event) => onMedia(event.payload));
+  await window.__TAURI__.event.listen(VOICE_EVENT, (event) => setVoice(voiceAfter(view.voice, event.payload || {})));
   setLayout(await invoke('island_layout').catch(() => ({ edge: 'top', offset: window.innerWidth / 2, notch: true })));
   window.addEventListener('resize', fit);
   setInterval(() => view.open && tickTimes(), TICK_MS);
@@ -569,6 +628,7 @@ async function start() {
   watchSystemUsage(fit);
   await invoke('island_attach', { channel: channel(onMessage) });
   invoke('media_status').then(onMedia).catch(() => {});
+  askVoice();
   askBots();
   if (document.fonts) document.fonts.ready.then(fit);
 }

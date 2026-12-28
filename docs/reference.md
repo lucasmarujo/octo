@@ -413,6 +413,7 @@ octo new -k <agent> -C <folder> [--worktree] <task...>   (claude, codex, kilo, o
 octo send <id> <text...>        types into the agent and presses enter
 octo agent pr-comments <id>     asks the agent to address the open review comments of its pull request, test and push
 octo agent chat <id> [--before <start>]   reads the conversation of a Claude or Codex agent; `--before` loads the page before a `start`
+octo agent details <id> [--graph]   its changes, commits, overlaps and subagents; `--graph` adds the commits of every branch with their parents and names
 octo agent subagents <id> [<subagent>]   lists its subagents, the finished ones too, or reads the conversation of one of them
 octo agent ask <id>             the question on its screen (what it wants to do and the options), and its permission mode
 octo agent answer <id> <ask> --option <key>|--text <what to do instead>   answers that question, only if it is still the same one

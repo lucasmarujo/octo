@@ -1,8 +1,9 @@
 import { t } from './i18n.js';
 
 // Mirrors orkai::transcribe. The UI test pins the engines, computes and the
-// Faster Whisper model list to the Rust constants.
+// Cohere and Faster Whisper model lists to the Rust constants.
 export const ENGINES = [
+  ['cohere-transcribe', 'Cohere Transcribe'],
   ['faster-whisper', 'Faster Whisper'],
   ['whisper-cpp', 'whisper.cpp'],
 ];
@@ -10,14 +11,26 @@ export const ENGINES = [
 // The models each engine offers, smallest and fastest first. Faster Whisper
 // matches the core's list; whisper.cpp names its own ggml sizes.
 export const MODELS = {
+  'cohere-transcribe': ['cohere-transcribe-2.0-nano'],
   'faster-whisper': ['tiny', 'base', 'small', 'medium', 'large-v3', 'large-v3-turbo'],
   'whisper-cpp': ['tiny', 'base', 'small', 'medium', 'large-v3-turbo'],
 };
 
-export const DEFAULT_MODEL = 'base';
+export const DEFAULT_MODEL = 'cohere-transcribe-2.0-nano';
+export const DEFAULT_WHISPER_MODEL = 'base';
+
+const MODEL_NAMES = { 'cohere-transcribe-2.0-nano': 'Cohere Transcribe 2 Nano' };
 
 export function modelsFor(engine) {
   return MODELS[engine] || MODELS['faster-whisper'];
+}
+
+export function defaultModelFor(engine) {
+  return engine === 'cohere-transcribe' ? DEFAULT_MODEL : DEFAULT_WHISPER_MODEL;
+}
+
+export function modelName(model) {
+  return MODEL_NAMES[model] || model;
 }
 
 export const COMPUTES = [
@@ -37,6 +50,9 @@ export const LANGS = [
   ['de', 'Deutsch'],
   ['it', 'Italiano'],
   ['nl', 'Nederlands'],
+  ['pl', 'Polski'],
+  ['el', 'Ελληνικά'],
+  ['vi', 'Tiếng Việt'],
   ['ru', 'Русский'],
   ['zh', '中文'],
   ['ja', '日本語'],
@@ -44,6 +60,12 @@ export const LANGS = [
   ['hi', 'हिन्दी'],
   ['ar', 'العربية'],
 ];
+
+const COHERE_LANGS = ['ar', 'de', 'el', 'en', 'es', 'fr', 'it', 'ja', 'ko', 'nl', 'pl', 'pt', 'vi', 'zh'];
+
+export function langsFor(engine) {
+  return engine === 'cohere-transcribe' ? LANGS.filter(([code]) => COHERE_LANGS.includes(code)) : LANGS;
+}
 
 const BLUETOOTH_DRIVER = /@System32\\drivers\\[^;]*;%1\s*([^%]*)%0\s*;/i;
 

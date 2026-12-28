@@ -37,8 +37,8 @@ use crate::pwa::conversation;
 use crate::pwa::hook;
 use crate::pwa::hub::{Event, Hub};
 use crate::pwa::protocol::{
-    BridgeMsg, CommitView, Details, Dir, EffortView, FileView, FolderHit, ModelView, OverlapView, PhoneMsg, PlaceView,
-    Preview, Run, SkillView, StartRequest, SubagentView, TestView, Tone, WebhookAction,
+    BridgeMsg, CommitView, Details, Dir, EffortView, FileView, FolderHit, GraphCommitView, ModelView, OverlapView,
+    PhoneMsg, PlaceView, Preview, RefView, Run, SkillView, StartRequest, SubagentView, TestView, Tone, WebhookAction,
 };
 use crate::pwa::screen;
 use crate::queue;
@@ -158,7 +158,7 @@ pub fn handle_from(hub: &Arc<Hub>, message: PhoneMsg, reply: &Sender<Event>, ori
         PhoneMsg::Merge { agent } => merge(hub, agent, reply),
         PhoneMsg::ReviewNotes { agent, notes, summary } => review_notes(hub, agent, notes, summary, reply),
         PhoneMsg::Peek { agents, rows } => peek(hub, agents, rows, reply),
-        PhoneMsg::Details { agent } => details(hub, agent, reply),
+        PhoneMsg::Details { agent, graph } => details(hub, agent, graph, reply),
         PhoneMsg::Chat { agent, session, from } => conversation::chat(hub, agent, session, from, reply),
         PhoneMsg::ChatBefore { agent, session, subagent, before } => {
             conversation::earlier(hub, agent, session, subagent, before, reply);
@@ -1918,11 +1918,30 @@ fn commit_views(commits: Vec<worktree::Commit>) -> Vec<CommitView> {
         .collect()
 }
 
-fn details(hub: &Arc<Hub>, agent: AgentId, reply: &Sender<Event>) {
+fn graph_views(commits: Vec<worktree::GraphCommit>) -> Vec<GraphCommitView> {
+    commits
+        .into_iter()
+        .map(|commit| GraphCommitView {
+            hash: commit.hash,
+            parents: commit.parents,
+            subject: commit.subject,
+            author: commit.author,
+            at: commit.at_ms,
+            refs: commit.refs.into_iter().map(|named| RefView { kind: named.kind, name: named.name }).collect(),
+        })
+        .collect()
+}
+
+fn details(hub: &Arc<Hub>, agent: AgentId, graph: bool, reply: &Sender<Event>) {
     let Some(record) = hub.record(agent) else { return };
     let (hub, reply) = (Arc::clone(hub), reply.clone());
     spawn("orkai-pwa-details", move || {
-        let _ = reply.send(Event::Reply(BridgeMsg::Details(describe(&hub, &record))));
+        let mut details = describe(&hub, &record);
+        if graph && details.commits.is_some() {
+            let dir = record.worktree.as_ref().map_or(&record.cwd, |mine| &mine.path);
+            details.graph = worktree::graph(dir).ok().map(graph_views);
+        }
+        let _ = reply.send(Event::Reply(BridgeMsg::Details(details)));
     });
 }
 

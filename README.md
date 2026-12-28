@@ -136,7 +136,8 @@ SSH, all from the same window.
   <img src="site-next/assets/mobile/permission.webp" alt="The phone app: allowing an action an agent asked for" width="240">
 </p>
 
-**Also in the box:** a status island at the top of the screen (Windows and macOS), local voice dictation, search
+**Also in the box:** a status island at the top of the screen (Windows and macOS), local voice dictation
+(Cohere Transcribe 2 Nano) that shows on the island, search
 across everything the agents said, themes, and English and Portuguese.
 
 <sub>The desktop screens show the real interface with sample data.</sub>
