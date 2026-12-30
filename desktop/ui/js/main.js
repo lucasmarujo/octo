@@ -5,6 +5,7 @@ import { detectAlerts, notice, windowTitle } from './alerts.js';
 import { filterContext, focusFacts } from './filter.js';
 import { outsideFocus } from './focus.js';
 import { currentScope } from './focusmenu.js';
+import { canvasAgents, canvasBack, canvasPreviews, canvasRows, deactivateCanvas, renderCanvas, tickCanvas } from './canvas.js';
 import { DESKTOP_CHANNEL, alertFires, quietHere, rulesOf } from './mute.js';
 import { renderBoard, renderHead, stopOrRemove, tickBoard } from './board.js';
 import { mark, usesKai } from './brand.js';
@@ -63,7 +64,7 @@ const MAX_TAB_KEY = 9;
 const PEEK_MS = 1000;
 const PEEK_STALE_MS = 10_000;
 const DETAILS_MS = 3000;
-const RENDERERS = { board: [renderBoard, tickBoard], list: [renderList, tickList], grid: [renderGrid, tickGrid] };
+const RENDERERS = { board: [renderBoard, tickBoard], list: [renderList, tickList], grid: [renderGrid, tickGrid], canvas: [renderCanvas, tickCanvas] };
 const PAGES = {
   octo: { label: t('Octo'), icon: ICON_OCTO, render: renderOcto, badge: () => needsCount(state.orchestrator) + flowsWaiting(state.overview) },
   spend: { label: t('Spend'), icon: ICON_SPEND, render: showSpend },
@@ -144,14 +145,16 @@ function shownView() {
 function renderView() {
   const view = shownView();
   if (view !== 'grid') deactivateGrid();
+  if (view !== 'canvas') deactivateCanvas();
   for (const name of Object.keys(RENDERERS)) $(name).hidden = name !== view;
   RENDERERS[view][0](handlers);
 }
 
 function peek() {
-  if (!state.overview || state.active !== null || shownView() !== 'grid') return;
+  const view = shownView();
+  if (!state.overview || state.active !== null || !['grid', 'canvas'].includes(view)) return;
   if (state.peekAt && Date.now() - state.peekAt < PEEK_STALE_MS) return;
-  const request = peekRequest(gridAgents(), rowsOnScreen());
+  const request = view === 'grid' ? peekRequest(gridAgents(), rowsOnScreen()) : peekRequest(canvasAgents(), canvasRows());
   if (!request) return;
   state.peekAt = Date.now();
   send(request);
@@ -172,7 +175,9 @@ function onDetails(details) {
 function onPreviews(previews) {
   state.peekAt = 0;
   state.previews = new Map(previews.map((preview) => [preview.agent, preview.lines]));
-  if (state.active === null && shownView() === 'grid') renderGrid(handlers);
+  if (state.active !== null) return;
+  if (shownView() === 'grid') renderGrid(handlers);
+  else if (shownView() === 'canvas') canvasPreviews(previews);
 }
 
 function onFilter() {
@@ -227,6 +232,7 @@ function leaveAgent() {
 function openPage(name) {
   if (state.active === name) return;
   deactivateGrid();
+  deactivateCanvas();
   leaveAgent();
   if (!FIXED_TABS.includes(name) && !state.tabs.includes(name)) {
     state.tabs.push(name);
@@ -255,6 +261,7 @@ function openAgent(agent, hitLine = null) {
   if (!agent) return;
   const line = Number.isInteger(hitLine) ? hitLine : null;
   deactivateGrid();
+  deactivateCanvas();
   if (agent.session !== state.session) selectSession(agent.session);
   if (!state.tabs.includes(agent.id)) {
     state.tabs.push(agent.id);
@@ -609,6 +616,7 @@ function onDevices() {
 function resumeRemote() {
   if (!remoteView) return;
   deactivateGrid();
+  deactivateCanvas();
   if (!watching()) return;
   const agent = findAgent(state.active);
   if (agent && !screen.inUi()) connectTerminal(agent.id);
@@ -735,7 +743,8 @@ function localHandlers(shortcut) {
 
 function gridShortcut(event) {
   if (event.ctrlKey && !event.altKey && event.key === ']') {
-    deactivateGrid();
+    if (shownView() === 'canvas') canvasBack();
+    else deactivateGrid();
     render();
     return true;
   }

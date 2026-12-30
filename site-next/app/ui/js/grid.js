@@ -41,7 +41,7 @@ export function peekRequest(list, rows) {
   return { type: 'peek', agents: running.slice(0, MAX_PEEK_AGENTS).map((agent) => agent.id), rows };
 }
 
-function openInTab(agent, handlers) {
+export function openInTab(agent, handlers) {
   return h(
     'button',
     {

@@ -9,7 +9,7 @@ import { choose, hideTip, motion, reducedMotion, rise, settle, slideThumb } from
 import { NOTES, noteBlock } from './notes.js';
 import { profilesSection, profilesSignature } from './profilesview.js';
 import { agents, state } from './state.js';
-import { ACCENT_KEY, DEFAULT_THEME, KAI_KEY, KAI_ON, OLD_THEME, THEME_KEY, accentChoice, applyAccent, applyTheme, kaiChoice, shownAccent, shownTheme, themeChoice } from './theme.js';
+import { DEFAULT_THEME, KAI_KEY, KAI_ON, OLD_THEME, THEME_KEY, accentChoice, applyTheme, kaiChoice, saveAccent, shownAccent, shownTheme, themeChoice } from './theme.js';
 import { toast } from './toast.js';
 import { channel, invoke } from './transport.js';
 import { BARS, ENGINES, COMPUTES, MODIFIERS, barHeights, chordOf, defaultModelFor, keycaps, langsFor, micChoices, modelName, modelsFor, pushLevel, shortcutLabel, tokenOf } from './transcribe.js';
@@ -67,13 +67,8 @@ function setKai(on) {
   render();
 }
 
-function storeAccent(hex) {
-  storage.set(ACCENT_KEY, hex === ACCENT_DEFAULT ? null : hex);
-  applyAccent();
-}
-
 function setAccent(hex) {
-  storeAccent(hex);
+  saveAccent(hex);
   render();
 }
 
@@ -96,7 +91,7 @@ function paintAccent(host) {
 }
 
 function previewAccent(hex, host) {
-  storeAccent(hex);
+  saveAccent(hex);
   paintAccent(host);
 }
 

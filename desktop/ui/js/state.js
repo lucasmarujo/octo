@@ -25,7 +25,7 @@ const FILTER_KEY = 'octo.filter';
 const SORT_KEY = 'octo.sort';
 const USAGE_KEY = 'orkai.usage';
 
-export const VIEWS = ['board', 'list', 'grid'];
+export const VIEWS = ['board', 'list', 'grid', 'canvas'];
 
 const savedPins = storage.json(PINNED_TABS_KEY, null);
 const savedModels = storage.json(MODEL_KEY, {});
