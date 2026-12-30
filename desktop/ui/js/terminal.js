@@ -25,6 +25,8 @@ const MIN_ROWS = 8;
 const MIN_COLS = 20;
 const FALLBACK_SIZE = { rows: 24, cols: 80 };
 const RESIZE_MS = 60;
+const LINK_REPEAT_MS = 1000;
+let lastLink = null;
 const REOPEN_MS = 2000;
 const CONNECT_RETRY_MS = 3000;
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
@@ -234,7 +236,12 @@ export class Terminal {
   }
 
   follow(event, url) {
-    if (event.ctrlKey || event.metaKey) this.handlers.link(url);
+    if (!event.ctrlKey && !event.metaKey) return;
+    // One click can reach the same link through more than one xterm.js handler or terminal; open it once.
+    const now = Date.now();
+    if (lastLink && lastLink.url === url && now - lastLink.at < LINK_REPEAT_MS) return;
+    lastLink = { url, at: now };
+    this.handlers.link(url);
   }
 
   titledLinks(y) {

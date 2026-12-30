@@ -1190,6 +1190,12 @@ test('links the agent shows by their title survive in the snapshot and are found
   assert.deepEqual(findLinks('nothing here', [record]), []);
 });
 
+test('a ctrl-click on a terminal link opens it once even when xterm.js reports it twice', () => {
+  const terminal = readFileSync(join(REPO, 'desktop/ui/js/terminal.js'), 'utf8');
+  assert.match(terminal, /follow\(event, url\) \{\n\s+if \(!event\.ctrlKey && !event\.metaKey\) return;\n\s+\/\/ One click can reach the same link through more than one xterm\.js handler or terminal; open it once\.\n\s+const now = Date\.now\(\);\n\s+if \(lastLink && lastLink\.url === url && now - lastLink\.at < LINK_REPEAT_MS\) return;\n\s+lastLink = \{ url, at: now \};\n\s+this\.handlers\.link\(url\);\n\s+\}/, 'the second report of the same link within a second is dropped, whichever terminal reports it');
+  assert.match(terminal, /const LINK_REPEAT_MS = 1000;\nlet lastLink = null;/);
+});
+
 test('a click in the agent terminal lands on the row under the pointer at any interface zoom', async () => {
   const { unzoomedPoint } = await import('../js/termwire.js');
   const rect = { left: 100, top: 50, width: 720, height: 450 };
