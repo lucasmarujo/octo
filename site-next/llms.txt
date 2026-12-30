@@ -10,6 +10,8 @@ Octo shows every agent on a board by status (needs you, working, done, idle), wi
 - Tabs you drag, pin and choose, and side panels that collapse.
 - Claude and Codex agents as a chat or as the terminal, switched at any time on the same live agent, with their subagents and a map of the work.
 - Flows: steps you draw and Octo runs, with agents, bots, tests, conditions, your approval, merge, and loop and spending limits.
+- Local voice dictation in 14 languages with Cohere Transcribe 2 Nano, shown on the island at the edge of the screen (Windows and macOS); the audio never leaves the computer.
+- The commit graph of the repository beside each agent: branches, merges and tags.
 - One git worktree per agent (ctrl+t), on the `octo/<name>` branch, with diff and merge.
 - Plan usage (5-hour, weekly and monthly windows, or balance) for the agents you're logged into, with a countdown to the reset.
 - Each agent runs in its own holder process: closing, crashing or updating Octo takes down no agent; after a reboot, ctrl+r resumes every conversation.

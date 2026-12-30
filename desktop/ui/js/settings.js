@@ -12,7 +12,7 @@ import { agents, state } from './state.js';
 import { ACCENT_KEY, DEFAULT_THEME, KAI_KEY, KAI_ON, OLD_THEME, THEME_KEY, accentChoice, applyAccent, applyTheme, kaiChoice, shownAccent, shownTheme, themeChoice } from './theme.js';
 import { placeToasts, toast } from './toast.js';
 import { channel, invoke } from './transport.js';
-import { BARS, ENGINES, COMPUTES, LANGS, DEFAULT_MODEL, MODIFIERS, barHeights, chordOf, keycaps, micChoices, modelsFor, pushLevel, shortcutLabel, tokenOf } from './transcribe.js';
+import { BARS, ENGINES, COMPUTES, MODIFIERS, barHeights, chordOf, defaultModelFor, keycaps, langsFor, micChoices, modelName, modelsFor, pushLevel, shortcutLabel, tokenOf } from './transcribe.js';
 
 const CHANNELS = ['R', 'G', 'B'];
 const CHANNEL_MAX = 255;
@@ -400,11 +400,11 @@ function captureShortcut(value, onSet) {
   save.blur();
 }
 
-function langChips(selected, onToggle) {
+function langChips(langs, selected, onToggle) {
   return h(
     'div',
     { class: 'tx-langs', role: 'group' },
-    ...LANGS.map(([code, name]) => {
+    ...langs.map(([code, name]) => {
       const on = selected.includes(code);
       return h('button', { class: `tx-lang ${on ? 'on' : ''}`, type: 'button', 'aria-pressed': String(on), onclick: () => onToggle(on ? selected.filter((item) => item !== code) : [...selected, code]) }, name);
     }),
@@ -909,7 +909,9 @@ function languagesOf(raw) {
 
 async function changeEngine(engine) {
   const changes = { transcribe_engine: engine };
-  if (!modelsFor(engine).includes(current.config.transcribe_model)) changes.transcribe_model = DEFAULT_MODEL;
+  if (!modelsFor(engine).includes(current.config.transcribe_model)) changes.transcribe_model = defaultModelFor(engine);
+  const known = langsFor(engine).map(([code]) => code);
+  changes.transcribe_language = languagesOf(current.config.transcribe_language).filter((code) => known.includes(code)).join(',');
   await changeTranscribe(changes, true);
 }
 
@@ -965,7 +967,7 @@ function transcribeSection() {
     ),
     row(
       t('Transcription engine'),
-      t('Faster Whisper is the default and uses the graphics card on NVIDIA. whisper.cpp runs on the processor on any machine.'),
+      t('Cohere Transcribe is the default: accurate, and fast on any graphics card or on the processor. Faster Whisper uses NVIDIA cards, and whisper.cpp the processor.'),
       segmented(ENGINES, config.transcribe_engine, (engine) => changeEngine(engine), t('Transcription engine')),
     ),
     row(
@@ -978,7 +980,7 @@ function transcribeSection() {
       ready ? t('Keeps the model loaded so dictation starts the instant you press the shortcut.') : t('Install the engine first.'),
       toggle(ready && config.transcribe_enabled, (on) => setTranscribeEnabled(on), t('Turn on transcription')),
     ),
-    row(t('Model'), t('Bigger models are more accurate and slower. Downloaded the first time you use them.'), selectField(config.transcribe_model, modelsFor(config.transcribe_engine).map((model) => [model, model]), (model) => changeTranscribe({ transcribe_model: model }), DEFAULT_MODEL, t('Model'))),
+    row(t('Model'), t('Bigger models are more accurate and slower. Downloaded the first time you use them.'), selectField(config.transcribe_model, modelsFor(config.transcribe_engine).map((model) => [model, modelName(model)]), (model) => changeTranscribe({ transcribe_model: model }), modelName(defaultModelFor(config.transcribe_engine)), t('Model'))),
     row(t('Run on'), t('Automatic uses the graphics card when it can, otherwise the processor.'), segmented(COMPUTES, config.transcribe_compute, (compute) => changeTranscribe({ transcribe_compute: compute }), t('Run on'))),
     row(t('Shortcut'), t('Hold it to dictate while held, or tap it twice to keep dictating until the next tap. Click to change it.'), shortcutField(config.transcribe_shortcut, (shortcut) => changeTranscribe({ transcribe_shortcut: shortcut }), t('Shortcut'))),
     row(
@@ -989,13 +991,19 @@ function transcribeSection() {
     row(
       t('Languages'),
       t('Pick one to force it, or two to dictate in either. Pick none to detect it on its own.'),
-      langChips(languagesOf(config.transcribe_language), (next) => changeTranscribe({ transcribe_language: next.join(',') })),
+      langChips(langsFor(config.transcribe_engine), languagesOf(config.transcribe_language), (next) => changeTranscribe({ transcribe_language: next.join(',') })),
     ),
-    row(
-      t('Pill on the screen'),
-      t('A small bar that shows dictation and stays on top. Drag it anywhere; double-click it to start or stop.'),
-      toggle(config.transcribe_pill, (on) => changeTranscribe({ transcribe_pill: on }), t('Pill on the screen')),
-    ),
+    current.islandAvailable
+      ? row(
+        t('Island on the screen'),
+        t('The island shows a microphone while transcription is on, and your voice while you dictate.'),
+        toggle(config.island, (on) => save({ island: on }), t('Island on the screen')),
+      )
+      : row(
+        t('Pill on the screen'),
+        t('A small bar that shows dictation and stays on top. Drag it anywhere; double-click it to start or stop.'),
+        toggle(config.transcribe_pill, (on) => changeTranscribe({ transcribe_pill: on }), t('Pill on the screen')),
+      ),
     h(
       'div',
       { class: 'settings-heading with-text notes-heading' },

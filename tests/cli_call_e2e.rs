@@ -260,6 +260,7 @@ fn agent_read_commands_answer_or_explain() {
     let id = fx.agent(AgentKind::Terminal, "lead").to_string();
     let details = succeeds(&fx, &["agent", "details", &id]);
     assert_eq!(details[0]["type"], "details");
+    assert!(details[0].get("graph").is_none(), "the graph only comes when asked for");
     let peek = succeeds(&fx, &["agent", "peek", &id, "--rows", "3"]);
     assert_eq!(peek[0]["type"], "peek");
     assert!(fails(&fx, &["agent", "diff", &id])[0]["type"].is_string());

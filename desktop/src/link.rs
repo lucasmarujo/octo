@@ -210,6 +210,7 @@ pub fn run() -> io::Result<()> {
             #[cfg(target_os = "macos")]
             crate::window::open(app)?;
             updates::on_launch(app.handle());
+            transcribe::upgrade_settings(app.handle());
             island::on_launch(app.handle());
             transcribe::on_launch(app.handle());
             system_usage::on_launch(app.handle());

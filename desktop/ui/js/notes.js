@@ -7,8 +7,8 @@ const SEEN_KEY = 'octo.notesSeen';
 
 export const NOTES = [
   {
-    version: '0.2.81',
-    date: '2026-12-25',
+    version: '0.2.82',
+    date: '2026-12-30',
     en: [
       'The mouse side buttons step back and forward through the overview, the pages and the agents you opened, skipping any that were closed.',
       'The short messages can sit at the bottom of the window instead of the top, so they stop covering the buttons up there. Settings › Appearance › Toast position.',
@@ -16,6 +16,22 @@ export const NOTES = [
     'pt-BR': [
       'Os botões laterais do mouse voltam e avançam pela visão geral, pelas páginas e pelos agentes que você abriu, pulando os que foram fechados.',
       'As mensagens curtas podem ficar embaixo da janela em vez de em cima, para não cobrir os botões de lá. Configurações › Aparência › Posição dos avisos.',
+    ],
+  },
+  {
+    version: '0.2.81',
+    date: '2026-12-28',
+    en: [
+      'Dictation has a new main engine, Cohere Transcribe 2 Nano: 14 languages, on any graphics card or on the processor. Pick it in Settings > Transcription and install it.',
+      'Dictation now lives on the island, on Windows and on the Mac: a microphone while it is on, and your voice, cancel and send while you speak.',
+      'The side panel of an agent draws the commit graph of its repository: branches, merges, tags and where each one points.',
+      'If you had the dictation pill on, the island turns on in its place. Linux, which has no island, keeps the pill.',
+    ],
+    'pt-BR': [
+      'O ditado tem um novo motor principal, o Cohere Transcribe 2 Nano: 14 idiomas, em qualquer placa de vídeo ou no processador. Escolha em Configurações > Transcrição e instale.',
+      'O ditado agora fica na ilha, no Windows e no Mac: um microfone enquanto está ligado, e a sua voz, cancelar e enviar enquanto você fala.',
+      'O painel lateral do agente desenha o gráfico de commits do repositório: branches, merges, tags e para onde cada um aponta.',
+      'Se você usava a pílula do ditado, a ilha liga no lugar dela. O Linux, que não tem ilha, continua com a pílula.',
     ],
   },
   {

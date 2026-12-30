@@ -2,7 +2,7 @@
 
 A separate process, spawned by Octo only while transcription is turned on, so
 the speech-to-text model never lives in Octo's own memory. It loads a local
-Whisper model once, listens for the dictation shortcut, records the
+model once, listens for the dictation shortcut, records the
 microphone, transcribes, and pastes the result wherever the cursor is, all
 at once, putting back the text that was on the clipboard.
 
@@ -269,7 +269,105 @@ class WhisperCpp:
         return "".join(segment.text for segment in segments).strip()
 
 
+def graphics_card(devices):
+    """The card to run on: a dedicated one first, then the one built into the
+    processor. None when the machine has neither."""
+    for kind in ("gpu", "igpu"):
+        for device in devices:
+            if device.device_type == kind:
+                return device
+    return None
+
+
+class CohereTranscribe:
+    """Cohere Transcribe through transcribe.cpp, on any graphics card (Vulkan,
+    Metal) or the processor. A card compiles its programs the first time it
+    sees a length of audio, which takes many seconds once per machine, so the
+    warm-up runs a few lengths while Octo still says loading. Automatic falls
+    back to the processor when the card fails."""
+
+    FILES = {
+        "cohere-transcribe-2.0-nano": (
+            "handy-computer/cohere-transcribe-2.0-nano-gguf",
+            "e964315c3683c5c767418452ccce0819f455ac11",
+            "cohere-transcribe-2.0-nano-Q8_0.gguf",
+        ),
+    }
+    WARM_UP_SECONDS = (1, 10, 25)
+    WARM_UP_LOUDNESS = 0.003
+    SHORTEST = SAMPLE_RATE // 50
+
+    def __init__(self, model, compute):
+        import transcribe_cpp
+        from huggingface_hub import hf_hub_download
+
+        repo, revision, name = self.FILES[model]
+        self._cpp = transcribe_cpp
+        self._path = hf_hub_download(repo, name, revision=revision)
+        self._compute = compute
+        self._on_card = False
+        self._model = None
+        card = None if compute == "cpu" else graphics_card(transcribe_cpp.backends())
+        if card is None:
+            if compute == "gpu":
+                raise RuntimeError("no graphics card was found for this model")
+            self._on_cpu()
+            return
+        try:
+            self._open(device=card)
+            self._on_card = True
+            self._warm_up()
+        except Exception as error:  # noqa: BLE001 - any card failure falls back in Automatic
+            if compute == "gpu":
+                raise
+            log("graphics card unusable, using the processor:", repr(error))
+            self._on_cpu()
+
+    def _open(self, **placement):
+        if self._model is not None:
+            self._model.close()
+            self._model = None
+        self._model = self._cpp.Model(self._path, **placement)
+        self._session = self._model.session()
+        self._languages = self._model.capabilities.languages
+
+    def _on_cpu(self):
+        self._open(backend="cpu")
+        self._on_card = False
+
+    def _warm_up(self):
+        import numpy as np
+
+        noise = np.random.default_rng(0)
+        for seconds in self.WARM_UP_SECONDS:
+            self._run((noise.standard_normal(SAMPLE_RATE * seconds) * self.WARM_UP_LOUDNESS).astype("float32"), None)
+
+    def _run(self, audio, language):
+        try:
+            result = self._session.run(audio, language=language, transcript_style="clean")
+        except self._cpp.OutputTruncated as error:
+            if error.partial_result is None:
+                raise
+            result = error.partial_result
+        return result.text.strip()
+
+    def transcribe(self, audio, languages):
+        if len(audio) < self.SHORTEST:
+            return ""
+        language = languages[0] if len(languages) == 1 and languages[0] in self._languages else None
+        try:
+            return self._run(audio, language)
+        except self._cpp.TranscribeError as error:
+            if self._compute == "gpu" or not self._on_card:
+                raise
+            log("graphics card failed mid-run, using the processor:", repr(error))
+            self._on_cpu()
+            return self._run(audio, language)
+
+
 def build_engine(name, model, compute):
+    if name == "cohere-transcribe":
+        return CohereTranscribe(model, compute)
     if name == "whisper-cpp":
         return WhisperCpp(model, compute)
     return FasterWhisper(model, compute)
@@ -813,8 +911,8 @@ def serve(args):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--engine", default="faster-whisper")
-    parser.add_argument("--model", default="base")
+    parser.add_argument("--engine", default="cohere-transcribe")
+    parser.add_argument("--model", default="cohere-transcribe-2.0-nano")
     parser.add_argument("--compute", default="auto")
     parser.add_argument("--language", default="")
     parser.add_argument("--device", default="")

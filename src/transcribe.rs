@@ -1,22 +1,25 @@
 use serde::{Deserialize, Serialize};
 
-/// The speech-to-text engine that turns the microphone into text. Both run
+/// The speech-to-text engine that turns the microphone into text. All run
 /// locally on the user's machine; the model files are downloaded on demand.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
 pub enum Engine {
-    /// Faster Whisper (CTranslate2). The default; uses the GPU on NVIDIA cards.
+    /// Cohere Transcribe (via transcribe.cpp). The default; uses any graphics card.
     #[default]
+    CohereTranscribe,
+    /// Faster Whisper (CTranslate2). Uses the GPU on NVIDIA cards.
     FasterWhisper,
     /// whisper.cpp (via pywhispercpp). Runs on the processor on any machine.
     WhisperCpp,
 }
 
 impl Engine {
-    pub const ALL: [Engine; 2] = [Engine::FasterWhisper, Engine::WhisperCpp];
+    pub const ALL: [Engine; 3] = [Engine::CohereTranscribe, Engine::FasterWhisper, Engine::WhisperCpp];
 
     pub fn label(self) -> &'static str {
         match self {
+            Engine::CohereTranscribe => "cohere-transcribe",
             Engine::FasterWhisper => "faster-whisper",
             Engine::WhisperCpp => "whisper-cpp",
         }
@@ -25,6 +28,26 @@ impl Engine {
     pub fn parse(text: &str) -> Option<Self> {
         let text = text.trim().to_ascii_lowercase();
         Self::ALL.into_iter().find(|engine| engine.label() == text)
+    }
+
+    pub fn models(self) -> &'static [&'static str] {
+        match self {
+            Engine::CohereTranscribe => &COHERE_MODELS,
+            Engine::FasterWhisper | Engine::WhisperCpp => &MODELS,
+        }
+    }
+
+    pub fn default_model(self) -> &'static str {
+        match self {
+            Engine::CohereTranscribe => DEFAULT_MODEL,
+            Engine::FasterWhisper | Engine::WhisperCpp => DEFAULT_WHISPER_MODEL,
+        }
+    }
+
+    /// The chosen model when this engine has it, otherwise the engine's own
+    /// default, so changing only the engine never asks it for another's model.
+    pub fn model_or_default(self, chosen: &str) -> &str {
+        if self.models().contains(&chosen) { chosen } else { self.default_model() }
     }
 }
 
@@ -60,8 +83,15 @@ impl Compute {
 /// multilingual. Larger models are more accurate and slower.
 pub const MODELS: [&str; 6] = ["tiny", "base", "small", "medium", "large-v3", "large-v3-turbo"];
 
-/// The model picked when none was chosen: a good balance of speed and accuracy.
-pub const DEFAULT_MODEL: &str = "base";
+/// The Cohere Transcribe models offered.
+pub const COHERE_MODELS: [&str; 1] = ["cohere-transcribe-2.0-nano"];
+
+/// The model picked when none was chosen, one of the default engine.
+pub const DEFAULT_MODEL: &str = "cohere-transcribe-2.0-nano";
+
+/// The Whisper model picked when a Whisper engine is chosen: a good balance of
+/// speed and accuracy.
+pub const DEFAULT_WHISPER_MODEL: &str = "base";
 
 /// The dictation shortcut set when none was chosen, written the way the
 /// sidecar's hotkey listener (pynput) spells it. The user can set any key or
@@ -70,7 +100,7 @@ pub const DEFAULT_SHORTCUT: &str = "<ctrl>+<shift>+<space>";
 
 /// True when `model` is one Octo offers. Guards values read from the config.
 pub fn is_known_model(model: &str) -> bool {
-    MODELS.contains(&model)
+    Engine::ALL.into_iter().any(|engine| engine.models().contains(&model))
 }
 
 #[cfg(test)]
@@ -85,8 +115,19 @@ mod tests {
         for compute in Compute::ALL {
             assert_eq!(Compute::parse(compute.label()), Some(compute));
         }
-        assert_eq!(Engine::default(), Engine::FasterWhisper, "Faster Whisper is the default engine");
+        assert_eq!(Engine::default(), Engine::CohereTranscribe, "Cohere Transcribe is the default engine");
         assert_eq!(Compute::default(), Compute::Auto);
+    }
+
+    #[test]
+    fn a_model_of_another_engine_falls_back_to_the_default_of_the_chosen_one() {
+        for engine in Engine::ALL {
+            assert!(engine.models().contains(&engine.default_model()), "{engine:?}");
+        }
+        assert_eq!(Engine::default().default_model(), DEFAULT_MODEL);
+        assert_eq!(Engine::CohereTranscribe.model_or_default("base"), DEFAULT_MODEL);
+        assert_eq!(Engine::FasterWhisper.model_or_default(DEFAULT_MODEL), DEFAULT_WHISPER_MODEL);
+        assert_eq!(Engine::FasterWhisper.model_or_default("medium"), "medium");
     }
 
     #[test]

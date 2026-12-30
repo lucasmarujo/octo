@@ -27,7 +27,7 @@ export function islandGroups(agents, limit = ISLAND_MAX_ROWS) {
   return { groups, more: sorted.length - shown.length, projects: new Set(agents.map((agent) => agent.project)).size };
 }
 
-export function islandShape(pill, panel, notch, open, { edge, offset }, viewport) {
+export function islandShape(pill, panel, notch, open, { edge, offset }, viewport, held = false) {
   const rect = (size) => {
     const width = Math.min(size.width, viewport.width);
     const height = Math.min(size.height, viewport.height);
@@ -38,7 +38,7 @@ export function islandShape(pill, panel, notch, open, { edge, offset }, viewport
     return { x, y, width, height };
   };
   const collapsed = rect(pill);
-  const expanded = rect(notch
+  const expanded = held ? collapsed : rect(notch
     ? { width: Math.max(panel.width, pill.width), height: panel.height + notch.height }
     : panel);
   return { collapsed, expanded, shown: open ? expanded : collapsed };
@@ -78,7 +78,8 @@ export function pendingCount(agents, bots) {
   return agents.filter((agent) => agent.state === 'paused' && !agent.starting && !held.has(agent.id)).length + held.size;
 }
 
-export function pillMode(source, calling) {
+export function pillMode(source, calling, dictating = false) {
+  if (dictating) return 'voice';
   if (source && source.playback === 'playing') return 'music';
   return calling.length ? 'signal' : 'calm';
 }
