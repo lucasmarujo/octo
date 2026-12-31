@@ -10,6 +10,10 @@ function dismiss(node) {
 
 const ACTION_MS = 15000;
 
+export function placeToasts(position) {
+  $('toasts').dataset.position = position === 'bottom' ? 'bottom' : 'top';
+}
+
 export function toast(text, tone = 'info', action = null) {
   const host = $('toasts');
   const node = h('div', { class: 'toast', dataset: { tone } }, text);

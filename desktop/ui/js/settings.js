@@ -10,7 +10,7 @@ import { NOTES, noteBlock } from './notes.js';
 import { profilesSection, profilesSignature } from './profilesview.js';
 import { agents, state } from './state.js';
 import { DEFAULT_THEME, KAI_KEY, KAI_ON, OLD_THEME, THEME_KEY, accentChoice, applyTheme, kaiChoice, saveAccent, shownAccent, shownTheme, themeChoice } from './theme.js';
-import { toast } from './toast.js';
+import { placeToasts, toast } from './toast.js';
 import { channel, invoke } from './transport.js';
 import { BARS, ENGINES, COMPUTES, MODIFIERS, barHeights, chordOf, defaultModelFor, keycaps, langsFor, micChoices, modelName, modelsFor, pushLevel, shortcutLabel, tokenOf } from './transcribe.js';
 
@@ -231,6 +231,14 @@ function islandRow() {
   );
 }
 
+function toastRow() {
+  return row(
+    t('Toast position'),
+    t('Where the short messages pop up. Top can cover the buttons up there, bottom keeps them clear.'),
+    segmented([['top', t('Top')], ['bottom', t('Bottom')]], current.config.toast_position || 'top', (position) => save({ toast_position: position }), t('Toast position')),
+  );
+}
+
 export function segmented(options, value, onPick, label) {
   return h(
     'div',
@@ -438,6 +446,7 @@ async function save(changes) {
     toast(String(err), 'error');
     if (turn === saves) current = acked;
   }
+  placeToasts(current.config.toast_position);
   renderSound();
   render();
 }
@@ -710,6 +719,7 @@ function appearanceSection() {
     accentRow(),
     kaiRow(),
     islandRow(),
+    toastRow(),
     row(t('Language'), t('English by default. Applies to the whole app.'), segmented(LANGUAGES.map((entry) => [entry.code, entry.name]), language(), (code) => setLanguage(code, 'settings'), t('Language'))),
     row(
       t('Terminal shell'),
@@ -1056,6 +1066,7 @@ function render() {
 async function load() {
   current = await invoke('settings');
   acked = current;
+  placeToasts(current.config.toast_position);
   renderSound();
 }
 

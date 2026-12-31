@@ -14,6 +14,14 @@ pub type Stamp = Option<(SystemTime, u64)>;
 pub const FULL_VOLUME: u8 = 100;
 pub const DEFAULT_PLAN_WARN_PERCENT: u8 = 80;
 
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum ToastPosition {
+    #[default]
+    Top,
+    Bottom,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(default)]
 pub struct Config {
@@ -62,6 +70,7 @@ pub struct Config {
     #[serde(deserialize_with = "percent_within_range")]
     pub plan_warn_percent: u8,
     pub plan_auto_continue: bool,
+    pub toast_position: ToastPosition,
 }
 
 impl Default for Config {
@@ -110,6 +119,7 @@ impl Default for Config {
             transcribe_pill: false,
             plan_warn_percent: DEFAULT_PLAN_WARN_PERCENT,
             plan_auto_continue: false,
+            toast_position: ToastPosition::default(),
         }
     }
 }
@@ -243,6 +253,18 @@ mod tests {
         assert_eq!(percent(r#"{"plan_warn_percent":400}"#), 100);
         let saved = serde_json::to_string(&Config { plan_auto_continue: true, ..Config::default() }).unwrap();
         assert!(serde_json::from_str::<Config>(&saved).unwrap().plan_auto_continue);
+    }
+
+    #[test]
+    fn the_toast_sits_at_the_top_unless_it_is_moved_to_the_bottom() {
+        let old: Config = serde_json::from_str(r#"{"notify":true}"#).unwrap();
+        assert_eq!(old.toast_position, ToastPosition::Top, "a config written before the setting keeps the top");
+        let moved: Config = serde_json::from_str(r#"{"toast_position":"bottom"}"#).unwrap();
+        assert_eq!(moved.toast_position, ToastPosition::Bottom);
+        let saved = serde_json::to_string(&moved).unwrap();
+        assert!(saved.contains(r#""toast_position":"bottom""#), "{saved}");
+        assert_eq!(serde_json::from_str::<Config>(&saved).unwrap().toast_position, ToastPosition::Bottom);
+        assert!(serde_json::from_str::<Config>(r#"{"toast_position":"left"}"#).is_err());
     }
 
     #[test]

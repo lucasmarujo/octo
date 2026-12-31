@@ -7,6 +7,20 @@ const SEEN_KEY = 'octo.notesSeen';
 
 export const NOTES = [
   {
+    version: '0.2.83',
+    date: '2026-12-31',
+    en: [
+      'The mouse side buttons step back and forward through the overview, the pages and the agents you opened, skipping any that were closed.',
+      'The short messages can sit at the bottom of the window instead of the top, so they stop covering the buttons up there. Settings › Appearance › Toast position.',
+      'A ctrl-click on a terminal link opens it once, not twice.',
+    ],
+    'pt-BR': [
+      'Os botões laterais do mouse voltam e avançam pela visão geral, pelas páginas e pelos agentes que você abriu, pulando os que foram fechados.',
+      'As mensagens curtas podem ficar embaixo da janela em vez de em cima, para não cobrir os botões de lá. Configurações › Aparência › Posição dos avisos.',
+      'Um ctrl-clique em um link do terminal abre o link uma vez, não duas.',
+    ],
+  },
+  {
     version: '0.2.82',
     date: '2026-12-30',
     en: [
