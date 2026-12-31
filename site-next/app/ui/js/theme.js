@@ -22,6 +22,11 @@ export function accentChoice() {
   return normalizeHex(storage.get(ACCENT_KEY));
 }
 
+export function saveAccent(hex) {
+  storage.set(ACCENT_KEY, hex === ACCENT_DEFAULT ? null : hex);
+  applyAccent();
+}
+
 export function kaiChoice() {
   return storage.get(KAI_KEY) === KAI_ON;
 }

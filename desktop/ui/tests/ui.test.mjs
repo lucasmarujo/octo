@@ -604,7 +604,7 @@ test('each view keeps its own empty-state node and the filter bar counts once pe
   const filterbar = readFileSync(join(REPO, 'desktop/ui/js/filterbar.js'), 'utf8');
   assert.match(filterbar, /export function noMatches\(view\)/);
   assert.equal((filterbar.match(/facetCounts\(/g) || []).length, 2, 'one count for the menu and one for the bar');
-  for (const view of ['board', 'list', 'grid']) {
+  for (const view of ['board', 'list', 'grid', 'canvas']) {
     assert.match(readFileSync(join(REPO, `desktop/ui/js/${view}.js`), 'utf8'), new RegExp(`noMatches\\('${view}'\\)`), view);
   }
   const main = readFileSync(join(REPO, 'desktop/ui/js/main.js'), 'utf8');
@@ -3144,7 +3144,7 @@ test('the accent color comes from presets, a hue or a hex, and is locked in the 
   assert.match(settings, /const locked = shownTheme\(\) === OLD_THEME;/);
   assert.match(settings, /if \(!locked\) host\.append\(accentPanel\(accent, host\)\);/, 'the Old theme shows the row and nothing to change');
   assert.match(settings, /disabled: !accentChoice\(\), onclick: \(\) => setAccent\(ACCENT_DEFAULT\)/, 'one click goes back to the color of Octo');
-  assert.match(settings, /storage\.set\(ACCENT_KEY, hex === ACCENT_DEFAULT \? null : hex\);/, 'the default is not stored, so a new default reaches everyone who never chose');
+  assert.match(readFileSync(join(REPO, 'desktop/ui/js/theme.js'), 'utf8'), /storage\.set\(ACCENT_KEY, hex === ACCENT_DEFAULT \? null : hex\);/, 'the default is not stored, so a new default reaches everyone who never chose');
   assert.match(settings, /oninput: \(event\) => previewAccent\(withHue\(shownAccent\(\), Number\(event\.target\.value\)\), host\),/, 'the app repaints while the hue is dragged');
 });
 
@@ -7790,7 +7790,7 @@ test('the triggers and the Telegram panel are in Portuguese, including the messa
 
 test('the desktop and the site copy of the app stay identical for the triggers and channels', () => {
   const same = (path) => assert.equal(readFileSync(join(REPO, 'desktop/ui', path), 'utf8'), readFileSync(join(REPO, 'site-next/app/ui', path), 'utf8'), path);
-  for (const path of ['js/bots.js', 'js/botsview.js', 'js/channels.js', 'js/channelsview.js', 'js/webhookview.js', 'js/main.js', 'js/i18n.js', 'js/pr.js', 'js/prmenu.js', 'styles.css']) same(path);
+  for (const path of ['js/bots.js', 'js/botsview.js', 'js/channels.js', 'js/channelsview.js', 'js/webhookview.js', 'js/main.js', 'js/i18n.js', 'js/pr.js', 'js/prmenu.js', 'js/canvas.js', 'js/canvaslayout.js', 'js/canvaslook.js', 'js/canvaspanel.js', 'js/liquid.js', 'index.html', 'styles.css']) same(path);
 });
 
 const TEMPLATES = [
@@ -8514,4 +8514,113 @@ test('the flow limits and words match the core', async () => {
   assert.match(view, /if \(handlers\.shown\(\) && !document\.hidden\) pull\(\);/, 'a run is only read while it is on screen');
   const css = readFileSync(join(REPO, 'desktop/ui/styles.css'), 'utf8');
   for (const rule of css.split('\n').filter((line) => /^\.(flow|flows|map|chat)-/.test(line))) assert.doesNotMatch(rule, /#[0-9a-fA-F]{3,8}\b|rgba?\(/, `only theme tokens: ${rule.slice(0, 60)}`);
+});
+
+test('the look of the canvas falls back to the default for anything unknown and stays inside its limits', async () => {
+  const { DEFAULT_LOOK, LOOK_RANGES, lookFrom } = await import('../js/canvaslook.js');
+  for (const broken of [null, undefined, 'x', 3, [], {}]) assert.deepEqual(lookFrom(broken), DEFAULT_LOOK);
+  assert.deepEqual(lookFrom({ space: 'solid', back: 'dots', letter: 16 }), { ...DEFAULT_LOOK, space: 'solid', back: 'dots', letter: 16 });
+  assert.deepEqual(lookFrom({ space: 'paper', back: 7, lens: 'strong', glow: NaN }), DEFAULT_LOOK);
+  for (const [name, { min, max }] of Object.entries(LOOK_RANGES)) {
+    assert.equal(lookFrom({ [name]: -99 })[name], min, name);
+    assert.equal(lookFrom({ [name]: 99 })[name], max, name);
+    assert.ok(DEFAULT_LOOK[name] >= min && DEFAULT_LOOK[name] <= max, name);
+  }
+  const panel = readFileSync(join(REPO, 'desktop/ui/js/canvaspanel.js'), 'utf8');
+  for (const name of Object.keys(DEFAULT_LOOK)) assert.match(panel, new RegExp(`(slider|choice)\\('${name}'`), `${name} is a setting of the user`);
+});
+
+const boxesTouch = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+test('a project of the canvas holds every agent with its subagents below, none over another', async () => {
+  const { AGENT_SIZE, SUBAGENT_SIZE, layoutFolder } = await import('../js/canvaslayout.js');
+  const agents = [0, 1, 3, 8, 2, 0, 5].map((count, at) => ({ key: `a${at}`, subs: Array.from({ length: count }, (unused, sub) => `s${at}.${sub}`) }));
+  const plan = layoutFolder(agents);
+  const boxes = [...plan.spots].map(([key, spot]) => ({ key, ...spot, ...(key.startsWith('s') ? SUBAGENT_SIZE : AGENT_SIZE) }));
+  assert.equal(boxes.length, 7 + 19);
+  for (const box of boxes) {
+    assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.w <= plan.w && box.y + box.h <= plan.h, `${box.key} stays inside`);
+    for (const other of boxes) if (other !== box) assert.ok(!boxesTouch(box, other), `${box.key} over ${other.key}`);
+  }
+  for (const { key, subs } of agents) {
+    for (const sub of subs) {
+      assert.ok(plan.spots.get(sub).y > plan.spots.get(key).y + AGENT_SIZE.h, `${sub} hangs below ${key}`);
+      assert.match(plan.spots.get(sub).path, /^M[\d.]+ \d+V/);
+    }
+  }
+});
+
+test('projects keep the places the user gave them, new ones go below and nothing overlaps', async () => {
+  const { keepPlaces, packFolders } = await import('../js/canvaslayout.js');
+  const folders = [['a', 700, 500], ['b', 2100, 900], ['c', 700, 460], ['d', 1500, 800]].map(([key, w, h]) => ({ key, w, h }));
+  const free = (places) => {
+    const boxes = folders.map((folder) => ({ ...folder, x: places[folder.key][0], y: places[folder.key][1] }));
+    for (const box of boxes) for (const other of boxes) if (other !== box) assert.ok(!boxesTouch(box, other), `${box.key} over ${other.key}`);
+  };
+  free(packFolders(folders, { w: 1200, h: 700 }));
+  assert.deepEqual(packFolders([], { w: 1200, h: 700 }), {});
+  const kept = keepPlaces(folders, { a: [-300, 40], b: [900, 0] });
+  assert.deepEqual([kept.a, kept.b], [[-300, 40], [900, 0]]);
+  assert.ok(kept.c[1] > 900 && kept.d[1] > kept.c[1]);
+  free(kept);
+  free(keepPlaces(folders, { a: [0, 0], b: [10, 10], c: [20, 20], d: [30, 30] }));
+});
+
+test('the canvas shows the subagents of this turn: the running ones first, the finished ones up to a limit', async () => {
+  const { MAX_SHOWN_SUBAGENTS, shownSubagents, turnStart } = await import('../js/canvaslayout.js');
+  const sub = (id, state, startedAt, endedAt = null) => ({ id, state, startedAt, endedAt, role: 'Explore', description: '', activity: '' });
+  assert.equal(turnStart(agent({ turnStarted: 50 })), 50);
+  assert.equal(turnStart(agent({ stateSince: 100, lastTurn: 30 })), 70);
+  assert.equal(turnStart(agent({})), null);
+  const running = agent({ subagents: [sub('live', 'working', 120)] });
+  const history = [sub('old', 'done', 10, 40), sub('ended', 'done', 110, 150), sub('live', 'working', 120), sub('gone', 'working', 130)];
+  assert.deepEqual(shownSubagents(running, history, 100).map(({ id, state }) => [id, state]), [['ended', 'done'], ['live', 'working'], ['gone', 'done']]);
+  assert.deepEqual(shownSubagents(running, history, null).map(({ id }) => id), ['live']);
+  const many = Array.from({ length: 64 }, (unused, at) => sub(`s${at}`, 'done', 200 + at, 300 + at));
+  const shown = shownSubagents(running, many, 100);
+  assert.equal(shown.length, MAX_SHOWN_SUBAGENTS);
+  assert.ok(shown.some(({ id }) => id === 'live') && shown.some(({ id }) => id === 's63'));
+});
+
+test('a conversation of a subagent becomes a bounded list of terminal lines', async () => {
+  const { MAX_LINES, transcriptLines } = await import('../js/canvaslayout.js');
+  const items = [
+    { kind: 'user', text: 'look' },
+    { kind: 'text', text: 'First\n\nSecond' },
+    { kind: 'step', tool: 'Read', detail: 'a.rs' },
+    { kind: 'result', summary: '12 lines', failed: false },
+    { kind: 'result', summary: 'boom', failed: true },
+    { kind: 'result', summary: '' },
+  ];
+  assert.deepEqual(transcriptLines([['before', '']], { items, reset: false }), [['before', ''], ['> look', 'said'], ['● First', ''], ['  Second', ''], ['● Read(a.rs)', 'step'], ['  ⎿ 12 lines', 'dim'], ['  ⎿ boom', 'bad']]);
+  assert.equal(transcriptLines([['before', '']], { items: [], reset: true }).length, 0);
+  const long = Array.from({ length: 300 }, () => items[2]);
+  assert.equal(transcriptLines([], { items: long, reset: false }).length, MAX_LINES);
+});
+
+test('the zoom slider and the thickness of the lines follow the zoom of the canvas', async () => {
+  const { MAX_ZOOM, MIN_ZOOM, sliderToZoom, thicknessAt, zoomToSlider } = await import('../js/canvaslayout.js');
+  assert.deepEqual([zoomToSlider(MIN_ZOOM), Math.round(zoomToSlider(MAX_ZOOM))], [0, 100]);
+  for (const zoom of [0.06, 0.2, 1, 2]) assert.ok(Math.abs(sliderToZoom(zoomToSlider(zoom)) - zoom) < 1e-9);
+  assert.deepEqual([2, 1, 0.5, 0.3, 0.2, 0.06].map(thicknessAt), [1, 1, 1.4, 2, 2.8, 4]);
+});
+
+test('the canvas is wired to the overview, asks for a bounded amount and rests when it is not on screen', async () => {
+  const { VIEWS } = await import('../js/state.js');
+  assert.ok(VIEWS.includes('canvas'));
+  const read = (path) => readFileSync(join(REPO, 'desktop/ui', path), 'utf8');
+  const [html, main, canvas, css, liquid] = ['index.html', 'js/main.js', 'js/canvas.js', 'styles.css', 'js/liquid.js'].map(read);
+  assert.match(html, /data-view="canvas" data-i18n="Canvas"/);
+  assert.match(main, /canvas: \[renderCanvas, tickCanvas\]/);
+  assert.match(main, /if \(view !== 'canvas'\) deactivateCanvas\(\);/);
+  assert.match(main, /peekRequest\(canvasAgents\(\), canvasRows\(\)\)/, 'the screens come in one bounded request');
+  assert.match(canvas, /reading < READS_AT_ONCE && parts\.reads < READS_PER_TICK/);
+  assert.match(canvas, /export function deactivateCanvas\(\) \{\n  shown = false;\n  if \(!parts\) return;\n  liquid\.stop\(\);/);
+  assert.match(canvas, /const data = sub \? \{ sub: sub\.id \} : \{ agent: String\(agent\.id\) \};/, 'Delete on a subagent never stops its agent');
+  assert.match(liquid, /prefers-reduced-motion: reduce/);
+  assert.match(css, /@property --k \{[^}]*inherits: false/, 'a zoom does not restyle every line of every terminal');
+  const { PT } = await import('../js/i18n.js');
+  for (const file of ['js/canvas.js', 'js/canvaspanel.js']) {
+    for (const [, text] of read(file).matchAll(/\bt\('([^']+)'/g)) assert.ok(Object.hasOwn(PT, text), text);
+  }
 });

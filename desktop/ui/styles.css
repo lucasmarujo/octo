@@ -924,6 +924,107 @@ button.pr-flag:hover { background: var(--color-border-strong); color: var(--colo
 .tile-new { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; border-radius: var(--radius-md); border: 1px dashed var(--color-border); font-size: var(--text-sm); font-weight: 500; color: var(--color-text-faint); }
 .tile-new:hover { color: var(--color-text-muted); border-color: var(--color-border-strong); }
 
+:root { --canvas-ground: #050606; --canvas-dot: #2a2f31; --canvas-spark: #ffffff; --canvas-rim: rgba(255, 255, 255, 0.2); --canvas-rim-strong: rgba(255, 255, 255, 0.42); }
+:root[data-theme="gray"] { --canvas-ground: #191919; --canvas-dot: #414141; }
+:root[data-theme="old"] { --canvas-ground: #0b0b10; }
+:root[data-theme="light"] { --canvas-ground: #f1f1f5; --canvas-dot: #c8c8d4; --canvas-spark: color-mix(in srgb, var(--color-accent) 45%, #000000); --canvas-rim: rgba(20, 20, 40, 0.16); --canvas-rim-strong: rgba(20, 20, 40, 0.4); }
+.canvas-jumps { display: flex; gap: 2px; }
+.canvas-jumps[hidden] { display: none; }
+.canvas-jumps button { height: 28px; padding: 0 9px; border-radius: 7px; font-size: 13px; font-weight: 500; white-space: nowrap; }
+.canvas-jumps button:hover { background: var(--color-surface-raised); }
+.canvas-jumps .work { color: var(--color-working); }
+.canvas-jumps .need { color: var(--color-waiting); }
+.canvas { container: canvas / inline-size; position: relative; flex: 1; min-height: 0; overflow: hidden; outline: none; cursor: grab; touch-action: none; user-select: none; background-color: var(--canvas-ground); background-image: radial-gradient(circle, var(--canvas-dot) 1px, transparent 1.4px); }
+.canvas[hidden] { display: none; }
+.canvas.drag { cursor: grabbing; }
+.canvas.wet { background-image: none; }
+.canvas-liquid { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.canvas:not(.wet) .canvas-liquid { display: none; }
+@property --k { syntax: "<number>"; inherits: false; initial-value: 1; }
+.canvas-world { --flow: 0.7s; --turn: 3s; --glow: 30%; --letter: 13px; position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.canvas-world.moving { will-change: transform; }
+.canvas-folder { position: absolute; border: 1px solid var(--color-border); border-radius: 14px; background: var(--color-bg); cursor: pointer; transition: opacity 250ms, border-color 150ms; }
+.canvas-folder.over, .canvas-folder.focus { border-color: color-mix(in srgb, var(--color-border-strong) 60%, var(--color-text)); }
+.canvas.glass .canvas-folder { border: calc(1.2px * var(--k)) solid var(--canvas-rim); border-radius: 56px; background: none; }
+.canvas.glass:not(.wet) .canvas-folder { background: color-mix(in srgb, var(--color-text) 7%, transparent); }
+.canvas.glass .canvas-folder.over, .canvas.glass .canvas-folder.focus { border-color: var(--canvas-rim-strong); }
+.canvas-world.in-folder .canvas-folder:not(.focus) { opacity: 0.35; }
+.canvas.drag .canvas-folder, .canvas.drag .canvas-card { cursor: grabbing; }
+.canvas-folder-name { position: absolute; left: 4px; bottom: 100%; display: flex; align-items: baseline; gap: 0.6em; padding-bottom: 0.45em; font-size: 15px; line-height: 1.3; white-space: nowrap; color: var(--color-text-muted); cursor: move; }
+.canvas-folder-name b { font-size: 1.15em; font-weight: 700; color: var(--color-text); }
+.canvas-folder-name .work { color: var(--color-working); }
+.canvas-folder-name .need { color: var(--color-waiting); }
+.canvas-lines { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
+.canvas-lines path { fill: none; stroke-width: calc(2.2px * var(--k)); stroke-linejoin: round; }
+.canvas-lines .still { stroke: var(--color-border-strong); }
+.canvas-lines .flow { stroke: var(--color-working); stroke-dasharray: calc(8px * var(--k)) calc(6px * var(--k)); animation: canvas-flow var(--flow) linear infinite; }
+@keyframes canvas-flow { to { stroke-dashoffset: calc(-14px * var(--k)); } }
+.canvas-card { --tone: var(--color-text-muted); --head: var(--color-surface); --edge: var(--color-border-strong); --ring: 1px; position: absolute; border-radius: 9px; outline: none; cursor: pointer; transition: opacity 250ms; animation: canvas-enter 300ms ease-out; }
+@keyframes canvas-enter { from { opacity: 0; } }
+.canvas-card.work { --tone: var(--color-working); --head: color-mix(in srgb, var(--color-working) 13%, var(--term-bg)); --edge: color-mix(in srgb, var(--color-working) 36%, var(--term-bg)); --ring: 3px; box-shadow: 0 0 44px 4px color-mix(in srgb, var(--color-working) var(--glow), transparent); }
+.canvas-card.need { --tone: var(--color-waiting); --head: color-mix(in srgb, var(--color-waiting) 14%, var(--term-bg)); --edge: var(--color-waiting); --ring: 3px; box-shadow: 0 0 28px 0 color-mix(in srgb, var(--color-waiting) 20%, transparent); }
+.canvas-card.done { --tone: var(--color-done); --head: color-mix(in srgb, var(--color-done) 13%, var(--term-bg)); --edge: color-mix(in srgb, var(--color-done) 48%, var(--term-bg)); }
+.canvas-card.lost { --tone: var(--color-lost); --head: color-mix(in srgb, var(--color-lost) 15%, var(--term-bg)); --edge: var(--color-lost); }
+.canvas-ring { position: absolute; inset: calc(var(--ring) * var(--k) * -1); overflow: hidden; border-radius: calc(9px + var(--ring) * var(--k)); background: var(--edge); }
+.canvas-card.work .canvas-ring::before { content: ""; position: absolute; left: 50%; top: 50%; width: 160%; aspect-ratio: 1; margin: -80% 0 0 -80%; background: conic-gradient(transparent 0deg 230deg, var(--color-working) 320deg, var(--canvas-spark) 356deg, transparent 360deg); animation: canvas-turn var(--turn) linear infinite; animation-delay: var(--delay); }
+.canvas-world.moving .canvas-card.work .canvas-ring::before { animation-play-state: paused; }
+@keyframes canvas-turn { to { transform: rotate(1turn); } }
+.canvas-card:focus-visible .canvas-ring { box-shadow: 0 0 0 calc(2px * var(--k)) var(--color-text); }
+.canvas-card-in { position: absolute; inset: 0; display: flex; flex-direction: column; overflow: hidden; contain: strict; border-radius: 9px; background: var(--term-bg); }
+.canvas-card-head { position: relative; display: flex; align-items: center; gap: 7px; flex-shrink: 0; height: 28px; padding: 0 10px; font: 600 13px/18px var(--font-mono); background: var(--head); }
+.canvas-card-dot { width: 8px; height: 8px; flex-shrink: 0; border-radius: 50%; background: var(--tone); }
+.canvas-card-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tone); }
+.canvas-card.idle .canvas-card-name { color: var(--color-text); }
+.canvas-card-kind { font-size: 12px; font-weight: 400; }
+.canvas-card-time { margin-left: auto; font-size: 12px; font-weight: 400; color: var(--tone); }
+.canvas-card .card-tools { top: 2px; right: 6px; background: var(--head); }
+.canvas-card:hover .card-tools { opacity: 1; visibility: visible; transition-delay: 0s; }
+.canvas-card-screen { display: flex; flex-direction: column; justify-content: flex-end; flex: 1; min-height: 0; overflow: hidden; padding: 6px 10px; font: var(--letter)/1.4 var(--font-mono); color: var(--term-fg); }
+.canvas-card-screen > div { flex-shrink: 0; min-height: 1.4em; overflow: hidden; white-space: pre; }
+.canvas-card.sub .canvas-card-screen > div { white-space: pre-wrap; overflow-wrap: anywhere; }
+.canvas-card-screen .said { color: var(--kind-codex); }
+.canvas-card-screen .dim { color: var(--color-text-faint); }
+.canvas-card-screen .bad { color: var(--color-lost); }
+.canvas-live { position: relative; display: none; flex: 1; min-height: 0; cursor: text; }
+.canvas-card.live .canvas-live { display: block; }
+.canvas-card.live .canvas-card-screen { display: none; }
+.canvas-card-now { flex-shrink: 0; height: 28px; padding: 0 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; line-height: 28px; color: var(--tone); background: var(--color-surface); }
+.canvas-card-prompt { display: none; align-items: center; gap: 8px; flex-shrink: 0; min-height: 28px; padding: 0 10px; border-top: 1px solid var(--color-border); font: var(--letter)/1.4 var(--font-mono); cursor: text; }
+.canvas-card.focus .canvas-card-prompt { display: flex; }
+.canvas-card-prompt input { flex: 1; min-width: 0; padding: 0; border: 0; outline: none; background: none; color: var(--term-fg); font: inherit; user-select: text; }
+.canvas-world.focused .canvas-card:not(.focus) { opacity: 0.4; }
+.canvas-none { position: absolute; inset: 0; display: flex; }
+.canvas-none[hidden] { display: none; }
+.canvas-bar { position: absolute; left: 16px; right: 16px; bottom: 12px; display: flex; align-items: center; gap: 8px; pointer-events: none; cursor: default; }
+.canvas-bar > * { pointer-events: auto; }
+.canvas-hint { min-width: 0; margin-right: auto; padding: 7px 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: 8px; font-size: 13px; line-height: 18px; color: var(--color-text-muted); background: color-mix(in srgb, var(--color-titlebar) 90%, transparent); pointer-events: none; }
+.canvas-hint b { font-weight: 600; color: var(--color-accent); }
+.canvas-box { display: flex; align-items: center; gap: 8px; height: 34px; flex-shrink: 0; padding: 0 12px; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-surface); color: var(--color-text); font-size: 13px; font-weight: 500; white-space: nowrap; }
+button.canvas-box:hover, .canvas-box[aria-expanded="true"] { background: var(--color-surface-raised); }
+.canvas-key { font: 12px var(--font-mono); color: var(--color-text-faint); }
+.canvas-zoom output { width: 38px; text-align: right; font: 12px var(--font-mono); }
+.canvas-zoom button { width: 20px; height: 24px; font-size: 17px; color: var(--color-text-muted); }
+.canvas-zoom button:hover { color: var(--color-text); }
+.canvas-range { width: 100px; margin: 0; accent-color: var(--color-accent); cursor: pointer; }
+.canvas-panel { position: absolute; right: 16px; bottom: 56px; display: flex; flex-direction: column; gap: 10px; width: 290px; max-height: calc(100% - 72px); overflow-y: auto; padding: 12px; border: 1px solid var(--color-border-strong); border-radius: 10px; background: var(--color-titlebar); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6); cursor: default; }
+.canvas-panel[hidden] { display: none; }
+.canvas-panel-title { font-size: 13px; font-weight: 600; line-height: 18px; }
+.canvas-setting { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 20px; font-size: 13px; color: var(--color-text-muted); }
+.canvas-setting.off { opacity: 0.4; }
+.canvas-panel .button { justify-content: center; }
+.canvas-setting .segmented { height: 28px; padding: 2px; }
+.canvas-setting .segmented button { height: 24px; }
+.canvas-swatches { display: flex; align-items: center; gap: 7px; }
+.canvas-swatch { appearance: none; width: 18px; height: 18px; flex-shrink: 0; padding: 0; border: 0; border-radius: 50%; background: var(--swatch); cursor: pointer; }
+.canvas-swatch[aria-pressed="true"] { outline: 2px solid var(--color-text); outline-offset: 2px; }
+.canvas-swatch:disabled { opacity: 0.35; cursor: default; }
+.canvas-well { background: conic-gradient(#ff5f5f, #f0d65a, #50d782, #35fddc, #5aa9ff, #b07bff, #ff5f5f); }
+.canvas-well::-webkit-color-swatch-wrapper { padding: 0; }
+.canvas-well::-webkit-color-swatch { border: 0; opacity: 0; }
+@container canvas (max-width: 900px) { .canvas-hint { display: none; } .canvas-bar { justify-content: flex-end; } }
+@container overviewhead (max-width: 960px) { .canvas-jumps { display: none; } }
+@media (prefers-reduced-motion: reduce) { .canvas-lines .flow, .canvas-card.work .canvas-ring::before, .canvas-card { animation: none; } }
+
 .empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; flex: 1; color: var(--color-text-muted); text-align: center; }
 .empty-title { font-size: var(--text-lg); font-weight: 700; color: var(--color-text); }
 

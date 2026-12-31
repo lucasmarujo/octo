@@ -7,15 +7,35 @@ const SEEN_KEY = 'octo.notesSeen';
 
 export const NOTES = [
   {
-    version: '0.2.82',
-    date: '2026-12-30',
+    version: '0.2.83',
+    date: '2026-12-31',
     en: [
       'The mouse side buttons step back and forward through the overview, the pages and the agents you opened, skipping any that were closed.',
       'The short messages can sit at the bottom of the window instead of the top, so they stop covering the buttons up there. Settings › Appearance › Toast position.',
+      'A ctrl-click on a terminal link opens it once, not twice.',
     ],
     'pt-BR': [
       'Os botões laterais do mouse voltam e avançam pela visão geral, pelas páginas e pelos agentes que você abriu, pulando os que foram fechados.',
       'As mensagens curtas podem ficar embaixo da janela em vez de em cima, para não cobrir os botões de lá. Configurações › Aparência › Posição dos avisos.',
+      'Um ctrl-clique em um link do terminal abre o link uma vez, não duas.',
+    ],
+  },
+  {
+    version: '0.2.82',
+    date: '2026-12-30',
+    en: [
+      'The overview has a fourth view, Canvas: every project, agent and subagent on one endless board you can drag and zoom.',
+      'Click a project or an agent to get closer and type right in its terminal. Ctrl ] or See all takes you back.',
+      'A light runs around whoever is working, and the lines flow to each subagent until it finishes.',
+      'Click a subagent to read what it does and to send its agent a message about it.',
+      'Make it yours in Appearance: glass or solid projects, liquid or dotted background, color, speeds, letter size and glow.',
+    ],
+    'pt-BR': [
+      'A visão geral tem uma quarta visão, o Canvas: todos os projetos, agentes e subagentes em um quadro sem fim, que você arrasta e aproxima.',
+      'Clique em um projeto ou agente para chegar perto e digite direto no terminal dele. Ctrl ] ou Ver tudo leva você de volta.',
+      'Uma luz corre em volta de quem está trabalhando, e as linhas correm até cada subagente enquanto ele não termina.',
+      'Clique em um subagente para ler o que ele faz e mandar ao agente dele uma mensagem sobre isso.',
+      'Deixe do seu jeito em Aparência: projetos de vidro ou opacos, fundo líquido ou de bolinhas, cor, velocidades, tamanho da letra e brilho.',
     ],
   },
   {

@@ -193,6 +193,11 @@ export class Terminal {
     this.refit();
   }
 
+  resizeFont(size) {
+    this.xterm.options.fontSize = size;
+    this.refit();
+  }
+
   takesInput() {
     return this.session !== null && !this.ended;
   }

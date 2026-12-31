@@ -149,10 +149,15 @@
                   <button type="button" data-size="12">12</button>
                   <button type="button" data-size="all" data-i18n="All">All</button>
                 </div>
+                <div id="canvas-jumps" class="canvas-jumps" hidden>
+                  <button class="work" type="button" title="Go to the next working agent" data-i18n-title="Go to the next working agent"></button>
+                  <button class="need" type="button" title="Go to the next agent that needs you" data-i18n-title="Go to the next agent that needs you"></button>
+                </div>
                 <div id="views" class="segmented" role="group" aria-label="View" data-i18n-label="View">
                   <button type="button" data-view="board" data-i18n="Board">Board</button>
                   <button type="button" data-view="list" data-i18n="List">List</button>
                   <button type="button" data-view="grid" data-i18n="Grid">Grid</button>
+                  <button type="button" data-view="canvas" data-i18n="Canvas">Canvas</button>
                 </div>
               </div>
             </header>
@@ -178,6 +183,7 @@
               <div id="list-body" class="list-body"></div>
             </div>
             <div id="grid" class="grid" hidden></div>
+            <div id="canvas" class="canvas" tabindex="-1" hidden></div>
             <form id="composer" class="composer" autocomplete="off">
               <div id="palette" class="palette" role="listbox" hidden></div>
               <div id="attachments" class="attachments" hidden></div>
